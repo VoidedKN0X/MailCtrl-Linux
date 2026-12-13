@@ -131,13 +131,6 @@ pub fn switch_row(title: &str, subtitle: Option<&str>, icon_name: Option<&str>, 
     r
 }
 
-/// Sets a switch without calling its handler.
-pub fn set_quietly(r: &adw::SwitchRow, on: bool) {
-    r.set_widget_name("quiet");
-    r.set_active(on);
-    r.set_widget_name("");
-}
-
 /// A choice from a list (GroupChoice): shows the current one, picks from a popover list.
 pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, String)>, selected: Option<T>, icon_name: Option<&str>, on: impl Fn(T) + 'static) -> adw::ComboRow {
     let names: Vec<&str> = options.iter().map(|(_, n)| n.as_str()).collect();
@@ -214,20 +207,6 @@ pub fn flat(text: &str, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     b
 }
 
-/// A box of buttons that wraps to the next line.
-pub fn flow() -> gtk::FlowBox {
-    gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(8).row_spacing(8).homogeneous(false).max_children_per_line(4).build()
-}
-
-pub fn code(text: &str, remove: bool) -> gtk::Label {
-    let l = label(text, &["code"]);
-    if remove {
-        l.add_css_class("remove");
-    }
-    l.set_selectable(true);
-    l
-}
-
 pub fn spinner() -> adw::Spinner {
     let s = adw::Spinner::new();
     s.set_size_request(32, 32);
@@ -268,29 +247,6 @@ pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk
     d
 }
 
-pub fn entry_row(title: &str, text: &str) -> adw::EntryRow {
-    let e = adw::EntryRow::builder().title(title).text(text).build();
-    e
-}
-
-/// A multi-line text field with a title and a note below (the DNS server lists, client IDs).
-pub fn text_area(text: &str, mono: bool, min_lines: i32) -> (gtk::Frame, gtk::TextView) {
-    let tv = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).top_margin(10).bottom_margin(10).left_margin(12).right_margin(12).accepts_tab(false).build();
-    tv.buffer().set_text(text);
-    if mono {
-        tv.add_css_class("mono");
-    }
-    tv.set_input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::LOWERCASE);
-    tv.set_size_request(-1, min_lines * 22 + 20);
-    let fr = gtk::Frame::builder().child(&tv).css_classes(["card"]).build();
-    (fr, tv)
-}
-
-pub fn text_of(tv: &gtk::TextView) -> String {
-    let b = tv.buffer();
-    b.text(&b.start_iter(), &b.end_iter(), false).to_string()
-}
-
 /// Opens a link in the browser (doesn't count as leaving for the app lock).
 pub fn open_uri(parent: &impl IsA<gtk::Window>, uri: &str) {
     crate::data::lock::expect_return();
@@ -301,15 +257,6 @@ pub fn copy(text: &str) {
     if let Some(d) = gtk::gdk::Display::default() {
         d.clipboard().set_text(text);
     }
-}
-
-/// A short label that never wraps (numbers next to a row).
-pub fn nowrap(text: &str, classes: &[&str]) -> gtk::Label {
-    let l = gtk::Label::new(Some(text));
-    for c in classes {
-        l.add_css_class(c);
-    }
-    l
 }
 
 /// For checking flows on a device: MAILCTRL_AUTO=ok answers the next dialog with "ok" after 3 seconds.

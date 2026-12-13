@@ -75,13 +75,6 @@ fn aes_open(key: &[u8; 32], data: &[u8]) -> Option<Vec<u8>> {
     c.decrypt(nonce, &data[12..]).ok()
 }
 
-pub(crate) fn seal_bytes(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
-    aes_seal(key, plain)
-}
-pub(crate) fn open_bytes(key: &[u8; 32], data: &[u8]) -> Option<Vec<u8>> {
-    aes_open(key, data)
-}
-
 fn kek(pin: &str, salt: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     pbkdf2::pbkdf2_hmac::<sha2::Sha256>(pin.as_bytes(), salt, ROUNDS, &mut out);
@@ -388,13 +381,6 @@ pub fn needs_unlock() -> bool {
         return false;
     }
     away >= timeout
-}
-
-/// Requests wait here while MailCtrl is locked.
-pub async fn wait_unlocked() {
-    while is_locked() {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
 }
 
 /// Fingerprint check through fprintd (net.reactivated.Fprint), when the phone has it.

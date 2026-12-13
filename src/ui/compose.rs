@@ -12,7 +12,7 @@ use crate::crypto::pgp_engine::UnlockedKey;
 use crate::data::drafts::{self, Draft};
 use crate::data::{accounts, lists, pgpkeys, prefs, smimecerts};
 use crate::i18n::{f, t};
-use crate::mail::{Address, Attachment, MessageBody, OutgoingAttachment, PgpPayload, has_control_chars, mime, without_control_chars};
+use crate::mail::{Address, Attachment, MessageBody, OutgoingAttachment, PgpPayload, has_control_chars, without_control_chars};
 use crate::rt;
 use crate::ui::fmt;
 use crate::ui::widgets::*;

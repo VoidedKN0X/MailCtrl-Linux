@@ -19,7 +19,7 @@ use crate::ui::fmt;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
-/// The message open on screen, so answering or forwarding it doesn't download it again.
+// The message open on screen, so answering or forwarding it doesn't download it again.
 thread_local! {
     pub static LAST_OPENED: RefCell<Option<MessageBody>> = const { RefCell::new(None) };
 }

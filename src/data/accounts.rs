@@ -151,10 +151,6 @@ pub fn color_index(a: &Account) -> usize {
     if a.color >= 0 && (a.color as usize) < PALETTE.len() { a.color as usize } else { color_index_for_key(&a.id) }
 }
 
-pub fn hex_color(c: (u8, u8, u8)) -> String {
-    format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2)
-}
-
 pub fn new_id() -> String {
     crate::mail::mime::uuid_v4()
 }
@@ -162,6 +158,7 @@ pub fn new_id() -> String {
 // ------------------------------------------------------------------ presets
 
 /// Server settings MailCtrl knows for an address, or a best guess.
+#[allow(dead_code)]
 pub struct Preset {
     pub imap: ServerConfig,
     pub smtp: ServerConfig,
@@ -305,11 +302,6 @@ fn persist(list: &[Account]) {
     }
 }
 
-/// Reads the list from disk again (another MailCtrl process may have changed it).
-pub fn reload() {
-    *LIST.lock().unwrap() = None;
-}
-
 pub fn all() -> Vec<Account> {
     with(|l| l.clone())
 }
@@ -348,17 +340,6 @@ pub fn remove(id: &str) {
     });
     forget_cached(id);
     crate::bg::accounts_changed();
-}
-
-pub fn move_account(id: &str, up: bool) {
-    with(|l| {
-        let Some(i) = l.iter().position(|a| a.id == id) else { return };
-        let j = if up { i.checked_sub(1) } else { Some(i + 1) };
-        let Some(j) = j.filter(|j| *j < l.len()) else { return };
-        let a = l.remove(i);
-        l.insert(j, a);
-        persist(l);
-    });
 }
 
 // ------------------------------------------------------------------ passwords

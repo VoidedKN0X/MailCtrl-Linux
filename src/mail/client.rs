@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::imap::{Fetched, Imap, Part, quote, uid_set};
+use super::imap::{Fetched, Imap, Part, uid_set};
 use super::smtp::Smtp;
 use super::{Attachment, FolderInfo, FolderRole, MailError, MessageBody, MessageHeader, OutgoingMessage, Security, has_control_chars, mime};
 use crate::data::accounts::{self, Account};
@@ -32,6 +32,7 @@ pub struct MessagePage {
 }
 
 /// What checking the inbox for new mail found.
+#[allow(dead_code)]
 pub struct NewMail {
     pub fresh: Vec<MessageHeader>,
     pub last_uid: u32,
@@ -1108,9 +1109,4 @@ pub async fn speed_test(account_id: &str) -> Result<SpeedReport, MailError> {
     .await;
     imap.logout().await;
     res
-}
-
-/// The quoted IMAP name of a folder (for building commands elsewhere).
-pub fn q(name: &str) -> String {
-    quote(name)
 }

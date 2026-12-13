@@ -8,7 +8,6 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
 
 use crate::data::prefs::{self, SwipeAction};
 use crate::data::{accounts, later};
@@ -34,6 +33,7 @@ pub struct ListConfig {
     pub hide_snoozed: bool,
 }
 
+#[allow(dead_code)]
 pub struct MessageList {
     win: Window,
     cfg: ListConfig,
@@ -172,10 +172,6 @@ impl MessageList {
     pub fn set_loading_more(&self, on: bool) {
         self.loading_more.set(on);
         self.spinner_bottom.set_visible(on);
-    }
-
-    pub fn header_box(&self) -> &gtk::Box {
-        &self.top
     }
 
     pub fn set_headers(self: &Rc<Self>, hs: Vec<MessageHeader>) {
@@ -755,5 +751,3 @@ pub fn selection_title(count: usize, on_close: impl Fn() + 'static) -> gtk::Box 
     b.append(&gtk::Label::builder().label(plural(count as i64, "{n} selected", "{n} selected", &[])).css_classes(["title-3"]).build());
     b
 }
-
-pub fn keep_alive(_: &glib::Object) {}

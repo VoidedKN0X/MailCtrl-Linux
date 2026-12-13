@@ -1,0 +1,150 @@
+# MailCtrl for Linux phones
+
+A native GTK4/libadwaita version of [MailCtrl](https://github.com/VoidedKN0X/MailCtrl), the
+private, Google-free email app, for Linux phones (postmarketOS/Alpine, Phosh). Written in Rust,
+talking straight to your own mail servers over IMAP and SMTP, with the Ctrl series look of the
+Android app. No Android runtime, no emulation, and no web browser engine: HTML mail is turned into
+native GTK text.
+
+## Install on your phone (postmarketOS / Alpine, aarch64)
+
+Download `MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` from the
+[latest release](https://github.com/VoidedKN0X/MailCtrl-Linux/releases/latest), then on the phone:
+
+```sh
+sudo apk add gtk4.0 libadwaita gnome-keyring
+tar xzf MailCtrl-Linux-*-aarch64-alpine.tar.gz && cd MailCtrl-Linux-*-aarch64-alpine
+sh install.sh
+```
+
+Open MailCtrl, type your address and password and tap **Sign in**. MailCtrl checks both servers
+before saving anything. For addresses it knows that's all; for others it guesses the servers
+(`imap.` and `smtp.` plus your domain) or shows the server settings to fill in. OpenSSL's
+`libssl3`/`libcrypto3` are already on every Alpine system.
+
+## Features
+
+Everything MailCtrl for Android does, on a Linux phone:
+
+- **Several accounts**, each with its own name, colour, signature and notifications, and
+  **identities and aliases** to send from, each with its own name and signature
+- **All inboxes**: every account's inbox together, newest first, tagged with the account's name
+  and colour, or one account at a time; each account chooses whether it's in it
+- **All your folders** with unread counts; Sent, Drafts, Archive, Junk and Trash are found by
+  themselves (special-use folders or their usual names)
+- **Conversations**: a message and its answers show as one row; tap it to see them all
+- **Read mail safely**: HTML messages are shown without scripts, styles that could hide things,
+  forms or frames; links show where they really go and ask before opening your browser; pictures
+  from the internet stay blocked until you tap **Load** or **Always from this sender** (Settings ›
+  Reading shows and edits that list, or **Always load** for all mail); pictures sent inside the
+  message always show
+- **Dark messages**: HTML mail follows the dark theme, with **Show original colours** per message
+- **Plain-text messages** with tappable links and addresses, and **Unsubscribe** when a newsletter
+  offers it
+- **Write, reply, reply all and forward**, with Cc and Bcc, attachments (from the file chooser or
+  files opened with MailCtrl), the original attachments when forwarding, **recipient suggestions**
+  from the addresses you've mailed before, and Ctrl+Enter to send
+- **Drafts** kept on the phone, encrypted, so a message you started is never lost
+- **Send later** at a time you pick, **Undo send** for 5 to 30 seconds, and **Snooze** a message
+  until later, all done on the phone (see below)
+- **Attachments**: open them with another app, or save them wherever you like
+- **Archive, delete, flag, mark read or unread, move and junk** messages; select several with a
+  long press; **swipe actions** you choose for left and right, with **Undo** for archive and delete;
+  mark a whole folder read, empty Junk and Trash
+- **Search on the server** in the inbox, Sent, Archive or every folder
+- **New-mail notifications** with **Mark as read** and **Delete**, from MailCtrl's own background
+  checks (every 15 minutes to 3 hours), **instantly with ntfy**, or instantly over an **open
+  connection (IMAP IDLE)**; **Notification content** picks sender and subject, sender only or just
+  "New mail"
+- **OpenPGP built in** (rPGP): read and send encrypted and signed PGP/MIME (and inline) mail, make
+  (Curve25519 or RSA 4096) or import keys, contacts' keys from files, attachments or Autocrypt,
+  **Look up** a missing key through the recipient's domain (WKD), the subject encrypted too
+  (protected headers), Autocrypt **Send my key** per account, and the passphrase remembered in
+  memory for a time you choose
+- **S/MIME too**: import your certificate from a .p12/.pfx file, read, check and send S/MIME signed
+  and encrypted mail (SHA-256, AES-256, RSA), keep contacts' certificates from their signed mail or
+  import .cer/.crt/.pem files; signatures are checked against the phone's certificate authorities
+- **Any IMAP provider**: known addresses only need a password (with a **Make an app password**
+  button for Gmail, Yahoo and iCloud), anything else takes a server address; **Proton Mail**
+  through hydroxide or Proton Mail Bridge; SSL/TLS, STARTTLS (required, never optional) or none for
+  your own network; COMPRESS=DEFLATE when the server offers it; a connection **speed test**
+- **Self-signed certificates** you choose to trust, matched by their exact SHA-256 fingerprint
+- **Fast lists**: the message list is kept on the phone (senders, recipients and subjects
+  encrypted) and refreshed by fetching only what changed; the newest 50 messages of a folder are
+  **downloaded ahead and kept encrypted** (up to 300 MB, oldest-opened go first), or only in memory
+  when you turn **Keep messages on this phone** off
+- **mailto: links** open the composer (MailCtrl registers as a mail handler), and **Write** is a
+  launcher action
+- **Back up and restore** settings and account details (never passwords) in the Android app's file
+  format
+- **App lock** with its own PIN (600,000 rounds of PBKDF2), fingerprint unlock through fprintd, a
+  wait after wrong PINs that survives restarts, **Lock again** after 0 to 60 minutes away or only
+  at restart, drafts encrypted with the PIN while locked, passwords sealed with it too while
+  notifications are off, and **Forgot PIN?**
+- The **Ctrl / Pulse** look: System, Light, Dark and Black themes, and English, Dutch, French and
+  German following the phone's language
+
+### Send later, Undo send and Snooze
+
+Mail servers have no standard way to do these, so MailCtrl does them on the phone. A message sent
+later is put together at once (signed or encrypted then) and kept encrypted until it's due;
+MailCtrl sends it while it runs, also with its window closed (it keeps running in the background
+and starts at login while something is waiting). Profile picture › **Scheduled and snoozed** lists
+them: send now, cancel (it becomes a draft again), or show a snoozed message again now. Snoozing
+only hides a message on this phone; nothing changes on the server.
+
+### Notifications and ntfy
+
+Turn on notifications under profile picture › **Notifications**. MailCtrl then keeps running in
+the background (and starts at login) to check your inboxes. For instant notifications:
+
+- **Instant with an open connection** keeps one IMAP IDLE connection to each notifying account's
+  inbox open; the server says so the moment mail arrives. It uses more battery.
+- **Instant with ntfy**: enter your ntfy server (or `https://ntfy.sh`) and copy the **push
+  address**. MailCtrl subscribes to it itself. Have something that watches your mailbox post to
+  that address when mail arrives, for example [goimapnotify](https://gitlab.com/shackra/goimapnotify):
+
+  ```yaml
+  configurations:
+    - host: 127.0.0.1
+      port: 1143
+      tls: false
+      username: you@proton.me
+      password: your-bridge-password
+      boxes:
+        - mailbox: INBOX
+          onNewMail: 'curl -s -d wake https://ntfy.example.org/upYourTopic'
+  ```
+
+A wake-up carries no mail: MailCtrl ignores what's in it and checks your servers itself.
+Notification buttons carry a secret, so other programs can't use them to touch your mail.
+
+## Build
+
+```sh
+scripts/make-sysroot.sh                          # once: the phone's libraries (Alpine aarch64)
+scripts/build-phone.sh --release                 # cross-build for the phone
+PHONE=user@172.16.42.1 scripts/install-phone.sh  # build and install into the phone's ~/.local
+scripts/make-release.sh                          # the release tarball
+cargo run                                        # run on this computer for testing
+cargo test                                       # unit tests (MIME, OpenPGP, S/MIME, HTML, threads)
+```
+
+Translations come from the Android app's strings: `python3 -I scripts/i18n.py table . <MailCtrl>/app/src/main/res`
+(with `data/i18n/manual-*.json` for the Linux-only wording).
+
+License: GPL-3.0-only, like MailCtrl.
+
+Not possible on Phosh: **Hide in screenshots** and **Hide in recent apps** (apps can't hide
+themselves from screenshots or the app switcher there; the switches are kept for settings files),
+the Android battery-optimisation row (Linux has no per-app battery limits), the "Waiting for new
+mail" foreground-service notification (not needed: MailCtrl just keeps running in the
+background), **Share to MailCtrl** from other apps' share sheets (Phosh has none: open a file with
+MailCtrl or attach it in the composer, and attachments are opened with "Open with" instead of
+shared), hiding notification text on the lock screen (Phosh's own setting), keeping other windows
+from drawing over the PIN pad (Wayland doesn't allow that anyway), confirming "Forgot PIN?" with
+the phone's screen lock (no such prompt for apps; MailCtrl asks for your fingerprint when fprintd
+has one), and the Android Keystore/StrongBox (passwords and the data key live in the keyring,
+gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps its text, links,
+lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
+side by side. Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.

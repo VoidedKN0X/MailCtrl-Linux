@@ -208,6 +208,7 @@ pub async fn empty_folder(account: &str, folder: &str) -> Result<(), MailError> 
 
 /// A message held for the Undo seconds: the bar at the bottom offers Undo until [until].
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct PendingUndo {
     pub id: String,
     pub account_id: String,

@@ -36,6 +36,7 @@ pub struct FlagState {
 
 /// What changed in a folder since its list on the phone was last brought up to date.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct FolderSync {
     pub uid_validity: u32,
     /// Start the list over with [fresh] (the first time, or after the server renumbered its messages).
@@ -275,10 +276,4 @@ pub fn clear_account(account: &str) {
     }
     let _ = std::fs::remove_dir_all(super::data_dir().join("sealed").join("lists").join(hash(account)));
     crate::events::emit(crate::events::Event::Folders { account: account.into() });
-}
-
-pub fn clear_all() {
-    *LISTS.lock().unwrap() = None;
-    *FOLDERS.lock().unwrap() = None;
-    let _ = std::fs::remove_dir_all(super::data_dir().join("sealed").join("lists"));
 }

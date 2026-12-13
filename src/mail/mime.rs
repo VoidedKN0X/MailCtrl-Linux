@@ -30,27 +30,6 @@ fn b64() -> base64::engine::GeneralPurpose {
 
 // ------------------------------------------------------------------ reading
 
-/// Message-IDs named in a header value ("<a@b> <c@d>"), without the angle brackets. At most the last [max].
-pub fn ids(header: Option<&str>, max: usize) -> Vec<String> {
-    let Some(h) = header.map(str::trim).filter(|h| !h.is_empty()) else { return vec![] };
-    let mut found = vec![];
-    let mut rest = h;
-    while let Some(i) = rest.find('<') {
-        let after = &rest[i + 1..];
-        let Some(j) = after.find('>') else { break };
-        let id = &after[..j];
-        if !id.is_empty() && !id.contains(char::is_whitespace) && !id.contains('<') {
-            found.push(id.to_string());
-        }
-        rest = &after[j + 1..];
-    }
-    if found.is_empty() && !h.contains(' ') {
-        found.push(h.to_string());
-    }
-    let n = found.len();
-    found.into_iter().skip(n.saturating_sub(max)).collect()
-}
-
 fn addresses(list: Option<mail_parser::AddressList<'_>>) -> Vec<Address> {
     let Some(l) = list else { return vec![] };
     l.mailboxes()
@@ -1076,12 +1055,6 @@ mod tests {
         let (dec, text) = decode_section(q.as_bytes(), "quoted-printable", "text/plain", Some("utf-8"));
         assert!(!dec.is_empty());
         assert_eq!(text.unwrap().replace("\r\n", "\n"), s);
-    }
-
-    #[test]
-    fn ids_parse() {
-        assert_eq!(ids(Some("<a@b> <c@d>"), 20), vec!["a@b", "c@d"]);
-        assert_eq!(ids(Some("x@y"), 20), vec!["x@y"]);
     }
 
     #[test]

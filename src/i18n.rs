@@ -58,6 +58,7 @@ pub fn plural(count: i64, one: &'static str, other: &'static str, args: &[(&str,
 }
 
 /// The UI language: "en", "nl", "fr" or "de".
+#[allow(dead_code)]
 pub fn lang() -> &'static str {
     static L: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
     L.get_or_init(language)

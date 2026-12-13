@@ -144,6 +144,7 @@ pub enum SigStatus {
 
 /// What checking an S/MIME signature found. Who it is and whether to believe it is decided by the caller.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct Verified {
     pub status: SigStatus,
     /// The signer's certificate (DER), when it was in the message.

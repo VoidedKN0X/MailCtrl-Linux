@@ -38,10 +38,6 @@ pub fn set_picture_sender(email: &str, always: bool) {
     pictures().write(&v);
 }
 
-pub fn clear_picture_senders() {
-    pictures().write(&Vec::<String>::new());
-}
-
 /// Someone you have sent mail to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MailedAddress {

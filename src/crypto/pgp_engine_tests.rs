@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use base64::Engine as _;
 
 use crate::crypto::pgp_engine::*;
 

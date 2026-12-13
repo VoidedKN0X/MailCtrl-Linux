@@ -53,6 +53,7 @@ pub enum KeyType {
 
 /// What MailCtrl shows about a key.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct KeyInfo {
     /// The primary key's fingerprint, 40 hex digits (64 for version 6 keys), upper case.
     pub fingerprint: String,
@@ -101,6 +102,7 @@ pub enum SigStatus {
 
 /// What checking a signature found.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct SigCheck {
     pub status: SigStatus,
     /// The key ID the signature names.
@@ -1451,6 +1453,7 @@ pub fn verify_cleartext(c: &Cleartext, certs: &dyn Fn(u64) -> Option<Key>) -> Si
 // ---------------------------------------------------------------------- Autocrypt
 
 /// A parsed Autocrypt header (autocrypt.org, level 1): the address it's for, and the key.
+#[allow(dead_code)]
 pub struct AutocryptHeader {
     pub addr: String,
     pub prefer_encrypt: bool,

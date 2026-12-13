@@ -42,6 +42,7 @@ impl Part {
 
 /// What a FETCH answer carried, owned.
 #[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
 pub struct Fetched {
     pub seq: u32,
     pub uid: Option<u32>,
@@ -81,6 +82,7 @@ pub struct Selected {
 }
 
 /// Untagged answers that matter while a command runs.
+#[allow(dead_code)]
 enum Untagged {
     Exists(u32),
     Expunge(u32),
@@ -96,6 +98,7 @@ enum Untagged {
     Other,
 }
 
+#[allow(dead_code)]
 pub struct Imap {
     conn: Conn,
     tag: u32,
@@ -754,9 +757,6 @@ impl Imap {
         None
     }
 
-    pub fn set_timeout(&mut self, d: Duration) {
-        self.conn.timeout = d;
-    }
 }
 
 enum CmdError {

@@ -410,6 +410,7 @@ pub fn decode_mutf7(s: &str) -> String {
 }
 
 /// Encodes a name in IMAP's modified UTF-7 (for creating or naming folders typed by people).
+#[allow(dead_code)]
 pub fn encode_mutf7(s: &str) -> String {
     use base64::Engine;
     let mut out = String::new();
