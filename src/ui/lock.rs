@@ -253,7 +253,7 @@ fn forgot(win: &Window) {
     let w = win.clone();
     rt::spawn_local(async move {
         let has_finger = lock::fingerprint_available().await;
-        let body = format!("{}{}", t("The PIN can't be recovered. Confirm it's you with your phone's own screen lock to turn the app lock off. Drafts encrypted with the old PIN are deleted, and accounts whose password was sealed with it ask for their password again. Your mail stays on your servers."), if has_finger { format!("\n\n{}", t("Your fingerprint is asked for first, so only you can reset it.")) } else { String::new() });
+        let body = format!("{}{}", t("The PIN can't be recovered. Resetting turns the app lock off: drafts encrypted with the old PIN are deleted, and accounts whose password was sealed with it ask for their password again. Your mail stays on your servers."), if has_finger { format!("\n\n{}", t("Your fingerprint is asked for first, so only you can reset it.")) } else { String::new() });
         let w2 = w.clone();
         confirm(w.widget(), t("Forgot your PIN?"), &body, t("Confirm and reset"), true, move || {
             let w3 = w2.clone();

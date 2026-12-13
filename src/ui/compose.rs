@@ -588,6 +588,15 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&h);
     tv.set_content(Some(&scrolled(&col)));
+    // Ctrl+Enter sends (with a hardware keyboard).
+    let keys = gtk::ShortcutController::new();
+    keys.set_scope(gtk::ShortcutScope::Managed);
+    let fm2 = fm.clone();
+    keys.add_shortcut(gtk::Shortcut::new(gtk::ShortcutTrigger::parse_string("<Control>Return"), Some(gtk::CallbackAction::new(move |_, _| {
+        send(&fm2, None, None);
+        glib::Propagation::Stop
+    }))));
+    tv.add_controller(keys);
     let page = adw::NavigationPage::builder().title(t("Write")).child(&tv).build();
     // Kept as a draft when you leave, and right before the app lock closes the screen.
     {
@@ -603,6 +612,23 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
                 fm.keep();
             }
         }));
+    }
+    // For checking on a device: MAILCTRL_COMPOSE="to|subject|body|es" (e: encrypt, s: sign) fills and sends.
+    if let Ok(v) = std::env::var("MAILCTRL_COMPOSE") {
+        unsafe { std::env::remove_var("MAILCTRL_COMPOSE") };
+        let p: Vec<&str> = v.splitn(4, '|').collect();
+        if p.len() == 4 {
+            fm.to.set_text(p[0]);
+            fm.subject.set_text(p[1]);
+            fm.body.buffer().set_text(&p[2].replace("\\n", "\n"));
+            fm.encrypt.set(p[3].contains('e'));
+            fm.sign.set(p[3].contains('s'));
+            fm.smime_chosen.set(p[3].contains('m'));
+            refresh_crypto(&fm);
+            let fm2 = fm.clone();
+            let later = p[3].contains('l').then(|| crate::mail::now_ms() + 90_000);
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || send(&fm2, None, later));
+        }
     }
     if fm.start.to.trim().is_empty() {
         let to = fm.to.clone();

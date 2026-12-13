@@ -75,7 +75,12 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     if let Ok(p) = std::env::var("MAILCTRL_PAGE") {
         unsafe { std::env::remove_var("MAILCTRL_PAGE") };
         let w = win.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || crate::ui::you::open_named(&w, &p));
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            // Never past the lock screen.
+            if !crate::data::lock::is_locked() {
+                crate::ui::you::open_named(&w, &p);
+            }
+        });
     }
     adw::NavigationPage::builder().title("MailCtrl").tag("home").child(&overlay).build()
 }

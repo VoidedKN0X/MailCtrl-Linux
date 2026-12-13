@@ -245,8 +245,17 @@ fn crypt(st: &Rc<State>) {
                 cache::reveal_subject(&st2.account, &st2.folder, st2.uid, &real);
             }
         }
+        let locked = v.locked.clone();
         st2.view.replace(Some(v));
         show(&st2);
+        // For checking on a device: MAILCTRL_PASSPHRASE unlocks the key by itself.
+        if let (Some(info), true) = (locked, std::env::var_os("MAILCTRL_PASSPHRASE").is_some()) {
+            let st3 = st2.clone();
+            crate::ui::pgp::passphrase_dialog(&st2.win, &info, move |k| {
+                st3.opened_key.replace(Some(k));
+                crypt(&st3);
+            });
+        }
     });
 }
 
@@ -305,7 +314,7 @@ fn banner(icon: &str, problem: bool, title: &str, detail: Option<&str>, action: 
     col.set_hexpand(true);
     col.append(&label(title, &[]));
     if let Some(d) = detail.filter(|d| !d.trim().is_empty()) {
-        col.append(&label(d, &["caption", if problem { "" } else { "dim-label" }]));
+        col.append(&label(d, if problem { &["caption"] } else { &["caption", "dim-label"] }));
     }
     b.append(&col);
     if let Some((text, f)) = action {

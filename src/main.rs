@@ -96,6 +96,7 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
     let _ = rt::rt();
+    glib::set_application_name("MailCtrl");
     gio::resources_register_include!("mailctrl.gresource").expect("bundled resources");
     let app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {

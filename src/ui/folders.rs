@@ -56,7 +56,7 @@ pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
                 let head = hbox(10);
                 let idx = accounts::color_index(a);
                 head.append(&gtk::Box::builder().css_classes(["tag-dot", &format!("av{idx}")]).valign(gtk::Align::Center).build());
-                head.append(&gtk::Label::builder().label(a.title().to_uppercase()).css_classes(["section-label"]).ellipsize(gtk::pango::EllipsizeMode::End).build());
+                head.append(&gtk::Label::builder().label(a.title().to_uppercase()).css_classes(["section-label"]).ellipsize(gtk::pango::EllipsizeMode::End).hexpand(true).xalign(0.0).build());
                 head.set_margin_start(6);
                 head.set_margin_bottom(6);
                 g.set_header_suffix(None::<&gtk::Widget>);

@@ -56,6 +56,21 @@ pub fn certs_page(win: &Window) -> adw::NavigationPage {
             col.append(&g);
         }
     };
+    // For checking on a device: MAILCTRL_P12="file|password" imports your certificate.
+    if let Ok(v) = std::env::var("MAILCTRL_P12") {
+        unsafe { std::env::remove_var("MAILCTRL_P12") };
+        if let Some((path, pw)) = v.split_once('|') {
+            if let Ok(id) = std::fs::read(path).map_err(|_| ()).and_then(|b| se::read_pkcs12(&b, pw).map_err(|_| ())) {
+                if let Some(info) = smimecerts::import_own(id) {
+                    for a in accounts::all() {
+                        if info.emails.contains(&a.email.trim().to_lowercase()) && a.smime_cert.is_none() {
+                            accounts::update(&a.id, |x| x.smime_cert = Some(info.fingerprint.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
     build();
     let page = sub_page(t("S/MIME certificates"), &scrolled(&col));
     crate::events::listen_while(&page, move |_, e| {

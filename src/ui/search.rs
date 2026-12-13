@@ -163,5 +163,12 @@ pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
             true
         });
     }
+    // For checking on a device: MAILCTRL_SEARCH=<words> searches for them.
+    if let Ok(q) = std::env::var("MAILCTRL_SEARCH") {
+        unsafe { std::env::remove_var("MAILCTRL_SEARCH") };
+        entry.set_text(&q);
+        let r = run.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || r());
+    }
     col.upcast()
 }

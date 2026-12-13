@@ -186,13 +186,13 @@ fn build(win: &Window, col: &gtk::Box) {
 
     // Privacy and security
     let footer = if p.app_lock && p.notify_enabled {
-        t("Notifications are on, so background checks can sign in while MailCtrl is locked: passwords are then only encrypted with the phone's secure hardware, as without the app lock. Turn off notifications to seal them with your PIN too. MailCtrl has no analytics or tracking.")
+        t("Notifications are on, so background checks can sign in while MailCtrl is locked: passwords are then only encrypted in your keyring, as without the app lock. Turn off notifications to seal them with your PIN too. MailCtrl has no analytics or tracking.")
     } else {
         t("MailCtrl has no analytics or tracking. It only connects to your own mail servers.")
     };
     let g = group(Some(t("Privacy and security")), Some(footer));
     let w = win.clone();
-    g.add(&switch_row(t("App lock"), Some(t("Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN and the recent-apps screen hides your mail.")), Some("system-lock-screen-symbolic"), p.app_lock, move |on| {
+    g.add(&switch_row(t("App lock"), Some(t("Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN.")), Some("system-lock-screen-symbolic"), p.app_lock, move |on| {
         if on {
             crate::ui::lock::enable(&w);
         } else {
@@ -202,7 +202,7 @@ fn build(win: &Window, col: &gtk::Box) {
     if p.app_lock {
         let w = win.clone();
         g.add(&nav_row(t("Change app PIN"), Some(&f("At least {n} digits, separate from your phone's PIN", &[("n", &lock::PIN_MIN)])), Some("dialog-password-symbolic"), move || crate::ui::lock::change(&w)));
-        let fp = switch_row(t("Unlock with fingerprint"), Some(t("Only strong biometrics such as your fingerprint, checked by the phone's secure hardware. The PIN is still needed after a restart and every 72 hours.")), Some("auth-fingerprint-symbolic"), p.app_lock_fingerprint, {
+        let fp = switch_row(t("Unlock with fingerprint"), Some(t("Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.")), Some("auth-fingerprint-symbolic"), p.app_lock_fingerprint, {
             let (w, c) = (win.clone(), col.clone());
             move |on| {
                 let (w2, c2) = (w.clone(), c.clone());
@@ -233,7 +233,7 @@ fn build(win: &Window, col: &gtk::Box) {
         g.add(&choice_row(t("Lock again"), prefs::LOCK_TIMEOUTS.iter().map(|s| (*s, lock_timeout_label(*s).to_string())).collect(), Some(p.lock_timeout), Some("mailctrl-schedule-symbolic"), |s| {
             prefs::update(|p| p.lock_timeout = s);
         }));
-        g.add(&row(t("Passwords"), Some(if p.notify_enabled { t("Encrypted with the phone's hardware key, so notifications work while locked") } else { t("Sealed with your PIN: nothing can sign in while MailCtrl is locked") }), Some(if p.notify_enabled { "changes-allow-symbolic" } else { "mailctrl-key-symbolic" })));
+        g.add(&row(t("Passwords"), Some(if p.notify_enabled { t("Encrypted in your keyring, so notifications work while locked") } else { t("Sealed with your PIN: nothing can sign in while MailCtrl is locked") }), Some(if p.notify_enabled { "changes-allow-symbolic" } else { "mailctrl-key-symbolic" })));
     }
     // Phosh can't keep a window out of screenshots or the app switcher; the switches are kept for settings
     // files and say so.

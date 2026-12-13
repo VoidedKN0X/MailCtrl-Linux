@@ -229,7 +229,7 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
         remove.add_css_class("destructive-action");
         col.append(&remove);
     }
-    col.append(&label(t("Your password is encrypted with a key in the phone's secure hardware and only ever sent to your own mail servers."), &["caption", "dim-label"]));
+    col.append(&label(t("Your password is kept encrypted in your keyring and only ever sent to your own mail servers."), &["caption", "dim-label"]));
     refresh(&fm);
     {
         let fm2 = fm.clone();

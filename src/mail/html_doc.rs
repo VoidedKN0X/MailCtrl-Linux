@@ -2129,7 +2129,7 @@ mod tests {
         s
     }
 
-    fn t(html: &str) -> String {
+    fn plain(html: &str) -> String {
         flat(&convert(html))
     }
 
@@ -2309,91 +2309,91 @@ mod tests {
 
     #[test]
     fn entities() {
-        assert_eq!(t("a&nbsp;b &amp; c &lt;d&gt; &quot;e&quot; &apos;f&#39;"), "a\u{a0}b & c <d> \"e\" 'f'");
-        assert_eq!(t("&copy; &reg; &trade; &hellip; &mdash; &ndash; &euro; &pound; &yen; &cent; &deg;"), "© ® ™ … — – € £ ¥ ¢ °");
-        assert_eq!(t("&lsquo;x&rsquo; &ldquo;y&rdquo; &sbquo;z&bdquo; &laquo;w&raquo; &bull; &middot;"), "‘x’ “y” ‚z„ «w» • ·");
-        assert_eq!(t("&plusmn;&times;&divide;&frac12;&frac14;&frac34;&sup1;&sup2;&sup3;&para;&sect;"), "±×÷½¼¾¹²³¶§");
+        assert_eq!(plain("a&nbsp;b &amp; c &lt;d&gt; &quot;e&quot; &apos;f&#39;"), "a\u{a0}b & c <d> \"e\" 'f'");
+        assert_eq!(plain("&copy; &reg; &trade; &hellip; &mdash; &ndash; &euro; &pound; &yen; &cent; &deg;"), "© ® ™ … — – € £ ¥ ¢ °");
+        assert_eq!(plain("&lsquo;x&rsquo; &ldquo;y&rdquo; &sbquo;z&bdquo; &laquo;w&raquo; &bull; &middot;"), "‘x’ “y” ‚z„ «w» • ·");
+        assert_eq!(plain("&plusmn;&times;&divide;&frac12;&frac14;&frac34;&sup1;&sup2;&sup3;&para;&sect;"), "±×÷½¼¾¹²³¶§");
         assert_eq!(
-            t("&eacute;&egrave;&ecirc;&euml;&agrave;&ccedil;&ntilde;&ouml;&uuml;&szlig;&oslash;&aring;&aelig;&Eacute;&AElig;"),
+            plain("&eacute;&egrave;&ecirc;&euml;&agrave;&ccedil;&ntilde;&ouml;&uuml;&szlig;&oslash;&aring;&aelig;&Eacute;&AElig;"),
             "éèêëàçñöüßøåæÉÆ"
         );
-        assert_eq!(t("co&shy;operate a&zwnj;b&zwj;c x&#8203;y"), "cooperate abc xy");
-        assert_eq!(t("&#65;&#x42;&#X43;&#68 &#x45"), "ABCD E");
-        assert_eq!(t("&#0;&#xD800;&#x110000;&#99999999999;"), "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}");
-        assert_eq!(t("&#150; &#8364; &#128;"), "– € €");
-        assert_eq!(t("&amp &copy 2026 &unknown; & &; &#; &#x;"), "& © 2026 &unknown; & &; &#; &#x;");
-        assert_eq!(t("&notit; &not;"), "¬it; ¬");
+        assert_eq!(plain("co&shy;operate a&zwnj;b&zwj;c x&#8203;y"), "cooperate abc xy");
+        assert_eq!(plain("&#65;&#x42;&#X43;&#68 &#x45"), "ABCD E");
+        assert_eq!(plain("&#0;&#xD800;&#x110000;&#99999999999;"), "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}");
+        assert_eq!(plain("&#150; &#8364; &#128;"), "– € €");
+        assert_eq!(plain("&amp &copy 2026 &unknown; & &; &#; &#x;"), "& © 2026 &unknown; & &; &#; &#x;");
+        assert_eq!(plain("&notit; &not;"), "¬it; ¬");
         // Attribute values: legacy references followed by '=' or alnum stay as written.
         let d = convert(r#"<a href="https://example.com/?a=1&copy=2&amp;b=3&lang=en">x</a>"#);
         assert_eq!(style_of(&d, "x").link.as_deref(), Some("https://example.com/?a=1&copy=2&b=3&lang=en"));
         // Emoji ZWJ sequences keep their joiner.
-        assert_eq!(t("family 👨&zwj;👩&zwj;👧!"), "family 👨\u{200d}👩\u{200d}👧!");
-        assert_eq!(t("Persian می&zwnj;خواهم"), "Persian می\u{200c}خواهم");
+        assert_eq!(plain("family 👨&zwj;👩&zwj;👧!"), "family 👨\u{200d}👩\u{200d}👧!");
+        assert_eq!(plain("Persian می&zwnj;خواهم"), "Persian می\u{200c}خواهم");
     }
 
     #[test]
     fn whitespace() {
-        assert_eq!(t("  Hello \n\t  world  "), "Hello world");
-        assert_eq!(t("<p>  one  </p>   <p> two </p>"), "one\n\ntwo");
-        assert_eq!(t("a<br>b<br><br>c<br><br><br><br>d"), "a\nb\n\nc\n\nd");
-        assert_eq!(t("<div>a<br></div><div>b</div>"), "a\nb");
-        assert_eq!(t("<div>a</div><br><div>b</div>"), "a\n\nb");
-        assert_eq!(t("<br><br><p>x</p><br><br>"), "x");
-        assert_eq!(t("<b>bold</b> <i>it</i>"), "bold it");
-        assert_eq!(t("<b>bold </b>plain"), "bold plain");
-        assert_eq!(t("x<span> </span>y"), "x y");
-        assert_eq!(t("line&nbsp;&nbsp;&nbsp;<br>next&nbsp;"), "line\nnext");
-        assert_eq!(t("<p>a</p><p>&nbsp;</p><p>&nbsp;</p><p>&nbsp;</p><p>b</p>"), "a\n\nb");
-        assert_eq!(t("<pre>\n  fn main() {\n      x();   \n  }\n</pre>after"), "  fn main() {\n      x();\n  }\n\nafter");
-        assert_eq!(t("<pre>a\n\n\n\nb</pre>"), "a\n\nb");
-        assert_eq!(t("<div style='white-space:pre-wrap'>a  b\nc</div>"), "a  b\nc");
-        assert_eq!(t("<p>a\u{200b}\u{feff}b\u{034f}</p>"), "ab");
+        assert_eq!(plain("  Hello \n\t  world  "), "Hello world");
+        assert_eq!(plain("<p>  one  </p>   <p> two </p>"), "one\n\ntwo");
+        assert_eq!(plain("a<br>b<br><br>c<br><br><br><br>d"), "a\nb\n\nc\n\nd");
+        assert_eq!(plain("<div>a<br></div><div>b</div>"), "a\nb");
+        assert_eq!(plain("<div>a</div><br><div>b</div>"), "a\n\nb");
+        assert_eq!(plain("<br><br><p>x</p><br><br>"), "x");
+        assert_eq!(plain("<b>bold</b> <i>it</i>"), "bold it");
+        assert_eq!(plain("<b>bold </b>plain"), "bold plain");
+        assert_eq!(plain("x<span> </span>y"), "x y");
+        assert_eq!(plain("line&nbsp;&nbsp;&nbsp;<br>next&nbsp;"), "line\nnext");
+        assert_eq!(plain("<p>a</p><p>&nbsp;</p><p>&nbsp;</p><p>&nbsp;</p><p>b</p>"), "a\n\nb");
+        assert_eq!(plain("<pre>\n  fn main() {\n      x();   \n  }\n</pre>after"), "  fn main() {\n      x();\n  }\n\nafter");
+        assert_eq!(plain("<pre>a\n\n\n\nb</pre>"), "a\n\nb");
+        assert_eq!(plain("<div style='white-space:pre-wrap'>a  b\nc</div>"), "a  b\nc");
+        assert_eq!(plain("<p>a\u{200b}\u{feff}b\u{034f}</p>"), "ab");
         let d = convert("<pre>code</pre>");
         assert!(style_of(&d, "code").mono && style_of(&d, "code").pre);
     }
 
     #[test]
     fn blocks_lists_tables() {
-        assert_eq!(t("<h2>Title</h2>Text<h3>Sub</h3><h4>Small head</h4>end"), "Title\n\nText\n\nSub\n\nSmall head\n\nend");
+        assert_eq!(plain("<h2>Title</h2>Text<h3>Sub</h3><h4>Small head</h4>end"), "Title\n\nText\n\nSub\n\nSmall head\n\nend");
         let d = convert("<h2>A</h2><h3>B</h3><h5>C</h5>");
         assert_eq!(style_of(&d, "A").size, Size::Larger);
         assert_eq!(style_of(&d, "B").size, Size::Large);
         assert!(style_of(&d, "C").bold && style_of(&d, "C").size == Size::Normal);
         assert_eq!(
-            t("<ol><li>one<li>two<ul><li>nested</li></ul></li><li>three</ol>after"),
+            plain("<ol><li>one<li>two<ul><li>nested</li></ul></li><li>three</ol>after"),
             "1. one\n2. two\n• nested\n3. three\n\nafter"
         );
         let d = convert("<ol><li>one<ul><li>nested</li></ul></li></ol>");
         assert_eq!(style_of(&d, "nested").indent, 2);
         assert_eq!(style_of(&d, "one").indent, 1);
-        assert_eq!(t("<ol start=4 type=a><li>x<li>y</ol><ol type=I><li>p<li value=9>q</ol>"), "d. x\ne. y\n\nI. p\nIX. q");
-        assert_eq!(t("<ul><li><p>para in item</p></li><li><div>div</div></li></ul>"), "• para in item\n\n• div");
-        assert_eq!(t("<dl><dt>Term<dd>Definition</dl>"), "Term\nDefinition");
-        assert_eq!(t("a<hr>b"), "a\n<hr>\nb");
-        assert_eq!(t("<hr><p>x</p><hr>"), "<hr>\n\nx\n\n<hr>");
-        assert_eq!(t("<hr><div>x</div><hr><hr>"), "<hr>\nx\n<hr>\n<hr>");
-        assert_eq!(t("<center>mid</center>"), "mid");
+        assert_eq!(plain("<ol start=4 type=a><li>x<li>y</ol><ol type=I><li>p<li value=9>q</ol>"), "d. x\ne. y\n\nI. p\nIX. q");
+        assert_eq!(plain("<ul><li><p>para in item</p></li><li><div>div</div></li></ul>"), "• para in item\n\n• div");
+        assert_eq!(plain("<dl><dt>Term<dd>Definition</dl>"), "Term\nDefinition");
+        assert_eq!(plain("a<hr>b"), "a\n<hr>\nb");
+        assert_eq!(plain("<hr><p>x</p><hr>"), "<hr>\n\nx\n\n<hr>");
+        assert_eq!(plain("<hr><div>x</div><hr><hr>"), "<hr>\nx\n<hr>\n<hr>");
+        assert_eq!(plain("<center>mid</center>"), "mid");
         assert_eq!(style_of(&convert("<center>mid</center>"), "mid").align, Align::Center);
         assert_eq!(style_of(&convert("<p align=right>r</p>"), "r").align, Align::Right);
         assert_eq!(style_of(&convert("<div style='text-align:center'>c</div>"), "c").align, Align::Center);
         // Inline cells: one line per row, a space between cells.
         assert_eq!(
-            t("<table><caption>Prices</caption><tr><th>Item</th><th>Cost</th></tr><tr><td>Tea</td><td>2.50</td></tr><tr><td>Cake</td><td>3.00</td></tr></table>"),
+            plain("<table><caption>Prices</caption><tr><th>Item</th><th>Cost</th></tr><tr><td>Tea</td><td>2.50</td></tr><tr><td>Cake</td><td>3.00</td></tr></table>"),
             "Prices\nItem Cost\nTea 2.50\nCake 3.00"
         );
         assert!(style_of(&convert("<table><tr><th>H</th></tr></table>"), "H").bold);
         // Cells with block content are blocks; nested layout tables read top to bottom.
         assert_eq!(
-            t("<table><tr><td><p>Left para</p></td><td><div>Right div</div></td></tr></table>"),
+            plain("<table><tr><td><p>Left para</p></td><td><div>Right div</div></td></tr></table>"),
             "Left para\n\nRight div"
         );
         assert_eq!(
-            t("<table><tr><td><table><tr><td>A</td></tr><tr><td>B</td></tr></table></td></tr><tr><td>C</td></tr></table>"),
+            plain("<table><tr><td><table><tr><td>A</td></tr><tr><td>B</td></tr></table></td></tr><tr><td>C</td></tr></table>"),
             "A\nB\nC"
         );
         // Unclosed cells and rows.
-        assert_eq!(t("<table><tr><td>a<td>b<tr><td>c<td>d</table>e"), "a b\nc d\ne");
-        assert_eq!(t("<p>one<p>two<div>three</div>"), "one\n\ntwo\n\nthree");
+        assert_eq!(plain("<table><tr><td>a<td>b<tr><td>c<td>d</table>e"), "a b\nc d\ne");
+        assert_eq!(plain("<p>one<p>two<div>three</div>"), "one\n\ntwo\n\nthree");
     }
 
     #[test]
@@ -2461,7 +2461,7 @@ mod tests {
         let html = r#"<p>shown</p><div style="display:none">dn</div><div style="DISPLAY: NONE !important">dn2</div><span style="visibility:hidden">vh</span><p hidden>ha</p><div style="max-height:0;overflow:hidden">mh</div><div style="max-height:0">keep-mh</div><span style="font-size:0">fs0</span><span style="font-size:0px;line-height:0">fs0px</span><span style="opacity:0">op</span><span style="opacity:0.5">keep-op</span><span style="mso-hide:all">keep-mso</span>
         <form action="https://example.com/x"><label>Name</label><input type="text" value="secret-input"><select><option>opt</option></select><textarea>ta</textarea><button>Send</button><input type="image" src="https://example.com/b.png"></form>
         <iframe src="https://example.com/f">ifr</iframe><object data="x">obj</object><embed src="x"><svg><text>svgtext</text></svg><math><mi>x</mi></math><template>tpl</template><noscript>nos</noscript><video>vid</video><applet>app</applet>"#;
-        let s = t(html);
+        let s = plain(html);
         for bad in ["dn", "vh", "ha", "mh\n", "fs0", "op\n", "secret", "opt", "ta", "ifr", "obj", "svgtext", "tpl", "nos", "vid", "app"] {
             assert!(!s.split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| w == bad.trim()), "{bad} leaked: {s:?}");
         }
@@ -2470,12 +2470,12 @@ mod tests {
         }
         assert!(images(&convert(html)).is_empty());
         // An unclosed <head> ends at the first body content.
-        assert_eq!(t("<html><head><title>T</title><style>p{}</style><p>Body text"), "Body text");
-        assert_eq!(t("<head><meta charset=utf-8>Loose text</head>"), "Loose text");
+        assert_eq!(plain("<html><head><title>T</title><style>p{}</style><p>Body text"), "Body text");
+        assert_eq!(plain("<head><meta charset=utf-8>Loose text</head>"), "Loose text");
         // Raw-text elements: '<' inside script/style does not open tags.
-        assert_eq!(t("<script>if (a<b) { x = '</div>' }</script>after<style>a<b{}</style>!"), "after!");
-        assert_eq!(t("<SCRIPT type=x>bad</ScRiPt >ok"), "ok");
-        assert_eq!(t("<script>never closed <p>gone"), "");
+        assert_eq!(plain("<script>if (a<b) { x = '</div>' }</script>after<style>a<b{}</style>!"), "after!");
+        assert_eq!(plain("<SCRIPT type=x>bad</ScRiPt >ok"), "ok");
+        assert_eq!(plain("<script>never closed <p>gone"), "");
     }
 
     #[test]
@@ -2629,26 +2629,26 @@ mod tests {
 
     #[test]
     fn malformed_markup() {
-        assert_eq!(t("a < b and c<d e > f"), "a < b and c f");
-        assert_eq!(t("5 <3 and x<-y <> </> <//> < /p>"), "5 <3 and x<-y <> < /p>");
-        assert_eq!(t("text <b"), "text");
-        assert_eq!(t("text <a href=\"x"), "text");
-        assert_eq!(t("x</"), "x</");
-        assert_eq!(t("<!-- c --><!----><!---->a<!-- unclosed"), "a");
-        assert_eq!(t("<![CDATA[ hidden ]]>b<!DOCTYPE html><?xml version='1.0'?>c"), "bc");
-        assert_eq!(t("<!--[if mso]><p>outlook only</p><![endif]--><!--[if !mso]><!--><p>others</p><!--<![endif]-->"), "others");
-        assert_eq!(t("<p class=a id='b' data-x=\"c\" disabled>x</p>"), "x");
-        assert_eq!(t("<P CLASS=X>Up<BR>Case</P>"), "Up\nCase");
-        assert_eq!(t("<b><i>bi</b>after</i>"), "biafter");
-        assert_eq!(t("<div/>self<span/>closing<br/>x"), "selfclosing\nx");
-        assert_eq!(t("a<div/>b"), "a\nb");
-        assert_eq!(t("</p></div></td></table>stray"), "stray");
-        assert_eq!(t("<table><tr><td>cell</div></td></tr></table>"), "cell");
-        assert_eq!(t("<o:p>office</o:p> <v:shape>vml</v:shape>"), "office vml");
-        assert_eq!(t("a</br>b"), "a\nb");
-        assert_eq!(t("<p =x a==b>eq</p>"), "eq");
-        assert_eq!(t("<xmp><b>shown</b></xmp>"), "<b>shown</b>");
-        assert_eq!(t("<body><p>one</p></body></html><p>after body</p><body bgcolor=red>two"), "one\n\nafter body\n\ntwo");
+        assert_eq!(plain("a < b and c<d e > f"), "a < b and c f");
+        assert_eq!(plain("5 <3 and x<-y <> </> <//> < /p>"), "5 <3 and x<-y <> < /p>");
+        assert_eq!(plain("text <b"), "text");
+        assert_eq!(plain("text <a href=\"x"), "text");
+        assert_eq!(plain("x</"), "x</");
+        assert_eq!(plain("<!-- c --><!----><!---->a<!-- unclosed"), "a");
+        assert_eq!(plain("<![CDATA[ hidden ]]>b<!DOCTYPE html><?xml version='1.0'?>c"), "bc");
+        assert_eq!(plain("<!--[if mso]><p>outlook only</p><![endif]--><!--[if !mso]><!--><p>others</p><!--<![endif]-->"), "others");
+        assert_eq!(plain("<p class=a id='b' data-x=\"c\" disabled>x</p>"), "x");
+        assert_eq!(plain("<P CLASS=X>Up<BR>Case</P>"), "Up\nCase");
+        assert_eq!(plain("<b><i>bi</b>after</i>"), "biafter");
+        assert_eq!(plain("<div/>self<span/>closing<br/>x"), "selfclosing\nx");
+        assert_eq!(plain("a<div/>b"), "a\nb");
+        assert_eq!(plain("</p></div></td></table>stray"), "stray");
+        assert_eq!(plain("<table><tr><td>cell</div></td></tr></table>"), "cell");
+        assert_eq!(plain("<o:p>office</o:p> <v:shape>vml</v:shape>"), "office vml");
+        assert_eq!(plain("a</br>b"), "a\nb");
+        assert_eq!(plain("<p =x a==b>eq</p>"), "eq");
+        assert_eq!(plain("<xmp><b>shown</b></xmp>"), "<b>shown</b>");
+        assert_eq!(plain("<body><p>one</p></body></html><p>after body</p><body bgcolor=red>two"), "one\n\nafter body\n\ntwo");
         assert_eq!(convert("<body><body bgcolor=red>x").background, None);
     }
 

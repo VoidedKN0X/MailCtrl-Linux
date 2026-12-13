@@ -249,6 +249,7 @@ pub fn generate_page(win: &Window, account: Option<String>) -> adw::NavigationPa
     col.append(&make);
     col.append(&busy);
     let w = win.clone();
+    let (pass_c, repeat_c) = (pass.clone(), repeat.clone());
     make.connect_clicked(move |b| {
         let Some(a) = chosen.borrow().as_deref().and_then(accounts::get) else { return };
         let p = pass.text().to_string();
@@ -287,6 +288,14 @@ pub fn generate_page(win: &Window, account: Option<String>) -> adw::NavigationPa
             }
         });
     });
+    // For checking on a device: MAILCTRL_PGPGEN=<passphrase> fills both fields and makes the key.
+    if let Ok(v) = std::env::var("MAILCTRL_PGPGEN") {
+        unsafe { std::env::remove_var("MAILCTRL_PGPGEN") };
+        pass_c.set_text(&v);
+        repeat_c.set_text(&v);
+        let m = make.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(700), move || m.emit_clicked());
+    }
     sub_page(t("Make a new key"), &scrolled(&col))
 }
 
@@ -334,6 +343,10 @@ pub fn passphrase_dialog(win: &Window, info: &KeyInfo, on_ok: impl Fn(UnlockedKe
     });
     d.present(Some(win.widget()));
     pass.grab_focus();
+    if let Ok(v) = std::env::var("MAILCTRL_PASSPHRASE") {
+        pass.set_text(&v);
+        auto_respond(&d);
+    }
 }
 
 /// Shows the keys found (in a file, an attachment or a message's Autocrypt header) and imports them.

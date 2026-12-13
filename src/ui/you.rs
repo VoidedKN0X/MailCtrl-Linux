@@ -36,6 +36,7 @@ pub fn open_named(w: &Window, name: &str) {
         "add" => w.push(&crate::ui::setup::page(w, None, false)),
         "write" => crate::ui::compose::open(w, crate::ui::compose::Mode::New { account: None, to: None }),
         "lockon" => crate::ui::lock::enable(w),
+        "lockoff" => crate::ui::lock::disable(w),
         n if n.starts_with("account") => {
             if let Some(a) = accounts::all().first() {
                 w.push(&crate::ui::setup::page(w, Some(a.id.clone()), false));
@@ -48,6 +49,14 @@ pub fn open_named(w: &Window, name: &str) {
             let folder = it.next().unwrap_or("INBOX").to_string();
             if let Some(a) = accounts::all().first() {
                 crate::ui::message::open(w, &a.id, &folder, uid);
+            }
+        }
+        n if n.starts_with("snooze:") => {
+            // snooze:<uid> of the first account's inbox, for one minute.
+            if let (Some(a), Ok(uid)) = (accounts::all().first(), n[7..].parse::<u32>()) {
+                if let Some(h) = crate::data::cache::header(&a.id, "INBOX", uid) {
+                    crate::actions::snooze(&[h], crate::mail::now_ms() + 60_000);
+                }
             }
         }
         n if n.starts_with("folder:") => {

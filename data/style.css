@@ -80,7 +80,7 @@ entry, .entry { border-radius: 14px; }
 .file-chip { background: var(--card-bg-color); border-radius: 14px; padding: 4px 4px 4px 12px; }
 
 /* Undo send bar */
-.undo-bar { background: var(--ctrl-raised); border-radius: 16px; padding: 6px 8px 6px 16px; margin: 0 16px 16px 16px; }
+.undo-bar { background: var(--ctrl-raised); border-radius: 16px; padding: 6px 8px 6px 16px; margin: 0 16px 92px 16px; }
 
 /* Colour swatches */
 .swatch { border-radius: 10px; min-width: 36px; min-height: 36px; padding: 0; }
