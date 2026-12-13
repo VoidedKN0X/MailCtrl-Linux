@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// Lock again after this many seconds away; -1 only when the app restarts.
 pub const LOCK_TIMEOUTS: [i64; 6] = [0, 60, 300, 900, 3600, -1];
 /// Minutes between background checks; 0 = only when ntfy wakes MailCtrl.
-pub const INTERVALS: [u32; 7] = [15, 30, 60, 120, 240, 720, 0];
+pub const INTERVALS: [u32; 5] = [15, 30, 60, 180, 0];
 /// How long a key passphrase is remembered, in seconds; 0 = not at all, -1 = until MailCtrl locks or closes.
 pub const PASSPHRASE_TIMES: [i64; 6] = [0, 60, 300, 900, 3600, -1];
 /// Undo send: seconds a message waits; 0 = off.

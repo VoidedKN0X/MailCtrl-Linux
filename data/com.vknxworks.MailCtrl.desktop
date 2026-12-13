@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=MailCtrl
+GenericName=Email
+Comment=Your email over IMAP and SMTP, private and Google-free
+Exec=mailctrl %U
+Icon=com.vknxworks.MailCtrl
+Terminal=false
+Categories=Network;Email;GTK;
+Keywords=Mail;Email;IMAP;SMTP;OpenPGP;S/MIME;Proton;
+MimeType=x-scheme-handler/mailto;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;
+Actions=write;
+
+[Desktop Action write]
+Name=Write
+Exec=mailctrl --shortcut write

@@ -5,9 +5,9 @@
 
 use std::cell::RefCell;
 
-use adw::prelude::*;
 
 thread_local! {
+    static OPTIONS: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((false, false)) };
     static PALETTE: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
     static PREFIX: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -18,7 +18,18 @@ fn load_palette(dark: bool) {
     let Some(display) = gtk::gdk::Display::default() else { return };
     let prefix = PREFIX.with(|p| p.borrow().clone());
     let css = gtk::CssProvider::new();
-    css.load_from_resource(&format!("{prefix}/{}", if dark { "theme-dark.css" } else { "theme-light.css" }));
+    let bytes = gtk::gio::resources_lookup_data(&format!("{prefix}/{}", if dark { "theme-dark.css" } else { "theme-light.css" }), gtk::gio::ResourceLookupFlags::NONE).ok();
+    let mut text = bytes.map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
+    let (system_accent, reduce) = OPTIONS.with(|o| o.get());
+    if system_accent {
+        // The phone's accent colour (libadwaita's) instead of the Ctrl violet.
+        text = text.lines().filter(|l| !l.contains("--accent-")).collect::<Vec<_>>().join("\n");
+    }
+    if reduce {
+        // Solid panels instead of glass.
+        text.push_str("\n.ctrl-tabbar { background: var(--card-bg-color); }\n");
+    }
+    css.load_from_string(&text);
     PALETTE.with(|p| {
         if let Some(old) = p.borrow_mut().take() {
             gtk::style_context_remove_provider_for_display(&display, &old);
@@ -50,4 +61,10 @@ pub fn apply(choice: &str) {
         _ => adw::ColorScheme::Default,
     });
     load_palette(sm.is_dark());
+}
+
+/// "Colour from the system" and "Reduce transparency" (as on Android).
+pub fn set_options(system_accent: bool, reduce_transparency: bool) {
+    OPTIONS.with(|o| o.set((system_accent, reduce_transparency)));
+    load_palette(adw::StyleManager::default().is_dark());
 }

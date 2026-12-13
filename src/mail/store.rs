@@ -148,6 +148,9 @@ fn trim() {
 // ------------------------------------------------------------------ attachment files
 
 /// The folder for attachment files written to open or save them.
+/// Attachment files opened in the last few minutes are kept when MailCtrl locks.
+pub const KEEP_ATTACHMENTS_MS: u64 = 5 * 60_000;
+
 pub fn attachments_root() -> PathBuf {
     crate::data::cache_dir().join("attachments")
 }

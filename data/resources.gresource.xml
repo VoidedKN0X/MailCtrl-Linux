@@ -4,5 +4,23 @@
     <file alias="style.css">style.css</file>
     <file alias="theme-light.css">theme-light.css</file>
     <file alias="theme-dark.css">theme-dark.css</file>
+    <file alias="icons/scalable/actions/mailctrl-all-inbox-symbolic.svg">icons/scalable/actions/mailctrl-all-inbox-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-archive-symbolic.svg">icons/scalable/actions/mailctrl-archive-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-contrast-symbolic.svg">icons/scalable/actions/mailctrl-contrast-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-delete-sweep-symbolic.svg">icons/scalable/actions/mailctrl-delete-sweep-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-done-all-symbolic.svg">icons/scalable/actions/mailctrl-done-all-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-drafts-symbolic.svg">icons/scalable/actions/mailctrl-drafts-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-flag-filled-symbolic.svg">icons/scalable/actions/mailctrl-flag-filled-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-flag-symbolic.svg">icons/scalable/actions/mailctrl-flag-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-folders-symbolic.svg">icons/scalable/actions/mailctrl-folders-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-forum-symbolic.svg">icons/scalable/actions/mailctrl-forum-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-inbox-symbolic.svg">icons/scalable/actions/mailctrl-inbox-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-key-symbolic.svg">icons/scalable/actions/mailctrl-key-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-mark-read-symbolic.svg">icons/scalable/actions/mailctrl-mark-read-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-mark-unread-symbolic.svg">icons/scalable/actions/mailctrl-mark-unread-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-schedule-symbolic.svg">icons/scalable/actions/mailctrl-schedule-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-search-symbolic.svg">icons/scalable/actions/mailctrl-search-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-snooze-symbolic.svg">icons/scalable/actions/mailctrl-snooze-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-write-symbolic.svg">icons/scalable/actions/mailctrl-write-symbolic.svg</file>
   </gresource>
 </gresources>

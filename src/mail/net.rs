@@ -78,7 +78,10 @@ pub async fn tls<S: AsyncRead + AsyncWrite + Unpin + Send>(stream: S, host: &str
     let mut s = SslStream::new(ssl, stream).map_err(|_| tls_error())?;
     match tokio::time::timeout(CONNECT_TIMEOUT, Pin::new(&mut s).connect()).await {
         Ok(Ok(())) => {}
-        Ok(Err(_)) => return Err(tls_error()),
+        Ok(Err(e)) => {
+            debug(&format!("TLS handshake failed: {e}"));
+            return Err(tls_error());
+        }
         Err(_) => return Err(MailError::timeout()),
     }
     check(&s, &name, is_ip, pinned)?;
@@ -243,8 +246,10 @@ impl Conn {
             Err(_) => return Err(MailError::timeout()),
         };
         if n == 0 {
+            debug("<< (closed)");
             return Err(MailError::dropped());
         }
+        debug(&format!("<< {}", String::from_utf8_lossy(&chunk[..n.min(400)])));
         self.buf.extend_from_slice(&chunk[..n]);
         Ok(())
     }
@@ -265,6 +270,9 @@ impl Conn {
 
     pub async fn send(&mut self, data: &[u8]) -> Result<(), MailError> {
         use tokio::io::AsyncWriteExt;
+        let shown = String::from_utf8_lossy(&data[..data.len().min(200)]).to_string();
+        let secret = ["LOGIN", "AUTHENTICATE PLAIN ", "AUTH PLAIN "].iter().any(|k| shown.contains(k));
+        debug(&format!(">> {}", if secret { "(sign-in)" } else { &shown }));
         let w = async {
             self.io.write_all(data).await?;
             self.io.flush().await
@@ -274,5 +282,12 @@ impl Conn {
             Ok(Err(_)) => Err(MailError::dropped()),
             Err(_) => Err(MailError::timeout()),
         }
+    }
+}
+
+/// Protocol traffic on stderr with MAILCTRL_DEBUG set (passwords left out).
+pub fn debug(s: &str) {
+    if std::env::var_os("MAILCTRL_DEBUG").is_some() {
+        eprintln!("{}", s.trim_end());
     }
 }

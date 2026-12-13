@@ -1,0 +1,4 @@
+[target.aarch64-unknown-linux-musl]
+linker = "scripts/aarch64-cc"
+# Link dynamically against the phone's musl and GTK, not Rust's bundled static musl.
+rustflags = ["-C", "target-feature=-crt-static", "-C", "link-self-contained=no"]

@@ -1,0 +1,115 @@
+/* Ctrl series look (VKNXWorks), from the Android apps' Theme.kt. Colours come from theme-light.css / theme-dark.css. */
+/* Shapes: cards 22, hero 30, controls 14-16. */
+.card, list.boxed-list, .boxed-list { border-radius: 22px; }
+button:not(.circular):not(.flat):not(.pill) { border-radius: 14px; }
+entry, .entry { border-radius: 14px; }
+.dim-label, .caption-muted { color: var(--ctrl-muted); opacity: 1; }
+/* The floating tab bar: flat glass (92%) with a hairline border, no blur or shadow. */
+.ctrl-tabbar {
+  margin: 0 20px 14px 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card-bg-color) 92%, transparent);
+  border: 1px solid var(--ctrl-border);
+  box-shadow: none;
+}
+.ctrl-tabbar viewswitcher button { border-radius: 999px; }
+.ctrl-tabbar viewswitcher button:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+
+/* MailCtrl */
+.chip { border-radius: 999px; padding: 4px 12px; min-height: 0; }
+.chip:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+.ctrl-card { background: var(--card-bg-color); border-radius: 22px; padding: 14px 16px; }
+.banner-error { background: var(--ctrl-error-container); color: var(--ctrl-on-error-container); border-radius: 22px; padding: 12px 14px; }
+.banner { background: var(--card-bg-color); border-radius: 22px; padding: 12px 14px; }
+.banner.warn { color: var(--ctrl-warn); }
+.section-label { font-weight: 700; font-size: 0.8em; letter-spacing: 1px; color: var(--ctrl-muted); }
+.mono, .data { font-family: monospace; }
+.data { font-size: 0.85em; color: var(--ctrl-muted); }
+.error { color: var(--error-color); }
+.warn { color: var(--ctrl-warn); }
+.ok { color: var(--ctrl-ok); }
+.accent-text { color: var(--accent-color); }
+.inactive { color: var(--ctrl-inactive); }
+.status { font-weight: 700; font-size: 0.72em; letter-spacing: 0.8px; color: var(--ctrl-muted); }
+.tab-content { margin-bottom: 72px; }
+.tab-title { font-size: 26px; font-weight: 700; }
+
+/* Avatars: a letter on the sender's colour. */
+.avatar { border-radius: 999px; min-width: 42px; min-height: 42px; font-weight: 700; color: #000; }
+.avatar.small { min-width: 36px; min-height: 36px; font-size: 0.9em; }
+.avatar.big { min-width: 44px; min-height: 44px; }
+.account-tile { border-radius: 14px; min-width: 40px; min-height: 40px; font-weight: 700; color: #000; }
+
+/* Message rows */
+.msg-row { padding: 12px 16px; border-radius: 0; background: transparent; }
+.msg-row.selected { background: color-mix(in srgb, var(--accent-bg-color) 16%, transparent); }
+.msg-row .who { font-weight: 500; }
+.msg-row.unread .who { font-weight: 700; }
+.msg-row.unread .subject { font-weight: 600; }
+.msg-row .subject { color: var(--window-fg-color); }
+.msg-row .time { font-size: 0.72em; letter-spacing: 0.6px; color: var(--ctrl-inactive); font-weight: 600; }
+.msg-row .count { font-size: 0.8em; color: var(--ctrl-muted); font-weight: 700; }
+.unread-dot { min-width: 8px; min-height: 8px; border-radius: 2px; background: var(--accent-bg-color); }
+.tag-dot { min-width: 8px; min-height: 8px; border-radius: 2px; }
+.swipe-bg { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+.swipe-bg.destructive { background: var(--error-color); color: #fff; }
+.selection-bar { background: var(--card-bg-color); border-radius: 22px; padding: 4px 8px; margin: 0 12px 12px 12px; }
+.selection-bar button { min-width: 64px; }
+
+/* The unread ring at the top of the inbox (Pulse hero). */
+.hero { background: var(--card-bg-color); border-radius: 30px; padding: 18px 20px; margin: 4px 12px 8px 12px; }
+.hero-number { font-size: 44px; font-weight: 300; }
+.hero-label { font-weight: 700; font-size: 0.75em; letter-spacing: 1.5px; color: var(--ctrl-muted); }
+
+/* Message */
+.msg-subject { font-size: 22px; font-weight: 600; }
+.html-view, .html-view text { background: transparent; }
+.html-paper, .html-paper text { background: #ffffff; color: #111111; }
+.html-box { border-radius: 22px; }
+.html-box.paper { background: #ffffff; padding: 4px; }
+.remote-banner { background: var(--card-bg-color); border-radius: 18px; padding: 10px 12px; }
+.attachment { background: var(--card-bg-color); border-radius: 16px; padding: 6px 6px 6px 14px; }
+.sig-line { border-radius: 16px; padding: 10px 12px; background: var(--card-bg-color); }
+.sig-line.problem { background: var(--ctrl-error-container); color: var(--ctrl-on-error-container); }
+
+/* Compose */
+.field-label { font-weight: 700; font-size: 0.75em; letter-spacing: 1px; color: var(--ctrl-muted); min-width: 56px; }
+.compose-body, .compose-body text { background: var(--card-bg-color); }
+.compose-frame { border-radius: 16px; background: var(--card-bg-color); padding: 8px 6px; }
+.suggestions { background: var(--card-bg-color); border-radius: 14px; }
+.file-chip { background: var(--card-bg-color); border-radius: 14px; padding: 4px 4px 4px 12px; }
+
+/* Undo send bar */
+.undo-bar { background: var(--ctrl-raised); border-radius: 16px; padding: 6px 8px 6px 16px; margin: 0 16px 16px 16px; }
+
+/* Colour swatches */
+.swatch { border-radius: 10px; min-width: 36px; min-height: 36px; padding: 0; }
+.swatch.selected { outline: 2px solid var(--window-fg-color); outline-offset: 2px; }
+
+/* Inbox zero */
+.island { font-size: 64px; }
+
+/* App lock */
+.lock-badge { border-radius: 24px; background: var(--accent-bg-color); color: var(--accent-fg-color); min-width: 72px; min-height: 72px; }
+.brand { font-weight: 700; font-size: 0.75em; letter-spacing: 2px; color: var(--ctrl-muted); }
+.pin-dots { font-size: 28px; letter-spacing: 8px; }
+.pin-key { min-width: 72px; min-height: 56px; font-size: 22px; border-radius: 999px; }
+.footer-badges { font-weight: 700; font-size: 0.75em; letter-spacing: 1.5px; color: var(--ctrl-muted); }
+
+/* Account and avatar colours (AccountColors.palette). */
+.av0 { background: #818CF8; color: #000; }
+.ink0 { color: #818CF8; }
+.av1 { background: #7FC8F8; color: #000; }
+.ink1 { color: #7FC8F8; }
+.av2 { background: #8BD8C6; color: #000; }
+.ink2 { color: #8BD8C6; }
+.av3 { background: #F4C76B; color: #000; }
+.ink3 { color: #F4C76B; }
+.av4 { background: #F2A0A0; color: #000; }
+.ink4 { color: #F2A0A0; }
+.av5 { background: #A6D68A; color: #000; }
+.ink5 { color: #A6D68A; }
+.av6 { background: #F2B880; color: #000; }
+.ink6 { color: #F2B880; }
+.av7 { background: #9FB4F2; color: #000; }
+.ink7 { color: #9FB4F2; }

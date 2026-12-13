@@ -34,6 +34,9 @@ oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_
 # RSA key generation and passphrase hashing are far too slow unoptimised.
 opt-level = 3
 
+[features]
+selftest = []
+
 [build-dependencies]
 glib-build-tools = "0.22"
 

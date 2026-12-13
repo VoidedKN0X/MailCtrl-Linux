@@ -141,14 +141,14 @@ pub fn java_hash(s: &str) -> i32 {
     h
 }
 
-/// A steady colour picked from [key] (an account id, a sender's address).
-pub fn color_for_key(key: &str) -> (u8, u8, u8) {
-    let i = (java_hash(&key.to_lowercase()).unsigned_abs() as usize) % PALETTE.len();
-    PALETTE[i]
+/// A steady colour picked from [key] (an account id, a sender's address), as an index into [PALETTE].
+pub fn color_index_for_key(key: &str) -> usize {
+    (java_hash(&key.to_lowercase()).unsigned_abs() as usize) % PALETTE.len()
 }
 
-pub fn color_of(a: &Account) -> (u8, u8, u8) {
-    if a.color >= 0 && (a.color as usize) < PALETTE.len() { PALETTE[a.color as usize] } else { color_for_key(&a.id) }
+/// The account's own colour (an index into [PALETTE]): the one you picked, or one picked from the account.
+pub fn color_index(a: &Account) -> usize {
+    if a.color >= 0 && (a.color as usize) < PALETTE.len() { a.color as usize } else { color_index_for_key(&a.id) }
 }
 
 pub fn hex_color(c: (u8, u8, u8)) -> String {

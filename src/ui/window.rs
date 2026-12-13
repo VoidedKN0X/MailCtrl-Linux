@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The window (AppRoot.kt, MainActivity.kt): navigation, toasts, the app lock, the Undo send bar, and
+//! what notifications, mailto: links and the "Write" shortcut asked for.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::glib;
+
+use crate::Pending;
+use crate::data::{accounts, lock};
+use crate::i18n::{plural, t};
+
+#[derive(Default)]
+pub struct Hooks {
+    pub select_tab: Option<Rc<dyn Fn(&str)>>,
+    /// "All inboxes" in the Folders tab: the Inbox tab switches to it.
+    pub show_all_inboxes: Option<Rc<dyn Fn()>>,
+    /// The Compose screen open now: saves its draft right before the app lock closes it.
+    pub before_lock: Option<Rc<dyn Fn()>>,
+}
+
+#[derive(Clone)]
+pub struct Window(Rc<Inner>);
+
+struct Inner {
+    win: adw::ApplicationWindow,
+    nav: adw::NavigationView,
+    toasts: adw::ToastOverlay,
+    undo_bar: gtk::Box,
+    hooks: RefCell<Hooks>,
+    pending: RefCell<Option<Pending>>,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Option<Window>> = const { RefCell::new(None) };
+}
+
+impl Window {
+    pub fn new(app: &adw::Application) -> Self {
+        let nav = adw::NavigationView::new();
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&nav));
+        let undo_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        undo_bar.add_css_class("undo-bar");
+        undo_bar.set_valign(gtk::Align::End);
+        undo_bar.set_visible(false);
+        overlay.add_overlay(&undo_bar);
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&overlay));
+        let win = adw::ApplicationWindow::builder().application(app).title("MailCtrl").default_width(400).default_height(800).width_request(360).height_request(294).content(&toasts).build();
+        win.connect_close_request(|w| {
+            if let Some(me) = Window::current() {
+                me.save_compose();
+            }
+            if crate::bg::wanted() {
+                // Notifications and waiting messages keep going; the app locks.
+                lock::lock();
+                w.set_visible(false);
+                glib::Propagation::Stop
+            } else {
+                CURRENT.with(|c| c.replace(None));
+                glib::Propagation::Proceed
+            }
+        });
+        win.connect_is_active_notify(|w| {
+            if !w.is_active() {
+                lock::left_app();
+            } else if lock::needs_unlock() {
+                if let Some(me) = Window::current() {
+                    me.show_lock();
+                }
+            }
+        });
+        let this = Self(Rc::new(Inner { win, nav, toasts, undo_bar, hooks: RefCell::new(Hooks::default()), pending: RefCell::new(None) }));
+        CURRENT.with(|c| c.replace(Some(this.clone())));
+        this.watch_undo();
+        this
+    }
+
+    pub fn current() -> Option<Window> {
+        CURRENT.with(|c| c.borrow().clone())
+    }
+    pub fn present(&self) {
+        self.0.win.present();
+    }
+    pub fn widget(&self) -> &adw::ApplicationWindow {
+        &self.0.win
+    }
+    pub fn nav(&self) -> &adw::NavigationView {
+        &self.0.nav
+    }
+    pub fn push(&self, p: &adw::NavigationPage) {
+        self.0.nav.push(p);
+    }
+    pub fn pop(&self) {
+        self.0.nav.pop();
+    }
+    pub fn hooks(&self) -> std::cell::RefMut<'_, Hooks> {
+        self.0.hooks.borrow_mut()
+    }
+    pub fn toast(&self, text: &str) {
+        let toast = adw::Toast::new(&glib::markup_escape_text(text));
+        toast.set_timeout(4);
+        self.0.toasts.add_toast(toast);
+    }
+    pub fn toast_long(&self, text: &str) {
+        let toast = adw::Toast::new(&glib::markup_escape_text(text));
+        toast.set_timeout(7);
+        self.0.toasts.add_toast(toast);
+    }
+    /// A toast with Undo: [commit] runs once it's gone without Undo (also when it's pushed away by
+    /// another toast), [undo] when Undo is tapped.
+    pub fn toast_undo(&self, text: &str, undo: impl Fn() + 'static, commit: impl Fn() + 'static) {
+        let toast = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label(t("Undo")).timeout(5).build();
+        let undone = Rc::new(std::cell::Cell::new(false));
+        let u = undone.clone();
+        toast.connect_button_clicked(move |_| {
+            u.set(true);
+            undo();
+        });
+        toast.connect_dismissed(move |_| {
+            if !undone.get() {
+                commit();
+            }
+        });
+        self.0.toasts.add_toast(toast);
+    }
+
+    fn save_compose(&self) {
+        let f = self.0.hooks.borrow().before_lock.clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
+
+    // ---------- Pages ----------
+
+    pub fn start(&self) {
+        if lock::needs_unlock() {
+            lock::lock();
+        }
+        self.show_main();
+        if lock::enabled() && lock::is_locked() {
+            self.show_lock();
+        } else {
+            self.unlocked();
+        }
+    }
+
+    /// Adding the first account when there's none, else the tabs.
+    pub fn show_main(&self) {
+        let before = self.0.hooks.borrow_mut().before_lock.take();
+        *self.0.hooks.borrow_mut() = Hooks { before_lock: before, ..Default::default() };
+        if accounts::all().is_empty() {
+            self.0.nav.replace(&[crate::ui::setup::page(self, None, true)]);
+            return;
+        }
+        self.0.nav.replace(&[crate::ui::home::page(self)]);
+        self.run_pending();
+    }
+
+    pub fn show_lock(&self) {
+        if self.0.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("lock") {
+            return;
+        }
+        self.save_compose();
+        lock::lock();
+        crate::ui::lock::lock_screen(self);
+    }
+
+    /// After unlocking.
+    pub fn unlocked(&self) {
+        crate::bg::unlocked();
+        let ids: Vec<String> = accounts::all().into_iter().map(|a| a.id).collect();
+        crate::rt::rt().spawn(crate::mail::client::warm_up(ids));
+        self.run_pending();
+        crate::events::emit(crate::events::Event::Later);
+    }
+
+    /// A notification, a mailto: link or the "Write" shortcut: opened once MailCtrl is unlocked.
+    pub fn pending(&self, p: Pending) {
+        self.0.pending.replace(Some(p));
+        self.run_pending();
+    }
+
+    fn run_pending(&self) {
+        if lock::is_locked() || accounts::all().is_empty() {
+            return;
+        }
+        let Some(p) = self.0.pending.borrow_mut().take() else { return };
+        let w = self.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
+            if let Some(h) = w.0.nav.find_page("home") {
+                w.0.nav.pop_to_page(&h);
+            }
+            let select = w.0.hooks.borrow().select_tab.clone();
+            match p {
+                Pending::Inbox => {
+                    if let Some(s) = select {
+                        s("inbox");
+                    }
+                }
+                Pending::Open(a, f, uid) => crate::ui::message::open(&w, &a, &f, uid),
+                Pending::Compose(req) => crate::ui::compose::open(&w, crate::ui::compose::Mode::Request(req)),
+            }
+        });
+    }
+
+    // ---------- Undo send ----------
+
+    fn watch_undo(&self) {
+        let w = self.clone();
+        crate::events::listen(move |e| {
+            if matches!(e, crate::events::Event::Undo) {
+                w.update_undo();
+            }
+            true
+        });
+    }
+
+    /// A message held for the Undo seconds: a bar over every screen offers Undo until its time.
+    fn update_undo(&self) {
+        let bar = &self.0.undo_bar;
+        crate::ui::widgets::clear(bar);
+        let Some(p) = crate::actions::pending_undo() else {
+            bar.set_visible(false);
+            return;
+        };
+        let text = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+        bar.append(&text);
+        let id = p.id.clone();
+        let w = self.clone();
+        let undo = gtk::Button::builder().label(t("Undo")).css_classes(["flat", "accent-text"]).build();
+        undo.connect_clicked(move |_| match crate::actions::take_back(&id) {
+            Some(d) => crate::ui::compose::open(&w, crate::ui::compose::Mode::Draft(d.id)),
+            None => w.toast(t("That message is already being sent.")),
+        });
+        bar.append(&undo);
+        bar.set_visible(true);
+        let until = p.until;
+        let pid = p.id.clone();
+        let tick = {
+            let text = text.clone();
+            move || {
+                let left = ((until - crate::mail::now_ms()) as f64 / 1000.0).ceil().max(0.0) as i64;
+                text.set_label(&plural(left, "Sending in {n} second", "Sending in {n} seconds", &[]));
+            }
+        };
+        tick();
+        let bar2 = bar.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+            if crate::actions::pending_undo().is_none_or(|x| x.id != pid) || !bar2.is_visible() {
+                return glib::ControlFlow::Break;
+            }
+            tick();
+            if crate::mail::now_ms() > until + 15_000 {
+                crate::actions::set_pending_undo(None);
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+}

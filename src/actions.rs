@@ -1,1 +1,348 @@
-pub fn x(){}
+// SPDX-License-Identifier: GPL-3.0-only
+//! Everything you do to mail, on the server and in the list on the phone (MailActions.kt and the sending
+//! half of AppContainer.kt). Changes show straight away; when the server refuses, the folder is read again
+//! so the list shows the truth. These run on the Tokio runtime.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
+
+use crate::crypto::pgp_engine::UnlockedKey;
+use crate::data::drafts::{self, Draft};
+use crate::data::later::{self, OutboxItem};
+use crate::data::{accounts, cache, lists, prefs};
+use crate::i18n::t;
+use crate::mail::client;
+use crate::mail::{FolderInfo, MailError, MessageHeader, OutgoingAttachment, OutgoingMessage, now_ms};
+
+pub const INBOX: &str = "INBOX";
+pub const PAGE: u32 = 50;
+/// How many of a folder's newest messages on the phone are checked for changes on every refresh.
+const SYNC_WINDOW: usize = 300;
+/// Unread messages read ahead after an inbox refresh (copies not kept on the phone).
+const READ_AHEAD: usize = 5;
+/// Messages of a folder downloaded ahead and kept on the phone, newest first.
+const AHEAD: usize = 50;
+/// Opening a tab again within this time shows what's there without asking the server again.
+pub const RECENT_S: u64 = 30;
+pub const FOLDERS_RECENT_S: u64 = 120;
+
+static REFRESHED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+
+fn stamp(key: String) {
+    REFRESHED.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, Instant::now());
+}
+
+fn fresh(key: &str, max_s: u64) -> bool {
+    REFRESHED.lock().unwrap().as_ref().and_then(|m| m.get(key)).is_some_and(|t| t.elapsed().as_secs() < max_s)
+}
+
+pub fn is_fresh(account: &str, folder: &str) -> bool {
+    fresh(&format!("{account}|{folder}"), RECENT_S)
+}
+
+pub fn folders_fresh(account: &str) -> bool {
+    fresh(&format!("{account}|folders"), FOLDERS_RECENT_S)
+}
+
+/// Brings a folder's list up to date with the server, downloading only what changed.
+pub async fn refresh(account: &str, folder: &str) -> Result<(), MailError> {
+    let known = cache::known(account, folder, SYNC_WINDOW);
+    let sync = client::sync(account, folder, known, PAGE).await?;
+    cache::apply_sync(account, folder, &sync);
+    stamp(format!("{account}|{folder}"));
+    if crate::mail::store::enabled() || folder == INBOX {
+        read_ahead(account, folder);
+    }
+    Ok(())
+}
+
+/// Downloads messages ahead in the background, so they open without waiting.
+fn read_ahead(account: &str, folder: &str) {
+    let wanted = if crate::mail::store::enabled() { cache::newest(account, folder, AHEAD, false) } else { cache::newest(account, folder, READ_AHEAD, true) };
+    let (a, f) = (account.to_string(), folder.to_string());
+    tokio::spawn(async move { client::prefetch(&a, &f, wanted).await });
+}
+
+/// Refreshes the inboxes of [ids] at once (skipping those refreshed a moment ago unless [force]).
+/// Returns the problems, per account.
+pub async fn refresh_inboxes(ids: Vec<String>, force: bool) -> HashMap<String, MailError> {
+    let due: Vec<String> = ids.into_iter().filter(|id| force || !is_fresh(id, INBOX)).collect();
+    let tasks: Vec<_> = due.into_iter().map(|id| tokio::spawn(async move { (id.clone(), refresh(&id, INBOX).await) })).collect();
+    let mut out = HashMap::new();
+    for t in tasks {
+        if let Ok((id, Err(e))) = t.await {
+            out.insert(id, e);
+        }
+    }
+    out
+}
+
+/// Older messages below what's shown. Returns whether there are more still.
+pub async fn load_more(account: &str, folder: &str) -> Result<bool, MailError> {
+    let Some(oldest) = cache::oldest_uid(account, folder) else {
+        refresh(account, folder).await?;
+        return Ok(true);
+    };
+    let page = client::messages(account, folder, PAGE, Some(oldest)).await?;
+    cache::put_older(&page.headers);
+    if crate::mail::store::enabled() {
+        let (a, f, h) = (account.to_string(), folder.to_string(), page.headers.clone());
+        tokio::spawn(async move { client::prefetch(&a, &f, h).await });
+    }
+    Ok(page.has_more)
+}
+
+pub async fn refresh_folders(account: &str) -> Result<Vec<FolderInfo>, MailError> {
+    let list = client::folders(account).await?;
+    cache::put_folders(account, &list);
+    stamp(format!("{account}|folders"));
+    Ok(list)
+}
+
+fn groups(headers: &[MessageHeader]) -> Vec<(String, String, Vec<u32>)> {
+    let mut m: Vec<(String, String, Vec<u32>)> = vec![];
+    for h in headers {
+        match m.iter_mut().find(|(a, f, _)| *a == h.account_id && *f == h.folder) {
+            Some(g) => g.2.push(h.uid),
+            None => m.push((h.account_id.clone(), h.folder.clone(), vec![h.uid])),
+        }
+    }
+    m
+}
+
+/// After a change on the server: when it's refused, the folder is read again so the list shows the truth.
+async fn on_server(account: &str, folder: &str, r: Result<(), MailError>) -> Result<(), MailError> {
+    if r.is_err() {
+        let _ = refresh(account, folder).await;
+    }
+    r
+}
+
+pub async fn set_seen(headers: Vec<MessageHeader>, seen: bool) -> Result<(), MailError> {
+    for (a, f, uids) in groups(&headers) {
+        cache::set_flags(&a, &f, &uids, Some(seen), None, None);
+        let r = client::set_flag(&a, &f, &uids, "\\Seen", seen).await;
+        on_server(&a, &f, r).await?;
+    }
+    Ok(())
+}
+
+pub async fn set_flagged(headers: Vec<MessageHeader>, flagged: bool) -> Result<(), MailError> {
+    for (a, f, uids) in groups(&headers) {
+        cache::set_flags(&a, &f, &uids, None, Some(flagged), None);
+        let r = client::set_flag(&a, &f, &uids, "\\Flagged", flagged).await;
+        on_server(&a, &f, r).await?;
+    }
+    Ok(())
+}
+
+pub async fn mark_answered(account: &str, folder: &str, uid: u32) {
+    cache::set_flags(account, folder, &[uid], None, None, Some(true));
+    let _ = client::set_flag(account, folder, &[uid], "\\Answered", true).await;
+}
+
+pub async fn mark_all_read(account: &str, folder: &str) -> Result<(), MailError> {
+    cache::mark_folder_read(account, folder);
+    let r = client::mark_all_read(account, folder).await;
+    on_server(account, folder, r).await
+}
+
+pub async fn delete(headers: Vec<MessageHeader>) -> Result<(), MailError> {
+    for (a, f, uids) in groups(&headers) {
+        cache::remove(&a, &f, &uids);
+        let r = client::delete(&a, &f, &uids).await;
+        on_server(&a, &f, r).await?;
+    }
+    Ok(())
+}
+
+/// Whether messages of this account can be archived (it has an Archive or All Mail folder).
+pub fn can_archive(account: &str, folder: &str) -> bool {
+    accounts::get(account).and_then(|a| a.archive_folder).is_some_and(|t| t != folder)
+}
+
+pub fn can_junk(account: &str, folder: &str) -> bool {
+    accounts::get(account).and_then(|a| a.junk_folder).is_some_and(|t| t != folder)
+}
+
+pub async fn archive(headers: Vec<MessageHeader>) -> Result<(), MailError> {
+    for (a, f, uids) in groups(&headers) {
+        let Some(target) = accounts::get(&a).and_then(|x| x.archive_folder).filter(|t| *t != f) else { continue };
+        cache::remove(&a, &f, &uids);
+        let r = client::move_to(&a, &f, &uids, &target).await;
+        on_server(&a, &f, r).await?;
+    }
+    Ok(())
+}
+
+pub async fn move_to(headers: Vec<MessageHeader>, target: String) -> Result<(), MailError> {
+    for (a, f, uids) in groups(&headers) {
+        if f == target {
+            continue;
+        }
+        cache::remove(&a, &f, &uids);
+        let r = client::move_to(&a, &f, &uids, &target).await;
+        on_server(&a, &f, r).await?;
+    }
+    Ok(())
+}
+
+pub async fn junk(headers: Vec<MessageHeader>) -> Result<(), MailError> {
+    for (a, f, uids) in groups(&headers) {
+        let Some(target) = accounts::get(&a).and_then(|x| x.junk_folder).filter(|t| *t != f) else { continue };
+        cache::remove(&a, &f, &uids);
+        let r = client::move_to(&a, &f, &uids, &target).await;
+        on_server(&a, &f, r).await?;
+    }
+    Ok(())
+}
+
+pub async fn empty_folder(account: &str, folder: &str) -> Result<(), MailError> {
+    cache::clear_folder(account, folder);
+    let r = client::empty_folder(account, folder).await;
+    on_server(account, folder, r).await
+}
+
+// ------------------------------------------------------------------ sending
+
+/// A message held for the Undo seconds: the bar at the bottom offers Undo until [until].
+#[derive(Clone, Debug)]
+pub struct PendingUndo {
+    pub id: String,
+    pub account_id: String,
+    pub until: i64,
+}
+
+static PENDING_UNDO: Mutex<Option<PendingUndo>> = Mutex::new(None);
+
+pub fn pending_undo() -> Option<PendingUndo> {
+    PENDING_UNDO.lock().unwrap().clone()
+}
+
+pub fn set_pending_undo(p: Option<PendingUndo>) {
+    *PENDING_UNDO.lock().unwrap() = p;
+    crate::events::emit(crate::events::Event::Undo);
+}
+
+/// The attachments of a message taken back with Undo, so writing it again has them (memory only).
+static RESTORE: Mutex<Option<(String, Vec<OutgoingAttachment>)>> = Mutex::new(None);
+
+pub fn take_restore(id: &str) -> Option<Vec<OutgoingAttachment>> {
+    let mut g = RESTORE.lock().unwrap();
+    if g.as_ref().is_some_and(|(i, _)| i == id) { g.take().map(|(_, a)| a) } else { None }
+}
+
+/// What came of sending.
+pub enum SendOutcome {
+    Sent { copy_saved: bool },
+    /// Waiting (Send later, or the Undo seconds).
+    Waiting { at: i64, undo: bool },
+}
+
+/// Sends a message (or puts it in the outbox for later). Until it's gone it stays a draft; if it fails, the
+/// draft is kept, a notification says why, and the reason is returned.
+pub async fn send(draft: Draft, attachments: Vec<OutgoingAttachment>, signer: Option<UnlockedKey>, send_at: Option<i64>) -> Result<SendOutcome, String> {
+    let r = send_inner(&draft, attachments, signer, send_at).await;
+    if let Err(reason) = &r {
+        drafts::save(&draft);
+        if let Some(a) = accounts::get(&draft.account_id) {
+            crate::bg::notify_send_failed(&a, &draft.subject, reason);
+        }
+    }
+    crate::events::emit(crate::events::Event::Later);
+    r
+}
+
+async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer: Option<UnlockedKey>, send_at: Option<i64>) -> Result<SendOutcome, String> {
+    let account = accounts::get(&draft.account_id).ok_or_else(|| MailError::no_account().message())?;
+    let pgp = crate::crypto::service::pgp_outgoing(&account, draft, signer).map_err(|e| e.message())?;
+    let smime = crate::crypto::service::smime_outgoing(&account, draft).map_err(|e| e.message())?;
+    let options = prefs::load();
+    // The key in an Autocrypt header is for the account's own address, not for an identity.
+    let own_address = account.sender(draft.from.as_deref()).email.eq_ignore_ascii_case(&account.email);
+    let out = OutgoingMessage {
+        to: draft.to.clone(),
+        cc: draft.cc.clone(),
+        bcc: draft.bcc.clone(),
+        subject: draft.subject.clone(),
+        body: draft.body.clone(),
+        attachments: attachments.clone(),
+        in_reply_to: draft.in_reply_to.clone(),
+        references: draft.references.clone(),
+        pgp,
+        smime,
+        autocrypt: if own_address { crate::crypto::service::autocrypt_header(&account) } else { None },
+        from: draft.from.clone(),
+        protect_subject: options.encrypt_subject,
+    };
+    let now = now_ms();
+    let at = send_at.or(if options.undo_send > 0 { Some(now + options.undo_send as i64 * 1000) } else { None });
+    if let Some(at) = at {
+        let raw = client::prepare(&draft.account_id, &out).map_err(|e| e.message())?;
+        let undo = send_at.is_none();
+        let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: at, created: now, undo, error: None };
+        if later::add(item, &raw) {
+            drafts::delete(&draft.id);
+            if undo {
+                *RESTORE.lock().unwrap() = Some((draft.id.clone(), attachments));
+                set_pending_undo(Some(PendingUndo { id: draft.id.clone(), account_id: draft.account_id.clone(), until: at }));
+            }
+            crate::bg::outbox_changed();
+            return Ok(SendOutcome::Waiting { at, undo });
+        }
+        // It can't be kept encrypted on this phone: a scheduled message isn't sent early instead.
+        if !undo {
+            return Err(t("This message can't be kept encrypted on this phone right now, so it can't be scheduled. It's still a draft.").into());
+        }
+    }
+    let copy_saved = client::send(&draft.account_id, &out).await.map_err(|e| e.message())?;
+    drafts::delete(&draft.id);
+    after_sent(draft).await;
+    Ok(SendOutcome::Sent { copy_saved })
+}
+
+/// After a message really went out: the message it answers is marked, and its recipients are remembered.
+pub async fn after_sent(d: &Draft) {
+    if let (Some(f), Some(u)) = (&d.reply_folder, d.reply_uid) {
+        mark_answered(&d.account_id, f, u).await;
+    }
+    if prefs::load().suggest_recipients {
+        let all: Vec<_> = d.to.iter().chain(&d.cc).chain(&d.bcc).cloned().collect();
+        lists::record(&all);
+    }
+}
+
+/// Undo, or Cancel in "Scheduled and snoozed": takes a waiting message back and makes it a draft again.
+pub fn take_back(id: &str) -> Option<Draft> {
+    if pending_undo().is_some_and(|p| p.id == id) {
+        set_pending_undo(None);
+    }
+    let item = later::cancel(id)?;
+    drafts::save(&item.draft);
+    crate::events::emit(crate::events::Event::Later);
+    crate::bg::outbox_changed();
+    Some(item.draft)
+}
+
+/// Sends a waiting message now instead of at its time.
+pub fn send_now(id: &str) {
+    later::reschedule(id, now_ms());
+    crate::events::emit(crate::events::Event::Later);
+    crate::bg::outbox_changed();
+}
+
+/// Hides [headers] from the lists on this phone until [until]; a notification brings them back.
+pub fn snooze(headers: &[MessageHeader], until: i64) {
+    if headers.is_empty() {
+        return;
+    }
+    later::snooze(headers, until);
+    for h in headers {
+        crate::bg::withdraw_message(h);
+    }
+    crate::events::emit(crate::events::Event::Later);
+    for (a, f, _) in groups(headers) {
+        crate::events::emit(crate::events::Event::List { account: a, folder: f });
+    }
+}

@@ -1,0 +1,33 @@
+/* Ctrl series dark palette: true black (Theme.kt CtrlColors.Dark). */
+:root {
+  --accent-bg-color: #818CF8;
+  --accent-fg-color: #000000;
+  --accent-color: #818CF8;
+  --window-bg-color: #000000;
+  --window-fg-color: #F4F5F7;
+  --view-bg-color: #000000;
+  --view-fg-color: #F4F5F7;
+  --headerbar-bg-color: #000000;
+  --headerbar-fg-color: #F4F5F7;
+  --headerbar-shade-color: transparent;
+  --card-bg-color: #111215;
+  --card-fg-color: #F4F5F7;
+  --popover-bg-color: #1A1B1F;
+  --dialog-bg-color: #111215;
+  --sidebar-bg-color: #000000;
+  --destructive-bg-color: #FB7185;
+  --destructive-fg-color: #000000;
+  --destructive-color: #FB7185;
+  --error-color: #FB7185;
+  --ctrl-raised: #1A1B1F;
+  --ctrl-border: #1F2025;
+  --ctrl-muted: #8E929B;
+}
+:root {
+  --ctrl-ok: #34D399;
+  --ctrl-warn: #FBCB6B;
+  --ctrl-critical: #FB7185;
+  --ctrl-error-container: #3A1A1C;
+  --ctrl-on-error-container: #FFD9D9;
+  --ctrl-inactive: #7A7E87;
+}
