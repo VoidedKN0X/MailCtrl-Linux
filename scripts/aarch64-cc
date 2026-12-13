@@ -1,0 +1,4 @@
+#!/bin/sh
+# C compiler/linker for the phone: clang aimed at Alpine aarch64 musl, using the sysroot.
+SR="${CHATCTRL_SYSROOT:-$HOME/.cache/chatctrl-linux/sysroot-aarch64}"
+exec clang --target=aarch64-alpine-linux-musl --sysroot="$SR" -fuse-ld=lld "$@"

@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Your accounts (Accounts.kt): plain JSON in ~/.config/mailctrl (no secrets); passwords live in the
+//! keyring, and with the app lock on and notifications off they're sealed with the app PIN inside that.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use crate::mail::{Security, ServerConfig};
+
+use super::secret;
+
+/// Another address (and name) you can send from with the same account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Identity {
+    pub email: String,
+    /// The name people see; empty for the account's own sender name.
+    pub name: String,
+    /// Its own signature; empty for the account's signature.
+    pub signature: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub id: String,
+    pub email: String,
+    pub sender_name: String,
+    pub label: String,
+    pub imap: ServerConfig,
+    pub smtp: ServerConfig,
+    /// SHA-256 fingerprints of server certificates you chose to trust (self-signed, private CA).
+    pub trusted_certs: Vec<String>,
+    pub save_sent: bool,
+    pub signature: String,
+    pub notify: bool,
+    pub sent_folder: Option<String>,
+    pub drafts_folder: Option<String>,
+    pub trash_folder: Option<String>,
+    pub archive_folder: Option<String>,
+    pub junk_folder: Option<String>,
+    /// Your own OpenPGP key for this account (fingerprint).
+    pub pgp_key: Option<String>,
+    /// Your own S/MIME certificate for this account (SHA-256 fingerprint).
+    pub smime_cert: Option<String>,
+    pub autocrypt: bool,
+    /// An index into the account colours, or -1 for one picked from the account.
+    pub color: i32,
+    /// Shown in "All inboxes".
+    pub unified: bool,
+    pub identities: Vec<Identity>,
+    /// The password was removed ("Forgot PIN?") and has to be typed again.
+    pub needs_password: bool,
+}
+
+impl Default for Account {
+    fn default() -> Self {
+        Self {
+            id: new_id(),
+            email: String::new(),
+            sender_name: String::new(),
+            label: String::new(),
+            imap: ServerConfig::default(),
+            smtp: ServerConfig::default(),
+            trusted_certs: vec![],
+            save_sent: true,
+            signature: String::new(),
+            notify: true,
+            sent_folder: None,
+            drafts_folder: None,
+            trash_folder: None,
+            archive_folder: None,
+            junk_folder: None,
+            pgp_key: None,
+            smime_cert: None,
+            autocrypt: false,
+            color: -1,
+            unified: true,
+            identities: vec![],
+            needs_password: false,
+        }
+    }
+}
+
+impl Account {
+    pub fn title(&self) -> String {
+        if self.label.trim().is_empty() { self.email.clone() } else { self.label.trim().to_string() }
+    }
+    /// Every address this account can send from: its own first, then its identities.
+    pub fn senders(&self) -> Vec<Identity> {
+        let mut v = vec![Identity { email: self.email.clone(), name: self.sender_name.clone(), signature: self.signature.clone() }];
+        v.extend(self.identities.iter().filter(|i| !i.email.eq_ignore_ascii_case(&self.email)).cloned());
+        v
+    }
+    /// The identity for [address], or the account's own when it's empty or unknown.
+    pub fn sender(&self, address: Option<&str>) -> Identity {
+        let all = self.senders();
+        let found = address
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .and_then(|a| all.iter().find(|i| i.email.eq_ignore_ascii_case(a)).cloned())
+            .unwrap_or_else(|| all[0].clone());
+        Identity {
+            email: found.email,
+            name: if found.name.trim().is_empty() { self.sender_name.clone() } else { found.name },
+            signature: if found.signature.trim().is_empty() { self.signature.clone() } else { found.signature },
+        }
+    }
+    pub fn is_own(&self, address: &str) -> bool {
+        self.senders().iter().any(|i| i.email.eq_ignore_ascii_case(address.trim()))
+    }
+    /// Mail travels unencrypted to and from at least one of the servers.
+    pub fn unencrypted(&self) -> bool {
+        self.imap.security == Security::None || self.smtp.security == Security::None
+    }
+    pub fn initial(&self) -> String {
+        self.title().chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "@".into())
+    }
+}
+
+/// The colours an account can have in lists and notifications, the same set senders' avatars use.
+pub const PALETTE: [(u8, u8, u8); 8] = [
+    (0x81, 0x8C, 0xF8),
+    (0x7F, 0xC8, 0xF8),
+    (0x8B, 0xD8, 0xC6),
+    (0xF4, 0xC7, 0x6B),
+    (0xF2, 0xA0, 0xA0),
+    (0xA6, 0xD6, 0x8A),
+    (0xF2, 0xB8, 0x80),
+    (0x9F, 0xB4, 0xF2),
+];
+
+/// Java's String.hashCode, so a key gets the same colour as on Android.
+pub fn java_hash(s: &str) -> i32 {
+    let mut h: i32 = 0;
+    for u in s.encode_utf16() {
+        h = h.wrapping_mul(31).wrapping_add(u as i32);
+    }
+    h
+}
+
+/// A steady colour picked from [key] (an account id, a sender's address).
+pub fn color_for_key(key: &str) -> (u8, u8, u8) {
+    let i = (java_hash(&key.to_lowercase()).unsigned_abs() as usize) % PALETTE.len();
+    PALETTE[i]
+}
+
+pub fn color_of(a: &Account) -> (u8, u8, u8) {
+    if a.color >= 0 && (a.color as usize) < PALETTE.len() { PALETTE[a.color as usize] } else { color_for_key(&a.id) }
+}
+
+pub fn hex_color(c: (u8, u8, u8)) -> String {
+    format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2)
+}
+
+pub fn new_id() -> String {
+    crate::mail::mime::uuid_v4()
+}
+
+// ------------------------------------------------------------------ presets
+
+/// Server settings MailCtrl knows for an address, or a best guess.
+pub struct Preset {
+    pub imap: ServerConfig,
+    pub smtp: ServerConfig,
+    pub save_sent: bool,
+    /// The server address can't be known (it's on your own network): ask for it.
+    pub needs_host: bool,
+    /// A Proton Mail address: read through hydroxide or Proton Mail Bridge on your own network.
+    pub proton: bool,
+    pub known: bool,
+}
+
+pub fn domain_of(email: &str) -> String {
+    email.rsplit_once('@').map(|(_, d)| d.trim().to_lowercase()).unwrap_or_default()
+}
+
+const PROTON: [&str; 4] = ["proton.me", "protonmail.com", "protonmail.ch", "pm.me"];
+
+pub fn is_proton(email: &str) -> bool {
+    PROTON.contains(&domain_of(email).as_str())
+}
+
+/// Tutanota has no IMAP at all.
+pub fn unsupported(email: &str) -> bool {
+    ["tutanota.com", "tutanota.de", "tutamail.com", "tuta.io", "keemail.me", "tuta.com"].contains(&domain_of(email).as_str())
+}
+
+/// Gmail shows app passwords in groups with spaces; they never contain spaces themselves.
+pub fn clean_password(email: &str, pw: &str) -> String {
+    if ["gmail.com", "googlemail.com"].contains(&domain_of(email).as_str()) { pw.chars().filter(|c| !c.is_whitespace()).collect() } else { pw.to_string() }
+}
+
+pub fn app_password_url(email: &str) -> Option<&'static str> {
+    match domain_of(email).as_str() {
+        "gmail.com" | "googlemail.com" => Some("https://myaccount.google.com/apppasswords"),
+        "yahoo.com" | "yahoo.co.uk" | "yahoo.fr" | "yahoo.de" | "ymail.com" | "rocketmail.com" => Some("https://login.yahoo.com/account/security/app-passwords"),
+        "icloud.com" | "me.com" | "mac.com" => Some("https://account.apple.com/account/manage"),
+        _ => None,
+    }
+}
+
+fn known(domain: &str) -> Option<(&'static str, u16, Security, &'static str, u16, Security, bool)> {
+    use Security::{Ssl as S, StartTls as T};
+    Some(match domain {
+        "gmail.com" | "googlemail.com" => ("imap.gmail.com", 993, S, "smtp.gmail.com", 465, S, false),
+        "yahoo.com" | "yahoo.co.uk" | "yahoo.fr" | "yahoo.de" | "ymail.com" | "rocketmail.com" => ("imap.mail.yahoo.com", 993, S, "smtp.mail.yahoo.com", 465, S, true),
+        "icloud.com" | "me.com" | "mac.com" => ("imap.mail.me.com", 993, S, "smtp.mail.me.com", 587, T, true),
+        "fastmail.com" | "fastmail.fm" => ("imap.fastmail.com", 993, S, "smtp.fastmail.com", 465, S, true),
+        "posteo.de" | "posteo.net" => ("posteo.de", 993, S, "posteo.de", 465, S, true),
+        "mailbox.org" => ("imap.mailbox.org", 993, S, "smtp.mailbox.org", 465, S, true),
+        "gmx.net" | "gmx.de" | "gmx.at" | "gmx.ch" => ("imap.gmx.net", 993, S, "mail.gmx.net", 465, S, true),
+        "gmx.com" | "gmx.co.uk" | "gmx.fr" | "gmx.us" => ("imap.gmx.com", 993, S, "mail.gmx.com", 465, S, true),
+        "web.de" => ("imap.web.de", 993, S, "smtp.web.de", 587, T, true),
+        "zoho.com" => ("imap.zoho.com", 993, S, "smtp.zoho.com", 465, S, true),
+        "disroot.org" => ("disroot.org", 993, S, "disroot.org", 465, S, true),
+        "riseup.net" => ("mail.riseup.net", 993, S, "mail.riseup.net", 465, S, true),
+        "telenet.be" => ("imap.telenet.be", 993, S, "smtp.telenet.be", 587, T, true),
+        "skynet.be" | "proximus.be" => ("imap.proximus.be", 993, S, "relay.proximus.be", 587, T, true),
+        _ => return None,
+    })
+}
+
+pub fn preset_for(email: &str) -> Preset {
+    let user = email.trim().to_string();
+    let domain = domain_of(&user);
+    if PROTON.contains(&domain.as_str()) {
+        // hydroxide and Proton Mail Bridge: IMAP on 1143 and SMTP on 1025, on your server's address.
+        return Preset {
+            imap: ServerConfig { host: String::new(), port: 1143, security: Security::None, username: user.clone() },
+            smtp: ServerConfig { host: String::new(), port: 1025, security: Security::None, username: user },
+            save_sent: false,
+            needs_host: true,
+            proton: true,
+            known: true,
+        };
+    }
+    if let Some((ih, ip, is, sh, sp, ss, save)) = known(&domain) {
+        return Preset {
+            imap: ServerConfig { host: ih.into(), port: ip, security: is, username: user.clone() },
+            smtp: ServerConfig { host: sh.into(), port: sp, security: ss, username: user },
+            save_sent: save,
+            needs_host: false,
+            proton: false,
+            known: true,
+        };
+    }
+    // A guess most providers follow; the next screen lets you change it.
+    Preset {
+        imap: ServerConfig { host: if domain.is_empty() { String::new() } else { format!("imap.{domain}") }, port: 993, security: Security::Ssl, username: user.clone() },
+        smtp: ServerConfig { host: if domain.is_empty() { String::new() } else { format!("smtp.{domain}") }, port: 465, security: Security::Ssl, username: user },
+        save_sent: true,
+        needs_host: false,
+        proton: false,
+        known: false,
+    }
+}
+
+/// The usual port for [security], when you switch it on the server screen.
+pub fn imap_port(security: Security, current: u16) -> u16 {
+    if ![0, 143, 993, 1143].contains(&current) {
+        current
+    } else if security == Security::Ssl {
+        993
+    } else if current == 1143 {
+        1143
+    } else {
+        143
+    }
+}
+
+pub fn smtp_port(security: Security, current: u16) -> u16 {
+    if ![0, 25, 465, 587, 1025].contains(&current) {
+        current
+    } else if security == Security::Ssl {
+        465
+    } else if current == 1025 {
+        1025
+    } else {
+        587
+    }
+}
+
+// ------------------------------------------------------------------ the list
+
+fn path() -> std::path::PathBuf {
+    super::config_dir().join("accounts.json")
+}
+
+static LIST: Mutex<Option<Vec<Account>>> = Mutex::new(None);
+
+fn with<T>(f: impl FnOnce(&mut Vec<Account>) -> T) -> T {
+    let mut g = LIST.lock().unwrap();
+    if g.is_none() {
+        *g = Some(std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    }
+    f(g.as_mut().unwrap())
+}
+
+fn persist(list: &[Account]) {
+    if let Ok(j) = serde_json::to_vec_pretty(list) {
+        let _ = secret::write_atomic(&path(), &j);
+    }
+}
+
+/// Reads the list from disk again (another MailCtrl process may have changed it).
+pub fn reload() {
+    *LIST.lock().unwrap() = None;
+}
+
+pub fn all() -> Vec<Account> {
+    with(|l| l.clone())
+}
+
+pub fn get(id: &str) -> Option<Account> {
+    with(|l| l.iter().find(|a| a.id == id).cloned())
+}
+
+/// Adds [a], or replaces the account with the same id.
+pub fn put(a: Account) {
+    with(|l| {
+        if let Some(x) = l.iter_mut().find(|x| x.id == a.id) {
+            *x = a;
+        } else {
+            l.push(a);
+        }
+        persist(l);
+    });
+    crate::bg::accounts_changed();
+}
+
+pub fn update(id: &str, f: impl FnOnce(&mut Account)) {
+    with(|l| {
+        if let Some(x) = l.iter_mut().find(|x| x.id == id) {
+            f(x);
+        }
+        persist(l);
+    });
+    crate::bg::accounts_changed();
+}
+
+pub fn remove(id: &str) {
+    with(|l| {
+        l.retain(|a| a.id != id);
+        persist(l);
+    });
+    forget_cached(id);
+    crate::bg::accounts_changed();
+}
+
+pub fn move_account(id: &str, up: bool) {
+    with(|l| {
+        let Some(i) = l.iter().position(|a| a.id == id) else { return };
+        let j = if up { i.checked_sub(1) } else { Some(i + 1) };
+        let Some(j) = j.filter(|j| *j < l.len()) else { return };
+        let a = l.remove(i);
+        l.insert(j, a);
+        persist(l);
+    });
+}
+
+// ------------------------------------------------------------------ passwords
+
+static PW_CACHE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+fn cache_get(id: &str) -> Option<String> {
+    PW_CACHE.lock().unwrap().as_ref().and_then(|m| m.get(id).cloned())
+}
+fn cache_put(id: &str, pw: &str) {
+    PW_CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(id.to_string(), pw.to_string());
+}
+fn forget_cached(id: &str) {
+    if let Some(m) = PW_CACHE.lock().unwrap().as_mut() {
+        m.remove(id);
+    }
+}
+
+/// Every decrypted password leaves memory (MailCtrl locked).
+pub fn forget_secrets() {
+    *PW_CACHE.lock().unwrap() = None;
+}
+
+/// Whether passwords are sealed with the app PIN as well: only while the app lock is on and notifications
+/// are off (background checks need the password while MailCtrl is locked).
+pub fn seal_policy() -> bool {
+    let p = super::prefs::load();
+    p.app_lock && !p.notify_enabled
+}
+
+/// What's stored for the account: the password, or the password sealed with the vault ("vault1:...").
+pub async fn stored_secret(id: &str) -> Option<String> {
+    secret::kr_get("password", id).await.and_then(|v| String::from_utf8(v).ok())
+}
+
+/// The password, or an error when it's sealed and MailCtrl is locked, or when it has to be typed again.
+pub async fn password(a: &Account) -> Result<String, crate::mail::MailError> {
+    if a.needs_password {
+        return Err(crate::mail::MailError::PasswordNeeded);
+    }
+    if let Some(p) = cache_get(&a.id) {
+        return Ok(p);
+    }
+    let Some(stored) = stored_secret(&a.id).await else { return Err(crate::mail::MailError::PasswordNeeded) };
+    let plain = if super::lock::is_sealed(&stored) { super::lock::open(&stored).ok_or(crate::mail::MailError::Locked)? } else { stored };
+    cache_put(&a.id, &plain);
+    Ok(plain)
+}
+
+/// Saves [pw] for the account, sealed when the policy says so.
+pub async fn save_password(id: &str, pw: &str) -> bool {
+    let value = if seal_policy() && super::lock::is_open() { super::lock::seal(pw).unwrap_or_else(|| pw.to_string()) } else { pw.to_string() };
+    let ok = secret::kr_put("password", id, "MailCtrl account password", value.into_bytes()).await;
+    if ok {
+        cache_put(id, pw);
+    }
+    ok
+}
+
+pub async fn delete_password(id: &str) {
+    secret::kr_delete("password", id).await;
+    forget_cached(id);
+}
+
+/// A password can't be read right now (sealed, and MailCtrl is locked).
+pub async fn any_sealed() -> bool {
+    if super::lock::is_open() {
+        return false;
+    }
+    for a in all() {
+        if let Some(s) = stored_secret(&a.id).await {
+            if super::lock::is_sealed(&s) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Seals or unseals every password to match the policy (needs the vault open).
+pub async fn apply_sealing(seal: bool) {
+    for a in all() {
+        let Some(s) = stored_secret(&a.id).await else { continue };
+        let sealed = super::lock::is_sealed(&s);
+        let new = if seal && !sealed {
+            super::lock::seal(&s)
+        } else if !seal && sealed {
+            super::lock::open(&s)
+        } else {
+            None
+        };
+        if let Some(v) = new {
+            secret::kr_put("password", &a.id, "MailCtrl account password", v.into_bytes()).await;
+        }
+    }
+}
+
+/// "Forgot PIN?": passwords sealed with the old PIN can't be opened any more; those accounts ask again.
+pub async fn drop_sealed() {
+    for a in all() {
+        if let Some(s) = stored_secret(&a.id).await {
+            if super::lock::is_sealed(&s) {
+                secret::kr_delete("password", &a.id).await;
+                update(&a.id, |x| x.needs_password = true);
+            }
+        }
+    }
+    forget_secrets();
+}

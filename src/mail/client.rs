@@ -1,0 +1,1116 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Talks to your mail servers (MailClient.kt): IMAP for reading and organising, SMTP for sending.
+//!
+//! Each account keeps two IMAP connections open while it's in use, one per [Lane], so a refresh running in
+//! the background never holds up opening a message. Connections are reused for minutes instead of signing
+//! in again for every action, and dropped when the phone switches networks, where they would hang.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use super::imap::{Fetched, Imap, Part, quote, uid_set};
+use super::smtp::Smtp;
+use super::{Attachment, FolderInfo, FolderRole, MailError, MessageBody, MessageHeader, OutgoingMessage, Security, has_control_chars, mime};
+use crate::data::accounts::{self, Account};
+use crate::data::cache::{FlagState, FolderSync, KnownRange};
+use crate::i18n::t;
+
+/// Which connection an action uses: background syncing never makes you wait to open a message.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Lane {
+    /// Refreshing lists, folders, new-mail checks and downloading ahead.
+    Sync,
+    /// What you do yourself: opening, flagging, moving.
+    User,
+}
+
+/// A list of messages, newest first, and whether there are older ones.
+pub struct MessagePage {
+    pub headers: Vec<MessageHeader>,
+    pub has_more: bool,
+}
+
+/// What checking the inbox for new mail found.
+pub struct NewMail {
+    pub fresh: Vec<MessageHeader>,
+    pub last_uid: u32,
+    pub uid_validity: u32,
+    pub unread: u32,
+}
+
+/// What the speed test measured, in milliseconds.
+pub struct SpeedReport {
+    pub lookup_ms: u64,
+    pub sign_in_ms: u64,
+    pub round_trip_ms: u64,
+    pub open_inbox_ms: u64,
+    pub list_ms: u64,
+    pub listed: usize,
+    pub open_ms: Option<u64>,
+    pub open_kb: Option<u64>,
+    pub compressed: bool,
+    pub encrypted: bool,
+}
+
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// A connection used this recently is taken to still work, without asking the server.
+const TRUST: Duration = Duration::from_secs(60);
+/// How long an unused connection stays signed in.
+const KEEP: Duration = Duration::from_secs(300);
+/// More new messages than this since the last refresh: start the list over instead.
+const MAX_NEW: usize = 300;
+/// Messages up to this size are downloaded whole in one request when opened.
+pub const WHOLE_MAX: i64 = 900 * 1024;
+/// Signed or encrypted messages up to this size are downloaded whole, to check or decrypt them.
+const PGP_WHOLE_MAX: u32 = 25 * 1024 * 1024;
+/// Only messages up to this size are read ahead into memory (with copies on the phone turned off).
+const PREFETCH_MAX: i64 = 300 * 1024;
+/// Messages up to this size are downloaded ahead and kept on the phone (Thunderbird: 128 KB).
+const AHEAD_MAX: i64 = 256 * 1024;
+const BATCH_BYTES: i64 = 2 * 1024 * 1024;
+const BATCH_COUNT: usize = 40;
+const FORWARD_MAX: u64 = 25 * 1024 * 1024;
+/// A connection waiting for new mail gives up when the server says nothing for this long.
+pub const IDLE_READ: Duration = Duration::from_secs(14 * 60);
+
+pub const LIST_ITEMS: &str = "UID FLAGS RFC822.SIZE INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE)]";
+
+struct Link {
+    imap: Imap,
+    signature: String,
+    last_used: Instant,
+}
+
+type Slot = Arc<tokio::sync::Mutex<Option<Link>>>;
+
+static SLOTS: Mutex<Option<HashMap<(String, Lane), Slot>>> = Mutex::new(None);
+
+fn slot(account: &str, lane: Lane) -> Slot {
+    SLOTS.lock().unwrap().get_or_insert_with(HashMap::new).entry((account.to_string(), lane)).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(None))).clone()
+}
+
+/// Changes to any of these mean the open connection is for old settings.
+fn signature(a: &Account) -> String {
+    format!("{:?}|{:?}|{}", a.imap, a.trusted_certs, a.needs_password)
+}
+
+/// Closes every open connection (the app locked, the network changed, or an account changed).
+pub fn close_all() {
+    let slots: Vec<Slot> = SLOTS.lock().unwrap().as_ref().map(|m| m.values().cloned().collect()).unwrap_or_default();
+    for s in slots {
+        crate::rt::rt().spawn(async move {
+            if let Some(mut l) = s.lock().await.take() {
+                l.imap.logout().await;
+            }
+        });
+    }
+}
+
+pub fn close(account: &str) {
+    for lane in [Lane::Sync, Lane::User] {
+        let s = slot(account, lane);
+        crate::rt::rt().spawn(async move {
+            if let Some(mut l) = s.lock().await.take() {
+                l.imap.logout().await;
+            }
+        });
+    }
+}
+
+pub async fn connect(a: &Account, timeout: Duration) -> Result<Imap, MailError> {
+    let pw = accounts::password(a).await?;
+    Imap::connect(&a.imap, &a.trusted_certs, &pw, timeout).await
+}
+
+fn get_account(id: &str) -> Result<Account, MailError> {
+    accounts::get(id).ok_or_else(MailError::no_account)
+}
+
+/// A connection lent out for one action (see [with_imap!]).
+pub struct Lease {
+    guard: tokio::sync::OwnedMutexGuard<Option<Link>>,
+    pub account: Account,
+    reused: bool,
+}
+
+impl Lease {
+    pub fn imap(&mut self) -> &mut Imap {
+        &mut self.guard.as_mut().expect("link").imap
+    }
+
+    /// After the action: Some(result), or None when it should run once more on a fresh connection (the
+    /// server dropped a connection kept from before).
+    pub fn finish<T>(mut self, r: Result<T, MailError>, attempt: u32) -> Option<Result<T, MailError>> {
+        match r {
+            Ok(v) => {
+                if let Some(l) = self.guard.as_mut() {
+                    l.last_used = Instant::now();
+                }
+                Some(Ok(v))
+            }
+            Err(e) if e.is_net() => {
+                *self.guard = None;
+                if self.reused && attempt == 0 { None } else { Some(Err(e)) }
+            }
+            Err(e) => {
+                if let Some(l) = self.guard.as_mut() {
+                    l.last_used = Instant::now();
+                }
+                Some(Err(e))
+            }
+        }
+    }
+}
+
+/// The account's IMAP connection for [lane], signing in (again) when needed.
+pub async fn lease(account_id: &str, lane: Lane, fresh: bool) -> Result<Lease, MailError> {
+    let a = get_account(account_id)?;
+    let s = slot(account_id, lane);
+    let mut g = s.lock_owned().await;
+    let sig = signature(&a);
+    if fresh || g.as_ref().is_some_and(|l| l.signature != sig || l.last_used.elapsed() > KEEP) {
+        if let Some(mut old) = g.take() {
+            tokio::spawn(async move { old.imap.logout().await });
+        }
+    }
+    let mut reused = false;
+    if let Some(l) = g.as_mut() {
+        if l.last_used.elapsed() < TRUST || l.imap.noop().await.is_ok() {
+            reused = true;
+        } else {
+            *g = None;
+        }
+    }
+    if g.is_none() {
+        *g = Some(Link { imap: connect(&a, READ_TIMEOUT).await?, signature: sig, last_used: Instant::now() });
+    }
+    Ok(Lease { guard: g, account: a, reused })
+}
+
+/// Runs the block with the account's IMAP connection for a lane; when the server dropped an idle
+/// connection, it signs in once more and runs it again.
+#[macro_export]
+macro_rules! with_imap {
+    ($id:expr, $lane:expr, |$a:pat_param, $imap:ident| $body:block) => {{
+        let mut attempt = 0u32;
+        loop {
+            let mut lease = $crate::mail::client::lease($id, $lane, attempt > 0).await?;
+            let r = {
+                let $a = lease.account.clone();
+                let $imap = lease.imap();
+                async { $body }.await
+            };
+            match lease.finish(r, attempt) {
+                Some(r) => break r,
+                None => attempt += 1,
+            }
+        }
+    }};
+}
+
+/// Signs in ahead of time, so the first thing you tap doesn't wait for it.
+pub async fn warm_up(ids: Vec<String>) {
+    for id in ids {
+        tokio::spawn(async move {
+            let _ = lease(&id, Lane::User, false).await;
+        });
+    }
+}
+
+// ------------------------------------------------------------------ folders
+
+fn role_of(name: &str, attrs: &[String], delim: Option<&str>) -> FolderRole {
+    if name.eq_ignore_ascii_case("INBOX") {
+        return FolderRole::Inbox;
+    }
+    for (a, r) in [
+        ("\\sent", FolderRole::Sent),
+        ("\\drafts", FolderRole::Drafts),
+        ("\\trash", FolderRole::Trash),
+        ("\\junk", FolderRole::Junk),
+        ("\\archive", FolderRole::Archive),
+        ("\\all", FolderRole::All),
+        ("\\flagged", FolderRole::Flagged),
+    ] {
+        if attrs.iter().any(|x| x == a) {
+            return r;
+        }
+    }
+    let leaf = match delim {
+        Some(d) if !d.is_empty() => name.rsplit(d).next().unwrap_or(name),
+        _ => name,
+    };
+    match super::decode_mutf7(leaf).to_lowercase().as_str() {
+        "sent" | "sent items" | "sent mail" | "sent messages" | "verzonden" | "verzonden items" | "gesendet" | "envoyés" => FolderRole::Sent,
+        "drafts" | "draft" | "concepten" | "entwürfe" | "brouillons" => FolderRole::Drafts,
+        "trash" | "deleted" | "deleted items" | "deleted messages" | "bin" | "prullenbak" | "papierkorb" | "corbeille" => FolderRole::Trash,
+        "junk" | "spam" | "junk e-mail" | "ongewenst" => FolderRole::Junk,
+        "archive" | "archives" | "archief" | "archiv" => FolderRole::Archive,
+        _ => FolderRole::Other,
+    }
+}
+
+async fn list_folders(imap: &mut Imap) -> Result<Vec<FolderInfo>, MailError> {
+    imap.unselect().await;
+    let entries = imap.list().await?;
+    let mut infos = vec![];
+    for e in entries {
+        let selectable = !e.attributes.iter().any(|a| a == "\\noselect" || a == "\\nonexistent");
+        let role = role_of(&e.name, &e.attributes, e.delimiter.as_deref());
+        let (mut total, mut unread) = (0, 0);
+        // One request per folder for both counts. Gmail's All Mail is skipped: counting it is slow.
+        if selectable && role != FolderRole::All {
+            if let Ok((m, u)) = imap.status(&e.name).await {
+                total = m;
+                unread = u;
+            }
+        }
+        let delim = e.delimiter.clone().unwrap_or_default();
+        let leaf = if delim.is_empty() { e.name.clone() } else { e.name.rsplit(delim.as_str()).next().unwrap_or(&e.name).to_string() };
+        infos.push(FolderInfo {
+            name: if role == FolderRole::Inbox { "Inbox".into() } else { super::decode_mutf7(&leaf) },
+            depth: if delim.is_empty() { 0 } else { e.name.matches(delim.as_str()).count() as u32 },
+            full_name: e.name,
+            role,
+            unread,
+            total,
+            selectable,
+        });
+    }
+    let order = [FolderRole::Inbox, FolderRole::Drafts, FolderRole::Sent, FolderRole::Archive, FolderRole::All, FolderRole::Flagged, FolderRole::Junk, FolderRole::Trash];
+    let mut special: Vec<FolderInfo> = infos.iter().filter(|f| f.role != FolderRole::Other).cloned().collect();
+    special.sort_by_key(|f| order.iter().position(|r| *r == f.role).unwrap_or(99));
+    let mut others: Vec<FolderInfo> = infos.into_iter().filter(|f| f.role == FolderRole::Other).collect();
+    others.sort_by_key(|f| f.full_name.to_lowercase());
+    special.extend(others);
+    Ok(special)
+}
+
+fn with_roles(mut a: Account, folders: &[FolderInfo]) -> Account {
+    let role = |r: FolderRole| folders.iter().find(|f| f.role == r && f.selectable).map(|f| f.full_name.clone());
+    a.sent_folder = role(FolderRole::Sent);
+    a.drafts_folder = role(FolderRole::Drafts);
+    a.trash_folder = role(FolderRole::Trash);
+    // Gmail-style servers have no Archive folder: moving to All Mail is how they archive.
+    a.archive_folder = role(FolderRole::Archive).or_else(|| role(FolderRole::All));
+    a.junk_folder = role(FolderRole::Junk);
+    a
+}
+
+/// Every folder of the account, special folders first. Also remembers which folder is Sent, Trash and so on.
+pub async fn folders(account_id: &str) -> Result<Vec<FolderInfo>, MailError> {
+    let list = crate::with_imap!(account_id, Lane::Sync, |_, imap| { list_folders(imap).await })?;
+    if let Some(a) = accounts::get(account_id) {
+        let updated = with_roles(a.clone(), &list);
+        if updated != a {
+            accounts::update(account_id, |x| *x = with_roles(x.clone(), &list));
+        }
+    }
+    Ok(list)
+}
+
+/// Signs in to both servers with [password] and finds the special folders (adding or changing an account).
+pub async fn test(a: &Account, password: &str) -> Result<Account, MailError> {
+    let mut imap = Imap::connect(&a.imap, &a.trusted_certs, password, READ_TIMEOUT).await?;
+    let found = list_folders(&mut imap).await;
+    imap.logout().await;
+    let found = found?;
+    let smtp = Smtp::connect(&a.smtp, &a.trusted_certs, password).await?;
+    smtp.quit().await;
+    Ok(with_roles(a.clone(), &found))
+}
+
+// ------------------------------------------------------------------ messages
+
+fn header_of(account: &str, folder: &str, f: &Fetched) -> Option<MessageHeader> {
+    let uid = f.uid?;
+    let hf = mime::header_fields(f.header.as_deref().unwrap_or(b""));
+    let date = if hf.date > 0 { hf.date } else { f.internal_date.as_deref().map(mime::internal_date).unwrap_or(0) };
+    Some(MessageHeader {
+        account_id: account.to_string(),
+        folder: folder.to_string(),
+        uid,
+        from: hf.from,
+        to: hf.to,
+        subject: hf.subject,
+        date,
+        seen: f.has_flag("\\Seen"),
+        flagged: f.has_flag("\\Flagged"),
+        answered: f.has_flag("\\Answered"),
+        has_attachments: f.structure.as_ref().is_some_and(mime::structure_has_attachments),
+        size: f.size.map(|s| s as i64).unwrap_or(-1),
+        message_id: hf.message_id,
+        refs: hf.refs,
+    })
+}
+
+fn flag_state(f: &Fetched) -> FlagState {
+    FlagState { seen: f.has_flag("\\Seen"), flagged: f.has_flag("\\Flagged"), answered: f.has_flag("\\Answered"), size: f.size.map(|s| s as i64).unwrap_or(-1) }
+}
+
+/// The newest [count] messages of the open folder, newest first.
+async fn newest(account: &str, folder: &str, imap: &mut Imap, count: u32) -> Result<MessagePage, MailError> {
+    let total = imap.select(folder, false).await?.exists;
+    if total == 0 {
+        return Ok(MessagePage { headers: vec![], has_more: false });
+    }
+    let start = total.saturating_sub(count) + 1;
+    let fetched = imap.fetch(&format!("{start}:{total}"), LIST_ITEMS).await?;
+    let mut hs: Vec<MessageHeader> = fetched.iter().filter_map(|f| header_of(account, folder, f)).collect();
+    hs.sort_by(|a, b| b.uid.cmp(&a.uid));
+    Ok(MessagePage { headers: hs, has_more: start > 1 })
+}
+
+/// Brings a folder's list up to date: only what changed is downloaded. The first time, or when the server
+/// renumbered the folder, it starts over with the newest [count].
+pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, count: u32) -> Result<FolderSync, MailError> {
+    let r = crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        let validity = imap.select(folder, false).await?.uid_validity;
+        let known = known.clone();
+        let reset = async |imap: &mut Imap| -> Result<FolderSync, MailError> {
+            let page = newest(account_id, folder, imap, count).await?;
+            Ok(FolderSync { uid_validity: validity, reset: true, fresh: page.headers, flags: HashMap::new(), removed: vec![], has_more: page.has_more })
+        };
+        let Some(known) = known.filter(|k| !k.uids.is_empty() && k.uid_validity == validity) else { return reset(imap).await };
+        let min = *known.uids.iter().min().unwrap();
+        let have: std::collections::HashSet<u32> = known.uids.iter().copied().collect();
+        let exists = imap.selected.as_ref().map(|s| s.exists).unwrap_or(0);
+        // "n:*" always includes the newest message, even below n: filtered by UID as well.
+        let answers: Vec<Fetched> = if exists == 0 { vec![] } else { imap.uid_fetch(&format!("{min}:*"), "UID FLAGS RFC822.SIZE").await? }
+            .into_iter()
+            .filter(|f| f.uid.is_some_and(|u| u >= min))
+            .collect();
+        let missing: Vec<u32> = answers.iter().filter_map(|f| f.uid).filter(|u| !have.contains(u)).collect();
+        if missing.len() > MAX_NEW {
+            return reset(imap).await;
+        }
+        let fresh = if missing.is_empty() {
+            vec![]
+        } else {
+            imap.uid_fetch(&uid_set(&missing), LIST_ITEMS).await?.iter().filter_map(|f| header_of(account_id, folder, f)).collect()
+        };
+        let present: std::collections::HashSet<u32> = answers.iter().filter_map(|f| f.uid).collect();
+        Ok(FolderSync {
+            uid_validity: validity,
+            reset: false,
+            fresh,
+            flags: answers.iter().filter(|f| f.uid.is_some_and(|u| have.contains(&u))).map(|f| (f.uid.unwrap(), flag_state(f))).collect(),
+            removed: have.iter().copied().filter(|u| !present.contains(u)).collect(),
+            has_more: false,
+        })
+    })?;
+    kept_sync(account_id, folder, &r);
+    Ok(r)
+}
+
+/// Older messages than [before_uid], newest first ("Load more").
+pub async fn messages(account_id: &str, folder: &str, count: u32, before_uid: Option<u32>) -> Result<MessagePage, MailError> {
+    crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        let Some(before) = before_uid else { return newest(account_id, folder, imap, count).await };
+        imap.select(folder, false).await?;
+        if before <= 1 {
+            return Ok(MessagePage { headers: vec![], has_more: false });
+        }
+        let mut uids = imap.uid_search(&format!("UID 1:{}", before - 1)).await?;
+        uids.retain(|u| *u < before);
+        uids.sort_unstable();
+        let has_more = uids.len() > count as usize;
+        let take: Vec<u32> = uids.iter().rev().take(count as usize).copied().collect();
+        if take.is_empty() {
+            return Ok(MessagePage { headers: vec![], has_more: false });
+        }
+        let mut hs: Vec<MessageHeader> = imap.uid_fetch(&uid_set(&take), LIST_ITEMS).await?.iter().filter_map(|f| header_of(account_id, folder, f)).collect();
+        hs.sort_by(|a, b| b.uid.cmp(&a.uid));
+        Ok(MessagePage { headers: hs, has_more })
+    })
+}
+
+/// Server-side search in one folder: subject, sender, recipients and text.
+pub async fn search(account_id: &str, folder: &str, query: &str, limit: usize) -> Result<Vec<MessageHeader>, MailError> {
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, false).await?;
+        let q = query.trim();
+        let mut uids = imap.uid_search_text(&[("SUBJECT", q), ("FROM", q), ("TO", q), ("BODY", q)]).await?;
+        uids.sort_unstable();
+        let n = uids.len();
+        let take: Vec<u32> = uids.into_iter().skip(n.saturating_sub(limit)).collect();
+        if take.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut hs: Vec<MessageHeader> = imap.uid_fetch(&uid_set(&take), LIST_ITEMS).await?.iter().filter_map(|f| header_of(account_id, folder, f)).collect();
+        hs.sort_by(|a, b| b.date.cmp(&a.date));
+        Ok(hs)
+    })
+}
+
+// ------------------------------------------------------------------ memory
+
+struct Lru<V> {
+    map: HashMap<String, (V, usize)>,
+    order: VecDeque<String>,
+    used: usize,
+    max: usize,
+}
+
+impl<V: Clone> Lru<V> {
+    fn new(max: usize) -> Self {
+        Self { map: HashMap::new(), order: VecDeque::new(), used: 0, max }
+    }
+    fn get(&mut self, k: &str) -> Option<V> {
+        let v = self.map.get(k)?.0.clone();
+        self.order.retain(|x| x != k);
+        self.order.push_back(k.to_string());
+        Some(v)
+    }
+    fn put(&mut self, k: String, v: V, size: usize) {
+        self.remove(&k);
+        self.used += size;
+        self.map.insert(k.clone(), (v, size));
+        self.order.push_back(k);
+        while self.used > self.max {
+            let Some(old) = self.order.pop_front() else { break };
+            if let Some((_, s)) = self.map.remove(&old) {
+                self.used -= s;
+            }
+        }
+    }
+    fn remove(&mut self, k: &str) {
+        if let Some((_, s)) = self.map.remove(k) {
+            self.used -= s;
+            self.order.retain(|x| x != k);
+        }
+    }
+    fn clear(&mut self) {
+        self.map.clear();
+        self.order.clear();
+        self.used = 0;
+    }
+    fn keys(&self) -> Vec<String> {
+        self.map.keys().cloned().collect()
+    }
+}
+
+struct Memory {
+    bodies: Lru<MessageBody>,
+    raws: Lru<Arc<Vec<u8>>>,
+    decrypted: Lru<Arc<Vec<u8>>>,
+}
+
+static MEMORY: Mutex<Option<Memory>> = Mutex::new(None);
+
+fn mem<T>(f: impl FnOnce(&mut Memory) -> T) -> T {
+    let mut g = MEMORY.lock().unwrap();
+    let m = g.get_or_insert_with(|| Memory { bodies: Lru::new(8 << 20), raws: Lru::new(12 << 20), decrypted: Lru::new(16 << 20) });
+    f(m)
+}
+
+fn body_key(a: &str, f: &str, uid: u32) -> String {
+    format!("{a}|{f}|{uid}")
+}
+
+fn body_size(b: &MessageBody) -> usize {
+    (b.html.as_ref().map(|s| s.len()).unwrap_or(0) + b.text.as_ref().map(|s| s.len()).unwrap_or(0) + b.inline_images.values().map(|(_, v)| v.len()).sum::<usize>() + b.pgp.as_ref().map(|p| p.size()).unwrap_or(0)).max(1)
+}
+
+/// Forgets every message kept in memory (when MailCtrl locks).
+pub fn forget_bodies() {
+    mem(|m| {
+        m.bodies.clear();
+        m.raws.clear();
+        m.decrypted.clear();
+    });
+}
+
+fn keep(key: &str, body: &MessageBody, raw: Option<&Arc<Vec<u8>>>) {
+    mem(|m| {
+        m.bodies.put(key.to_string(), body.clone(), body_size(body));
+        if let Some(r) = raw {
+            m.raws.put(key.to_string(), r.clone(), r.len().max(1));
+        }
+    });
+}
+
+/// The decrypted inner message of an opened encrypted message, so its attachments can be opened.
+pub fn keep_decrypted(a: &str, f: &str, uid: u32, inner: Vec<u8>) {
+    let n = inner.len().max(1);
+    mem(|m| m.decrypted.put(body_key(a, f, uid), Arc::new(inner), n));
+}
+
+fn forget_memory(a: &str, f: &str, uids: &[u32]) {
+    mem(|m| {
+        for u in uids {
+            let k = body_key(a, f, *u);
+            m.bodies.remove(&k);
+            m.raws.remove(&k);
+        }
+    });
+}
+
+fn kept_flag(a: &str, f: &str, uids: &[u32], flag: &str, value: bool) {
+    mem(|m| {
+        for u in uids {
+            let k = body_key(a, f, *u);
+            if let Some(mut b) = m.bodies.get(&k) {
+                if let Some(h) = b.header.as_mut() {
+                    match flag {
+                        "\\Seen" => h.seen = value,
+                        "\\Flagged" => h.flagged = value,
+                        "\\Answered" => h.answered = value,
+                        _ => {}
+                    }
+                }
+                let s = body_size(&b);
+                m.bodies.put(k, b, s);
+            }
+        }
+    });
+}
+
+fn kept_sync(account: &str, folder: &str, s: &FolderSync) {
+    if s.reset {
+        let prefix = format!("{account}|{folder}|");
+        mem(|m| {
+            for k in m.bodies.keys().into_iter().filter(|k| k.starts_with(&prefix)) {
+                m.bodies.remove(&k);
+            }
+            for k in m.raws.keys().into_iter().filter(|k| k.starts_with(&prefix)) {
+                m.raws.remove(&k);
+            }
+        });
+        super::store::clear_folder(account, folder);
+        return;
+    }
+    forget_memory(account, folder, &s.removed);
+    super::store::remove(account, folder, &s.removed);
+    for (uid, f) in &s.flags {
+        kept_flag(account, folder, &[*uid], "\\Seen", f.seen);
+        kept_flag(account, folder, &[*uid], "\\Flagged", f.flagged);
+        kept_flag(account, folder, &[*uid], "\\Answered", f.answered);
+    }
+}
+
+// ------------------------------------------------------------------ opening
+
+fn find_section<'a>(p: &'a Part, path: &str) -> Option<&'a Part> {
+    if path.is_empty() {
+        return Some(p);
+    }
+    let mut cur = p;
+    for seg in path.split('.') {
+        let i: usize = seg.parse::<usize>().ok()?.checked_sub(1)?;
+        cur = cur.children.get(i)?;
+    }
+    Some(cur)
+}
+
+/// The IMAP section of a part path ("" is the body of a single-part message: "1").
+fn section_of(path: &str) -> String {
+    if path.is_empty() { "1".into() } else { path.to_string() }
+}
+
+/// A big message, read part by part: its text and small inline pictures now, attachments only when opened.
+async fn load_big(imap: &mut Imap, h: MessageHeader, structure: &Part, header_raw: &[u8]) -> Result<MessageBody, MailError> {
+    struct Want {
+        path: String,
+        part: Part,
+    }
+    let mut leaves = vec![];
+    fn walk(p: &Part, path: &str, out: &mut Vec<Want>) {
+        if p.is_multipart() {
+            for (i, c) in p.children.iter().enumerate() {
+                walk(c, &if path.is_empty() { format!("{}", i + 1) } else { format!("{path}.{}", i + 1) }, out);
+            }
+        } else {
+            out.push(Want { path: path.to_string(), part: p.clone() });
+        }
+    }
+    walk(structure, "", &mut leaves);
+    let mut body = mime::body_from_raw(h.clone(), header_raw);
+    body.text = None;
+    body.html = None;
+    body.attachments.clear();
+    body.pgp = None;
+    let mut inline_total = 0usize;
+    for w in leaves {
+        let t = w.part.ctype.clone();
+        if t == "application/pgp-signature" || t == "application/pgp-encrypted" || mime::is_signature_type(&t) {
+            continue;
+        }
+        let name = w.part.disp_param("filename").or(w.part.param("name")).map(String::from);
+        let cid = w.part.id.as_deref().map(|s| s.trim().trim_matches(|c| c == '<' || c == '>').to_string()).filter(|s| !s.is_empty());
+        let attachment = mime::structure_has_attachments(&w.part);
+        let section = section_of(&w.path);
+        if !attachment && (t == "text/html" && body.html.is_none() || t == "text/plain" && body.text.is_none()) {
+            let f = imap.uid_fetch(&h.uid.to_string(), &format!("UID BODY.PEEK[{section}]")).await?;
+            let data = f.into_iter().next().and_then(|f| f.sections.into_iter().next().map(|s| s.1)).unwrap_or_default();
+            let (_, text) = mime::decode_section(&data, &w.part.encoding, &t, w.part.param("charset"));
+            let text = text.unwrap_or_default();
+            if t == "text/html" {
+                body.html = Some(text);
+            } else {
+                body.text_charset = w.part.param("charset").unwrap_or("utf-8").to_lowercase();
+                body.text = Some(text);
+            }
+            continue;
+        }
+        if !attachment && t.starts_with("text/") {
+            continue;
+        }
+        let is_inline = cid.is_some() && t.starts_with("image/") && w.part.disposition.as_deref() != Some("attachment");
+        body.attachments.push(Attachment {
+            path: w.path.clone(),
+            name: name.unwrap_or_else(|| if t == "message/rfc822" { "message.eml".into() } else { "attachment".into() }),
+            mime_type: t.clone(),
+            size: w.part.size as i64,
+            content_id: cid.clone(),
+            is_inline,
+        });
+        if is_inline && (w.part.size as usize) <= mime::INLINE_MAX * 4 / 3 && inline_total + w.part.size as usize <= mime::INLINE_TOTAL_MAX {
+            let f = imap.uid_fetch(&h.uid.to_string(), &format!("UID BODY.PEEK[{section}]")).await?;
+            let data = f.into_iter().next().and_then(|f| f.sections.into_iter().next().map(|s| s.1)).unwrap_or_default();
+            let (bytes, _) = mime::decode_section(&data, &w.part.encoding, &t, None);
+            inline_total += bytes.len();
+            body.inline_images.insert(cid.unwrap(), (t, bytes));
+        }
+    }
+    body.has_remote_content = body.html.as_deref().is_some_and(super::html_doc::has_remote);
+    Ok(body)
+}
+
+/// Opens one message: its text, attachments and inline pictures. Marks it read when [mark_read] (shown at
+/// once; the server is told in the background). Quickest first: memory, the copy on the phone, the server.
+pub async fn open(account_id: &str, folder: &str, uid: u32, mark_read: bool, known: Option<MessageHeader>) -> Result<MessageBody, MailError> {
+    let key = body_key(account_id, folder, uid);
+    if let Some(b) = mem(|m| m.bodies.get(&key)) {
+        return Ok(shown(&key, b, mark_read));
+    }
+    let base = known.clone().unwrap_or(MessageHeader {
+        account_id: account_id.into(),
+        folder: folder.into(),
+        uid,
+        from: None,
+        to: vec![],
+        subject: String::new(),
+        date: 0,
+        seen: false,
+        flagged: false,
+        answered: false,
+        has_attachments: false,
+        size: -1,
+        message_id: None,
+        refs: vec![],
+    });
+    if let Some(raw) = super::store::get(account_id, folder, uid) {
+        let raw = Arc::new(raw);
+        let b = mime::body_from_raw(base.clone(), &raw);
+        keep(&key, &b, Some(&raw));
+        return Ok(shown(&key, b, mark_read));
+    }
+    let base2 = base.clone();
+    let (body, raw) = crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, false).await?;
+        if (0..=WHOLE_MAX).contains(&base2.size) {
+            let f = imap.uid_fetch(&uid.to_string(), "UID FLAGS BODY.PEEK[]").await?;
+            let f = f.into_iter().find(|f| f.uid == Some(uid)).ok_or_else(MailError::gone)?;
+            if let Some(whole) = f.whole.clone() {
+                let mut h = base2.clone();
+                let fs = flag_state(&f);
+                h.seen = fs.seen;
+                h.flagged = fs.flagged;
+                h.answered = fs.answered;
+                return Ok((mime::body_from_raw(h, &whole), Some(Arc::new(whole))));
+            }
+        }
+        let f = imap.uid_fetch(&uid.to_string(), "UID FLAGS RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER]").await?;
+        let f = f.into_iter().find(|f| f.uid == Some(uid)).ok_or_else(MailError::gone)?;
+        let mut h = base2.clone();
+        let fs = flag_state(&f);
+        h.seen = fs.seen;
+        h.flagged = fs.flagged;
+        h.answered = fs.answered;
+        h.size = fs.size;
+        let structure = f.structure.clone().unwrap_or_default();
+        let size = f.size.unwrap_or(0);
+        // OpenPGP / S/MIME messages are needed whole (the signature covers the exact bytes).
+        if mime::is_whole_message_type(&structure.ctype) && size <= PGP_WHOLE_MAX || size as i64 <= WHOLE_MAX {
+            let w = imap.uid_fetch(&uid.to_string(), "UID BODY.PEEK[]").await?;
+            if let Some(whole) = w.into_iter().find_map(|x| x.whole) {
+                return Ok((mime::body_from_raw(h, &whole), Some(Arc::new(whole))));
+            }
+        }
+        let header = f.header.clone().unwrap_or_default();
+        Ok((load_big(imap, h, &structure, &header).await?, None))
+    })?;
+    keep(&key, &body, raw.as_ref());
+    if let Some(r) = &raw {
+        super::store::put(account_id, folder, uid, r);
+    }
+    Ok(shown(&key, body, mark_read))
+}
+
+/// [body] as shown: marked read at once when [mark_read], and on the server in the background.
+fn shown(key: &str, body: MessageBody, mark_read: bool) -> MessageBody {
+    let h = body.h().clone();
+    if !mark_read || h.seen {
+        return body;
+    }
+    let mut read = body.clone();
+    read.header.as_mut().unwrap().seen = true;
+    mem(|m| m.bodies.put(key.to_string(), read.clone(), body_size(&read)));
+    crate::rt::rt().spawn(async move {
+        if set_flag(&h.account_id, &h.folder, &[h.uid], "\\Seen", true).await.is_err() {
+            // Not marked on the server: the copy in memory says unread again, so the next opening retries.
+            kept_flag(&h.account_id, &h.folder, &[h.uid], "\\Seen", false);
+        }
+    });
+    read
+}
+
+/// Downloads messages ahead, so they open without waiting, the way Thunderbird does it: many messages in one
+/// request, newest first, a couple of megabytes at a time. Nothing is marked read.
+pub async fn prefetch(account_id: &str, folder: &str, headers: Vec<MessageHeader>) {
+    let on_phone = super::store::enabled();
+    let max = if on_phone { AHEAD_MAX } else { PREFETCH_MAX };
+    let mut todo: Vec<MessageHeader> = headers
+        .into_iter()
+        .filter(|h| h.size > 0 && h.size <= max && mem(|m| m.bodies.get(&body_key(account_id, folder, h.uid))).is_none() && !(on_phone && super::store::has(account_id, folder, h.uid)))
+        .collect();
+    todo.sort_by(|a, b| b.uid.cmp(&a.uid));
+    let mut batches: Vec<Vec<MessageHeader>> = vec![];
+    let mut cur: Vec<MessageHeader> = vec![];
+    let mut bytes = 0i64;
+    for h in todo {
+        if !cur.is_empty() && (bytes + h.size > BATCH_BYTES || cur.len() >= BATCH_COUNT) {
+            batches.push(std::mem::take(&mut cur));
+            bytes = 0;
+        }
+        bytes += h.size;
+        cur.push(h);
+    }
+    if !cur.is_empty() {
+        batches.push(cur);
+    }
+    for b in batches {
+        let uids: Vec<u32> = b.iter().map(|h| h.uid).collect();
+        let fetch = async || -> Result<Vec<Fetched>, MailError> {
+            crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+                imap.select(folder, false).await?;
+                imap.uid_fetch(&uid_set(&uids), "UID BODY.PEEK[]").await
+            })
+        };
+        let Ok(got) = fetch().await else {
+            return;
+        };
+        for f in got {
+            let (Some(uid), Some(raw)) = (f.uid, f.whole) else { continue };
+            let Some(h) = b.iter().find(|h| h.uid == uid) else { continue };
+            if on_phone {
+                super::store::put(account_id, folder, uid, &raw);
+            } else {
+                let key = body_key(account_id, folder, uid);
+                if mem(|m| m.bodies.get(&key)).is_none() {
+                    let raw = Arc::new(raw);
+                    let body = mime::body_from_raw(h.clone(), &raw);
+                    keep(&key, &body, Some(&raw));
+                }
+            }
+        }
+    }
+}
+
+fn safe_file_name(name: &str) -> String {
+    let s: String = name.chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let s = s.trim().trim_start_matches('.').chars().take(120).collect::<String>();
+    if s.trim().is_empty() { "attachment".into() } else { s }
+}
+
+fn write_part(bytes: &[u8], att: &Attachment) -> Result<std::path::PathBuf, MailError> {
+    let dir = super::store::attachments_root().join(mime::uuid_v4());
+    let file = dir.join(safe_file_name(&att.name));
+    let ok = std::fs::create_dir_all(&dir).is_ok() && {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file).and_then(|mut f| std::io::Write::write_all(&mut f, bytes)).is_ok()
+    };
+    if !ok {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(MailError::other(t("Couldn't save the file")));
+    }
+    Ok(file)
+}
+
+/// Downloads an attachment into MailCtrl's cache, to open or save it.
+pub async fn download(account_id: &str, folder: &str, uid: u32, att: &Attachment) -> Result<std::path::PathBuf, MailError> {
+    let key = body_key(account_id, folder, uid);
+    if let Some(p) = att.path.strip_prefix(mime::PGP_PATH) {
+        // Inside an encrypted message: only from the decrypted copy in memory.
+        let inner = mem(|m| m.decrypted.get(&key)).ok_or_else(|| MailError::other(t("Open the message again to decrypt this attachment")))?;
+        let bytes = mime::part_bytes(&inner, p).ok_or_else(|| MailError::other(t("This attachment can't be found in the message any more")))?;
+        return write_part(&bytes, att);
+    }
+    let kept = mem(|m| m.raws.get(&key)).map(|r| (*r).clone()).or_else(|| super::store::get(account_id, folder, uid));
+    if let Some(raw) = kept {
+        if let Some(bytes) = mime::part_bytes(&raw, &att.path) {
+            return write_part(&bytes, att);
+        }
+    }
+    let path = att.path.clone();
+    let bytes = crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, false).await?;
+        let s = imap.uid_fetch(&uid.to_string(), "UID BODYSTRUCTURE").await?;
+        let structure = s.into_iter().find_map(|f| f.structure).ok_or_else(MailError::gone)?;
+        let part = find_section(&structure, &path).cloned().ok_or_else(|| MailError::other(t("This attachment can't be found in the message any more")))?;
+        let f = imap.uid_fetch(&uid.to_string(), &format!("UID BODY.PEEK[{}]", section_of(&path))).await?;
+        let data = f.into_iter().next().and_then(|f| f.sections.into_iter().next().map(|s| s.1)).ok_or_else(MailError::gone)?;
+        if part.ctype == "message/rfc822" {
+            return Ok(data);
+        }
+        Ok(mime::decode_section(&data, &part.encoding, &part.ctype, None).0)
+    })?;
+    write_part(&bytes, att)
+}
+
+/// The bytes of an attachment, for forwarding it.
+pub async fn attachment_bytes(account_id: &str, folder: &str, uid: u32, att: &Attachment) -> Result<Vec<u8>, MailError> {
+    let p = download(account_id, folder, uid, att).await?;
+    let r = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+    let out = if r > FORWARD_MAX { Err(MailError::other(t("That's too big to open here"))) } else { std::fs::read(&p).map_err(|_| MailError::generic()) };
+    if let Some(d) = p.parent() {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    out
+}
+
+// ------------------------------------------------------------------ changes
+
+pub async fn set_flag(account_id: &str, folder: &str, uids: &[u32], flag: &str, value: bool) -> Result<(), MailError> {
+    if uids.is_empty() {
+        return Ok(());
+    }
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, true).await?;
+        imap.uid_store(&uid_set(uids), flag, value).await
+    })?;
+    kept_flag(account_id, folder, uids, flag, value);
+    Ok(())
+}
+
+pub async fn mark_all_read(account_id: &str, folder: &str) -> Result<(), MailError> {
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, true).await?;
+        let unread = imap.uid_search("UNSEEN").await?;
+        if !unread.is_empty() {
+            imap.uid_store(&uid_set(&unread), "\\Seen", true).await?;
+        }
+        Ok(())
+    })
+}
+
+fn forget_kept(account_id: &str, folder: &str, uids: &[u32]) {
+    forget_memory(account_id, folder, uids);
+    super::store::remove(account_id, folder, uids);
+}
+
+/// Moves messages to another folder of the same account.
+pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str) -> Result<(), MailError> {
+    if uids.is_empty() || folder == target {
+        return Ok(());
+    }
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, true).await?;
+        imap.uid_move(&uid_set(uids), target).await
+    })?;
+    forget_kept(account_id, folder, uids);
+    Ok(())
+}
+
+/// Deletes messages: to the Trash folder, or for good when they're already there (or there is no Trash).
+pub async fn delete(account_id: &str, folder: &str, uids: &[u32]) -> Result<(), MailError> {
+    if uids.is_empty() {
+        return Ok(());
+    }
+    if let Some(trash) = accounts::get(account_id).and_then(|a| a.trash_folder).filter(|t| t != folder) {
+        return move_to(account_id, folder, uids, &trash).await;
+    }
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select(folder, true).await?;
+        let set = uid_set(uids);
+        imap.uid_store(&set, "\\Deleted", true).await?;
+        imap.expunge(&set).await
+    })?;
+    forget_kept(account_id, folder, uids);
+    Ok(())
+}
+
+/// Deletes everything in a folder for good (Trash or Junk).
+pub async fn empty_folder(account_id: &str, folder: &str) -> Result<(), MailError> {
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        let exists = imap.select(folder, true).await?.exists;
+        if exists > 0 {
+            imap.command("STORE 1:* +FLAGS.SILENT (\\Deleted)").await?;
+            imap.command("EXPUNGE").await?;
+        }
+        Ok(())
+    })?;
+    super::store::clear_folder(account_id, folder);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ new mail
+
+/// Unread messages in the inbox that arrived after [last_uid]. The first time (no [uid_validity] noted yet,
+/// or the server renumbered its messages) it only notes where the inbox is, so turning notifications on
+/// doesn't report old mail.
+pub async fn check_inbox(account_id: &str, last_uid: u32, uid_validity: u32) -> Result<NewMail, MailError> {
+    crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        // Selected afresh, so the counts are the server's now.
+        imap.unselect().await;
+        let sel = imap.select("INBOX", false).await?.clone();
+        let unread = imap.uid_search("UNSEEN").await.map(|v| v.len() as u32).unwrap_or(0);
+        let newest = if sel.exists > 0 { imap.fetch(&sel.exists.to_string(), "UID").await?.into_iter().find_map(|f| f.uid).unwrap_or(0) } else { 0 };
+        if uid_validity == 0 || sel.uid_validity != uid_validity {
+            return Ok(NewMail { fresh: vec![], last_uid: newest, uid_validity: sel.uid_validity, unread });
+        }
+        if newest <= last_uid {
+            return Ok(NewMail { fresh: vec![], last_uid, uid_validity: sel.uid_validity, unread });
+        }
+        let got = imap.uid_fetch(&format!("{}:*", last_uid + 1), LIST_ITEMS).await?;
+        let mut fresh: Vec<MessageHeader> = got.iter().filter_map(|f| header_of(account_id, "INBOX", f)).filter(|h| h.uid > last_uid && !h.seen).collect();
+        fresh.sort_by_key(|h| h.uid);
+        let n = fresh.len();
+        let fresh: Vec<MessageHeader> = fresh.into_iter().skip(n.saturating_sub(20)).collect();
+        Ok(NewMail { fresh, last_uid: last_uid.max(newest), uid_validity: sel.uid_validity, unread })
+    })
+}
+
+/// One more connection to an account, with its inbox open, that waits for the server to say that mail arrived.
+pub async fn open_idle(account_id: &str) -> Result<Imap, MailError> {
+    let a = get_account(account_id)?;
+    let mut imap = connect(&a, IDLE_READ).await?;
+    imap.select("INBOX", false).await?;
+    Ok(imap)
+}
+
+// ------------------------------------------------------------------ sending
+
+/// Refuses to send when an address, a name, the subject or an attachment's name holds a line break or
+/// another control character (header and SMTP injection).
+fn require_clean(a: &Account, out: &OutgoingMessage) -> Result<(), MailError> {
+    let from = a.sender(out.from.as_deref());
+    let mut values = vec![a.email.clone(), a.sender_name.clone(), from.email, from.name, out.subject.clone()];
+    for x in out.to.iter().chain(&out.cc).chain(&out.bcc) {
+        values.push(x.email.clone());
+        values.push(x.name.clone());
+    }
+    for x in &out.attachments {
+        values.push(x.name.clone());
+        values.push(x.mime_type.clone());
+    }
+    if values.iter().any(|v| has_control_chars(v)) {
+        return Err(MailError::other(t("An address, a name, the subject or an attachment's name contains a line break or another hidden control character, so the message wasn't sent. Retype it and try again.")));
+    }
+    Ok(())
+}
+
+/// [out] exactly as it will be sent (signed or encrypted now, attachments included). Nothing is sent.
+pub fn prepare(account_id: &str, out: &OutgoingMessage) -> Result<Vec<u8>, MailError> {
+    let a = get_account(account_id)?;
+    require_clean(&a, out)?;
+    let id = a.sender(out.from.as_deref());
+    let from = super::Address::new(&id.name, &id.email);
+    mime::build(&from, out).map_err(|e| MailError::other(e.0))
+}
+
+/// Sends [out] from the account. Returns false when it was sent but the copy for Sent couldn't be saved.
+pub async fn send(account_id: &str, out: &OutgoingMessage) -> Result<bool, MailError> {
+    let raw = prepare(account_id, out)?;
+    send_raw(account_id, &raw, false).await
+}
+
+/// Sends a message made by [prepare], with the date of now (its content isn't touched).
+pub async fn send_prepared(account_id: &str, raw: &[u8]) -> Result<bool, MailError> {
+    send_raw(account_id, raw, true).await
+}
+
+async fn send_raw(account_id: &str, raw: &[u8], redate: bool) -> Result<bool, MailError> {
+    let a = get_account(account_id)?;
+    let raw = if redate { mime::with_date_now(raw) } else { raw.to_vec() };
+    let (from, rcpt) = mime::envelope_of(&raw);
+    if rcpt.is_empty() {
+        return Err(MailError::other(t("Add at least one recipient")));
+    }
+    let sender = from.filter(|f| a.is_own(f)).unwrap_or_else(|| a.email.clone());
+    if rcpt.iter().any(|r| has_control_chars(r) || r.contains(['<', '>'])) || has_control_chars(&sender) {
+        return Err(MailError::other(t("An address, a name, the subject or an attachment's name contains a line break or another hidden control character, so the message wasn't sent. Retype it and try again.")));
+    }
+    let pw = accounts::password(&a).await?;
+    let mut smtp = Smtp::connect(&a.smtp, &a.trusted_certs, &pw).await?;
+    smtp.send(&sender, &rcpt, &mime::without_bcc(&raw)).await?;
+    smtp.quit().await;
+    if !a.save_sent {
+        return Ok(true);
+    }
+    let Some(sent) = a.sent_folder.clone() else { return Ok(false) };
+    let ok = crate::with_imap!(account_id, Lane::Sync, |_, imap| { imap.append(&sent, "\\Seen", &raw).await }).is_ok();
+    Ok(ok)
+}
+
+// ------------------------------------------------------------------ speed
+
+/// How long each step with the server takes, measured on a separate, fresh connection. Nothing changes.
+pub async fn speed_test(account_id: &str) -> Result<SpeedReport, MailError> {
+    let a = get_account(account_id)?;
+    let pw = accounts::password(&a).await?;
+    let t0 = Instant::now();
+    let _ = tokio::net::lookup_host(format!("{}:{}", a.imap.host, a.imap.port)).await;
+    let lookup = t0.elapsed().as_millis() as u64;
+    let t1 = Instant::now();
+    let mut imap = Imap::connect(&a.imap, &a.trusted_certs, &pw, READ_TIMEOUT).await?;
+    let sign_in = t1.elapsed().as_millis() as u64;
+    let res = async {
+        let t2 = Instant::now();
+        let total = imap.select("INBOX", false).await?.exists;
+        let open_inbox = t2.elapsed().as_millis() as u64;
+        let mut rts = vec![];
+        for _ in 0..3 {
+            let t = Instant::now();
+            imap.noop().await?;
+            rts.push(t.elapsed().as_millis() as u64);
+        }
+        rts.sort_unstable();
+        let t3 = Instant::now();
+        let listed = if total == 0 { vec![] } else { imap.fetch(&format!("{}:{}", total.saturating_sub(24).max(1), total), LIST_ITEMS).await? };
+        let list = t3.elapsed().as_millis() as u64;
+        let mut open_ms = None;
+        let mut open_kb = None;
+        if let Some(last) = listed.iter().max_by_key(|f| f.uid) {
+            if last.size.is_some_and(|s| (s as i64) <= WHOLE_MAX) {
+                let t4 = Instant::now();
+                let w = imap.uid_fetch(&last.uid.unwrap_or(0).to_string(), "UID BODY.PEEK[]").await?;
+                let n = w.iter().find_map(|f| f.whole.as_ref().map(|x| x.len())).unwrap_or(0);
+                open_ms = Some(t4.elapsed().as_millis() as u64);
+                open_kb = Some(((n + 1023) / 1024) as u64);
+            }
+        }
+        Ok::<_, MailError>(SpeedReport {
+            lookup_ms: lookup,
+            sign_in_ms: sign_in,
+            round_trip_ms: rts[1],
+            open_inbox_ms: open_inbox,
+            list_ms: list,
+            listed: listed.len(),
+            open_ms,
+            open_kb,
+            compressed: imap.compressed,
+            encrypted: a.imap.security != Security::None,
+        })
+    }
+    .await;
+    imap.logout().await;
+    res
+}
+
+/// The quoted IMAP name of a folder (for building commands elsewhere).
+pub fn q(name: &str) -> String {
+    quote(name)
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/com/vknxworks/MailCtrl">
+    <file alias="style.css">style.css</file>
+    <file alias="theme-light.css">theme-light.css</file>
+    <file alias="theme-dark.css">theme-dark.css</file>
+  </gresource>
+</gresources>

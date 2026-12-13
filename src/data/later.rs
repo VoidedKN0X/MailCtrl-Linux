@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Messages waiting to be sent (Send later, the Undo seconds) and snoozed messages (Later.kt).
+//!
+//! A waiting message is kept exactly as it will go out (already signed or encrypted, attachments
+//! included), sealed with the data key in its own file; the list of them is a sealed JSON file. They're
+//! not sealed with the app PIN, so they can be sent while MailCtrl is locked. Nothing here deletes what it
+//! can't read: a message file that can't be opened stays and its entry gets an error, until you cancel it.
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use super::drafts::Draft;
+use super::secret::{self, SealedJson};
+use crate::mail::MessageHeader;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OutboxItem {
+    /// The id of the draft it was written as.
+    pub id: String,
+    pub account_id: String,
+    /// What was written, to show it in the list and to put it back as a draft when you cancel.
+    pub draft: Draft,
+    /// When it's sent (epoch millis).
+    pub send_at: i64,
+    pub created: i64,
+    /// Held for the Undo seconds, rather than scheduled by you.
+    #[serde(default)]
+    pub undo: bool,
+    /// Why it couldn't be sent (it then waits for "Send now" or "Cancel").
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+static SENDING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static LOCK: Mutex<()> = Mutex::new(());
+
+fn index() -> SealedJson {
+    SealedJson::new("outbox")
+}
+
+fn msg_file(id: &str) -> std::path::PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(80).collect();
+    super::data_dir().join("sealed").join("outbox").join(format!("{safe}.msg"))
+}
+
+const MSG_LABEL: &str = "mailctrl:outbox-message";
+
+/// The waiting messages, soonest first. Err when the saved list can't be read on this phone right now.
+pub fn items() -> Result<Vec<OutboxItem>, ()> {
+    let mut v: Vec<OutboxItem> = index().read()?;
+    v.sort_by_key(|i| i.send_at);
+    Ok(v)
+}
+
+fn update(f: impl FnOnce(&mut Vec<OutboxItem>)) -> bool {
+    let Ok(mut v) = index().read::<Vec<OutboxItem>>() else { return false };
+    f(&mut v);
+    index().write(&v)
+}
+
+/// Keeps [raw] and lists [item]. False when it can't be kept encrypted on the phone: then nothing was written.
+pub fn add(item: OutboxItem, raw: &[u8]) -> bool {
+    let _g = LOCK.lock().unwrap();
+    if index().read::<Vec<OutboxItem>>().is_err() {
+        return false;
+    }
+    let Some(sealed) = secret::seal(MSG_LABEL, raw) else { return false };
+    if secret::write_atomic(&msg_file(&item.id), &sealed).is_err() {
+        return false;
+    }
+    let id = item.id.clone();
+    update(|v| {
+        v.retain(|x| x.id != id);
+        v.push(item);
+    }) && items().is_ok_and(|v| v.iter().any(|x| x.id == id))
+}
+
+/// Claims [id] for sending: its entry and the message itself (None when the file can't be read), or None
+/// when it's gone or already being sent. Follow with [finish].
+pub fn begin(id: &str) -> Option<(OutboxItem, Option<Vec<u8>>)> {
+    let _g = LOCK.lock().unwrap();
+    let item = items().ok()?.into_iter().find(|i| i.id == id)?;
+    let mut s = SENDING.lock().unwrap();
+    if !s.get_or_insert_with(HashSet::new).insert(id.to_string()) {
+        return None;
+    }
+    let raw = std::fs::read(msg_file(id)).ok().and_then(|b| secret::open(MSG_LABEL, &b));
+    Some((item, raw))
+}
+
+/// After [begin]: [sent] removes the message; otherwise it stays, with [error] when there is one.
+pub fn finish(id: &str, sent: bool, error: Option<String>) {
+    let _g = LOCK.lock().unwrap();
+    if let Some(s) = SENDING.lock().unwrap().as_mut() {
+        s.remove(id);
+    }
+    if sent {
+        update(|v| v.retain(|x| x.id != id));
+        let _ = std::fs::remove_file(msg_file(id));
+    } else {
+        update(|v| {
+            if let Some(x) = v.iter_mut().find(|x| x.id == id) {
+                x.error = error;
+            }
+        });
+    }
+}
+
+/// A new time for a waiting message ("Send now"); its error is cleared.
+pub fn reschedule(id: &str, send_at: i64) {
+    let _g = LOCK.lock().unwrap();
+    update(|v| {
+        if let Some(x) = v.iter_mut().find(|x| x.id == id) {
+            x.send_at = send_at;
+            x.error = None;
+        }
+    });
+}
+
+/// Takes [id] back (Undo, or Cancel): its entry, or None when it's already being sent or gone.
+pub fn cancel(id: &str) -> Option<OutboxItem> {
+    let _g = LOCK.lock().unwrap();
+    if SENDING.lock().unwrap().as_ref().is_some_and(|s| s.contains(id)) {
+        return None;
+    }
+    let item = items().ok()?.into_iter().find(|i| i.id == id)?;
+    update(|v| v.retain(|x| x.id != id));
+    if items().ok()?.iter().any(|x| x.id == id) {
+        return None;
+    }
+    let _ = std::fs::remove_file(msg_file(id));
+    Some(item)
+}
+
+pub fn forget_account(account_id: &str) {
+    let ids: Vec<String> = items().unwrap_or_default().into_iter().filter(|i| i.account_id == account_id).map(|i| i.id).collect();
+    for id in ids {
+        let _ = cancel(&id);
+    }
+}
+
+// ------------------------------------------------------------------ snooze
+
+/// A message hidden from the lists on this phone until [until].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snoozed {
+    pub account_id: String,
+    pub folder: String,
+    pub uid: u32,
+    pub until: i64,
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub subject: String,
+}
+
+impl Snoozed {
+    pub fn key(&self) -> String {
+        format!("{}/{}/{}", self.account_id, self.folder, self.uid)
+    }
+}
+
+fn snoozed_file() -> SealedJson {
+    SealedJson::new("snoozed")
+}
+
+pub fn snoozed() -> Vec<Snoozed> {
+    let mut v: Vec<Snoozed> = snoozed_file().read().unwrap_or_default();
+    v.sort_by_key(|s| s.until);
+    v
+}
+
+/// The keys ([MessageHeader::key]) of messages the lists leave out right now.
+pub fn hidden() -> HashSet<String> {
+    snoozed().into_iter().map(|s| s.key()).collect()
+}
+
+pub fn snooze(headers: &[MessageHeader], until: i64) {
+    let keys: HashSet<String> = headers.iter().map(|h| h.key()).collect();
+    let mut v = snoozed();
+    v.retain(|s| !keys.contains(&s.key()));
+    v.extend(headers.iter().map(|h| Snoozed {
+        account_id: h.account_id.clone(),
+        folder: h.folder.clone(),
+        uid: h.uid,
+        until,
+        from: h.from.as_ref().map(|a| a.display()).unwrap_or_default(),
+        subject: h.subject.clone(),
+    }));
+    let n = v.len();
+    if n > 500 {
+        v.drain(..n - 500);
+    }
+    snoozed_file().write(&v);
+}
+
+/// Shows messages again now.
+pub fn wake(keys: &[String]) {
+    let mut v = snoozed();
+    v.retain(|s| !keys.contains(&s.key()));
+    snoozed_file().write(&v);
+}
+
+/// The messages whose time has come, taken off the list (so they show again).
+pub fn take_due(now: i64) -> Vec<Snoozed> {
+    let v = snoozed();
+    let (due, rest): (Vec<Snoozed>, Vec<Snoozed>) = v.into_iter().partition(|s| s.until <= now);
+    if !due.is_empty() {
+        snoozed_file().write(&rest);
+    }
+    due
+}
+
+pub fn forget_snoozed_account(account_id: &str) {
+    let mut v = snoozed();
+    v.retain(|s| s.account_id != account_id);
+    snoozed_file().write(&v);
+}
+
+// ------------------------------------------------------------------ the ready-made times
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    LaterToday,
+    ThisEvening,
+    TomorrowMorning,
+    NextWeek,
+}
+
+/// The presets that make sense now, with their times (epoch millis): in three hours (while that's still
+/// today before 22:00), this evening at 18:00 (until 16:00), tomorrow at 8:00, and next Monday at 8:00.
+pub fn presets() -> Vec<(Preset, i64)> {
+    use gtk::glib::DateTime;
+    let Ok(now) = DateTime::now_local() else { return vec![] };
+    let at = |d: &DateTime, hour: i32| -> Option<i64> {
+        DateTime::from_local(d.year(), d.month(), d.day_of_month(), hour, 0, 0.0).ok().map(|x| x.to_unix() * 1000)
+    };
+    let mut out = vec![];
+    if let Ok(in_three) = now.add_hours(3) {
+        if in_three.day_of_year() == now.day_of_year() && in_three.year() == now.year() && in_three.hour() < 22 {
+            if let Ok(x) = DateTime::from_local(in_three.year(), in_three.month(), in_three.day_of_month(), in_three.hour(), in_three.minute(), 0.0) {
+                out.push((Preset::LaterToday, x.to_unix() * 1000));
+            }
+        }
+    }
+    if now.hour() < 16 {
+        if let Some(t) = at(&now, 18) {
+            out.push((Preset::ThisEvening, t));
+        }
+    }
+    if let Ok(tomorrow) = now.add_days(1) {
+        if let Some(t) = at(&tomorrow, 8) {
+            out.push((Preset::TomorrowMorning, t));
+        }
+    }
+    // Next Monday (a week from today when today is Monday).
+    let dow = now.day_of_week(); // 1 = Monday
+    let ahead = if dow >= 1 { 8 - dow } else { 1 };
+    if let Ok(monday) = now.add_days(ahead) {
+        if let Some(t) = at(&monday, 8) {
+            out.push((Preset::NextWeek, t));
+        }
+    }
+    out
+}

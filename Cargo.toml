@@ -1,0 +1,54 @@
+[package]
+name = "mailctrl"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "MailCtrl for Linux phones: your email over IMAP and SMTP, private and Google-free (GTK4/libadwaita)"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }
+gio = { version = "0.22", features = ["v2_70"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+openssl = "0.10"
+openssl-sys = "0.9"
+tokio-openssl = "0.6"
+imap-proto = "0.17"
+mail-parser = { version = "1", features = ["full_encoding"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+async-channel = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+rand = "0.8"
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+aes-gcm = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+pgp = "0.22"
+sha1 = "0.10"
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+
+[profile.dev.package."*"]
+# RSA key generation and passphrase hashing are far too slow unoptimised.
+opt-level = 3
+
+[build-dependencies]
+glib-build-tools = "0.22"
+
+[profile.release]
+# Small without losing anything: optimise for size, whole-program LTO, no unwinding tables.
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Quicker builds for trying things on the phone: scripts/install-phone.sh with PROFILE=phonetest.
+[profile.phonetest]
+inherits = "release"
+lto = false
+codegen-units = 16
+opt-level = 1
+strip = true

@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! A small SMTP submission client (RFC 5321, 6409): SSL/TLS or STARTTLS (required, never optional), AUTH
+//! PLAIN or LOGIN, then the message. The greeting names "[127.0.0.1]" instead of the phone's name.
+
+use std::time::Duration;
+
+use super::net::{self, Conn, Wire};
+use super::{MailError, Security, ServerConfig, auth_error};
+use crate::i18n::t;
+
+pub struct Smtp {
+    conn: Conn,
+    ext: Vec<String>,
+}
+
+struct Reply {
+    code: u16,
+    text: String,
+}
+
+impl Smtp {
+    /// Connects, says hello, switches to TLS when asked, and signs in.
+    pub async fn connect(cfg: &ServerConfig, pinned: &[String], password: &str) -> Result<Smtp, MailError> {
+        let tcp = net::tcp(&cfg.host, cfg.port).await?;
+        let wire = match cfg.security {
+            Security::Ssl => Wire::Tls(net::tls(tcp, &cfg.host, pinned).await?),
+            _ => Wire::Plain(tcp),
+        };
+        let mut s = Smtp { conn: Conn::new(wire, Duration::from_secs(30)), ext: vec![] };
+        let hello = s.reply().await?;
+        if hello.code != 220 {
+            return Err(MailError::Net { msg: hello.text, never_connected: true });
+        }
+        s.ehlo().await?;
+        if cfg.security == Security::StartTls {
+            if !s.has("STARTTLS") {
+                return Err(MailError::Net { msg: t("The server doesn't offer STARTTLS. Pick SSL/TLS or another port.").into(), never_connected: false });
+            }
+            let r = s.cmd("STARTTLS").await?;
+            if r.code != 220 {
+                return Err(MailError::Net { msg: t("The server doesn't offer STARTTLS. Pick SSL/TLS or another port.").into(), never_connected: false });
+            }
+            s.conn.upgrade(&cfg.host, pinned).await?;
+            s.ehlo().await?;
+        }
+        s.login(&cfg.username, password).await?;
+        Ok(s)
+    }
+
+    fn has(&self, ext: &str) -> bool {
+        self.ext.iter().any(|e| e.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(ext)))
+    }
+
+    fn auth_methods(&self) -> Vec<String> {
+        self.ext
+            .iter()
+            .filter(|e| e.to_uppercase().starts_with("AUTH ") || e.to_uppercase().starts_with("AUTH="))
+            .flat_map(|e| e[5..].split_whitespace().map(|m| m.to_uppercase()).collect::<Vec<_>>())
+            .collect()
+    }
+
+    async fn ehlo(&mut self) -> Result<(), MailError> {
+        let r = self.cmd("EHLO [127.0.0.1]").await?;
+        if r.code != 250 {
+            let r2 = self.cmd("HELO [127.0.0.1]").await?;
+            if r2.code != 250 {
+                return Err(MailError::other(r2.text));
+            }
+            self.ext.clear();
+            return Ok(());
+        }
+        self.ext = r.text.lines().skip(1).map(|l| l.trim().to_string()).collect();
+        Ok(())
+    }
+
+    async fn login(&mut self, user: &str, password: &str) -> Result<(), MailError> {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let methods = self.auth_methods();
+        if methods.is_empty() {
+            // A server that needs no sign-in (some local relays).
+            return Ok(());
+        }
+        let r = if methods.iter().any(|m| m == "PLAIN") {
+            let token = b64.encode(format!("\0{user}\0{password}"));
+            self.cmd(&format!("AUTH PLAIN {token}")).await?
+        } else if methods.iter().any(|m| m == "LOGIN") {
+            let r1 = self.cmd("AUTH LOGIN").await?;
+            if r1.code != 334 {
+                return Err(auth_error(&r1.text));
+            }
+            let r2 = self.cmd(&b64.encode(user)).await?;
+            if r2.code != 334 {
+                return Err(auth_error(&r2.text));
+            }
+            self.cmd(&b64.encode(password)).await?
+        } else {
+            return Err(auth_error(""));
+        };
+        if r.code == 235 {
+            Ok(())
+        } else {
+            Err(auth_error(&r.text))
+        }
+    }
+
+    async fn reply(&mut self) -> Result<Reply, MailError> {
+        let mut text = String::new();
+        loop {
+            let line = self.conn.line().await?;
+            let code: u16 = line.get(..3).and_then(|c| c.parse().ok()).unwrap_or(0);
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(line.get(4..).unwrap_or(""));
+            if line.as_bytes().get(3) != Some(&b'-') {
+                return Ok(Reply { code, text });
+            }
+        }
+    }
+
+    async fn cmd(&mut self, c: &str) -> Result<Reply, MailError> {
+        self.conn.send(format!("{c}\r\n").as_bytes()).await?;
+        self.reply().await
+    }
+
+    /// Sends [data] (CRLF line ends) from [from] to [to]. A refusal is reported with what the server said.
+    pub async fn send(&mut self, from: &str, to: &[String], data: &[u8]) -> Result<(), MailError> {
+        let size = if self.has("SIZE") { format!(" SIZE={}", data.len()) } else { String::new() };
+        let r = self.cmd(&format!("MAIL FROM:<{from}>{size}")).await?;
+        if r.code != 250 {
+            return Err(MailError::other(r.text));
+        }
+        for rcpt in to {
+            let r = self.cmd(&format!("RCPT TO:<{rcpt}>")).await?;
+            if r.code != 250 && r.code != 251 {
+                return Err(MailError::other(format!("{rcpt}: {}", r.text)));
+            }
+        }
+        let r = self.cmd("DATA").await?;
+        if r.code != 354 {
+            return Err(MailError::other(r.text));
+        }
+        let mut out = Vec::with_capacity(data.len() + data.len() / 50 + 8);
+        let mut at_line_start = true;
+        for &b in data {
+            if at_line_start && b == b'.' {
+                out.push(b'.');
+            }
+            out.push(b);
+            at_line_start = b == b'\n';
+        }
+        if !out.ends_with(b"\r\n") {
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(b".\r\n");
+        self.conn.timeout = Duration::from_secs(120);
+        self.conn.send(&out).await?;
+        let r = self.reply().await?;
+        if r.code != 250 {
+            return Err(MailError::other(r.text));
+        }
+        Ok(())
+    }
+
+    pub async fn quit(mut self) {
+        let _ = tokio::time::timeout(Duration::from_secs(3), self.cmd("QUIT")).await;
+    }
+}

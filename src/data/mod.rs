@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! What MailCtrl keeps on the phone.
+
+pub mod accounts;
+pub mod backup;
+pub mod cache;
+pub mod drafts;
+pub mod later;
+pub mod lists;
+pub mod lock;
+pub mod pgpkeys;
+pub mod prefs;
+pub mod secret;
+pub mod smimecerts;
+
+use std::path::PathBuf;
+
+/// ~/.local/share/mailctrl: lists, copies of messages and other sealed files.
+pub fn data_dir() -> PathBuf {
+    gtk::glib::user_data_dir().join("mailctrl")
+}
+
+/// ~/.config/mailctrl: settings and accounts (no secrets).
+pub fn config_dir() -> PathBuf {
+    gtk::glib::user_config_dir().join("mailctrl")
+}
+
+/// ~/.cache/mailctrl: attachment files written to open or save them.
+pub fn cache_dir() -> PathBuf {
+    gtk::glib::user_cache_dir().join("mailctrl")
+}
