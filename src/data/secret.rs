@@ -50,25 +50,49 @@ pub async fn kr_delete(kind: &str, id: &str) {
     }
 }
 
+enum Found {
+    Key([u8; 32]),
+    None,
+    Error,
+}
+
+/// The data key as the keyring has it: Error when the keyring can't be reached, is locked, or the
+/// item can't be read (then nothing may be replaced), None only when it answered and has none.
+async fn fetch_data_key() -> Found {
+    let Ok(kr) = oo7::Keyring::new().await else { return Found::Error };
+    if kr.unlock().await.is_err() {
+        return Found::Error;
+    }
+    let Ok(items) = kr.search_items(&attrs("data-key", "")).await else { return Found::Error };
+    let Some(item) = items.first() else { return Found::None };
+    match item.secret().await {
+        Ok(s) => <[u8; 32]>::try_from(&s[..]).map(Found::Key).unwrap_or(Found::Error),
+        Err(_) => Found::Error,
+    }
+}
+
 /// Reads (or makes, the first time) the data key. Call once at start-up; until then nothing is written.
+/// When the keyring can't be read, nothing is made or deleted: the sealed files are just unreadable for now.
 pub async fn init() -> bool {
     if DATA_KEY.lock().unwrap().is_some() {
         return true;
     }
-    if let Some(v) = kr_get("data-key", "").await {
-        if let Ok(k) = <[u8; 32]>::try_from(v.as_slice()) {
+    match fetch_data_key().await {
+        Found::Key(k) => {
             *DATA_KEY.lock().unwrap() = Some(k);
             return true;
         }
+        Found::Error => return false,
+        Found::None => {}
     }
-    // No key yet (or it can't be read any more): files made with an old one are unreadable, so they go.
+    // No key yet: files made with an earlier one (if any) are unreadable, so they go.
     let mut k = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut k);
     if !kr_put("data-key", "", "MailCtrl data key", k.to_vec()).await {
         return false;
     }
     // Read back, so two processes starting at once agree on one key.
-    let stored = kr_get("data-key", "").await.and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok()).unwrap_or(k);
+    let Found::Key(stored) = fetch_data_key().await else { return false };
     let _ = std::fs::remove_dir_all(crate::data::data_dir().join("sealed"));
     *DATA_KEY.lock().unwrap() = Some(stored);
     true
