@@ -130,6 +130,9 @@ cargo run                                        # run on this computer for test
 cargo test                                       # unit tests (MIME, OpenPGP, S/MIME, HTML, threads)
 ```
 
+`MAILCTRL_TEST=1` runs a separate test instance (its own app ID and keyring items; point
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at a temporary folder too).
+
 Translations come from the Android app's strings: `python3 -I scripts/i18n.py table . <MailCtrl>/app/src/main/res`
 (with `data/i18n/manual-*.json` for the Linux-only wording).
 

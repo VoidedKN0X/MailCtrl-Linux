@@ -374,7 +374,7 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
             None
         };
         let icon = match (sig.status, problem) {
-            (SigStatus::Valid, false) => "emblem-ok-symbolic",
+            (SigStatus::Valid, false) => "object-select-symbolic",
             (SigStatus::UnknownKey, _) => "dialog-question-symbolic",
             _ => "dialog-warning-symbolic",
         };
@@ -416,7 +416,7 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
                         show(&st2);
                     }) as Rc<dyn Fn()>)
                 });
-                out.push(banner(if warn { "dialog-warning-symbolic" } else { "emblem-ok-symbolic" }, warn, &f("S/MIME signed by {name}", &[("name", &info.map(|i| i.name.clone()).unwrap_or_default())]), Some(&detail.join("\n")), keep));
+                out.push(banner(if warn { "dialog-warning-symbolic" } else { "object-select-symbolic" }, warn, &f("S/MIME signed by {name}", &[("name", &info.map(|i| i.name.clone()).unwrap_or_default())]), Some(&detail.join("\n")), keep));
             }
             SmimeSigStatus::NoCert => out.push(banner("dialog-question-symbolic", false, t("Signed with S/MIME, not checked"), Some(t("The signer's certificate isn't in the message, so it can't be checked.")), None)),
             SmimeSigStatus::Unsupported => out.push(banner("dialog-question-symbolic", false, t("Signed with S/MIME, not checked"), Some(t("It's signed in a way MailCtrl can't check.")), None)),

@@ -15,12 +15,11 @@ use std::sync::Mutex;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use rand::RngCore;
 
-pub const APP: &str = "com.vknxworks.MailCtrl";
 
 static DATA_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
 pub fn attrs(kind: &str, id: &str) -> HashMap<&'static str, String> {
-    let mut m = HashMap::from([("application", APP.to_string()), ("kind", kind.to_string())]);
+    let mut m = HashMap::from([("application", crate::app_id().to_string()), ("kind", kind.to_string())]);
     if !id.is_empty() {
         m.insert("id", id.to_string());
     }

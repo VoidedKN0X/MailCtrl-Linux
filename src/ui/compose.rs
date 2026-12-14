@@ -756,7 +756,7 @@ fn refresh_crypto(fm: &Rc<Form>) {
             glib::idle_add_local_once(move || refresh_crypto(&fm3));
         })));
         let fm2 = fm.clone();
-        row.append(&chip(t("Sign"), "emblem-ok-symbolic", sign, Box::new(move |on| {
+        row.append(&chip(t("Sign"), "object-select-symbolic", sign, Box::new(move |on| {
             fm2.sign.set(on);
             let fm3 = fm2.clone();
             glib::idle_add_local_once(move || refresh_crypto(&fm3));
