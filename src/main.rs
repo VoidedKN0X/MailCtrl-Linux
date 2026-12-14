@@ -10,6 +10,7 @@ mod haptic;
 mod http;
 mod i18n;
 mod mail;
+mod ntfyctrl;
 mod rt;
 #[cfg(feature = "selftest")]
 mod selftest;
@@ -136,6 +137,8 @@ fn main() -> glib::ExitCode {
         let a = app.clone();
         show.connect_activate(move |_, _| activate(&a, true, Some(Pending::Inbox)));
         app.add_action(&show);
+        // NtfyCtrl wakes MailCtrl for a push or a due check (see ntfyctrl.rs).
+        ntfyctrl::install_action(app, bg::on_wake);
         bg::start(app);
     });
     // .desktop actions (Android's app shortcut "Write"), mailto: links and files opened with MailCtrl.

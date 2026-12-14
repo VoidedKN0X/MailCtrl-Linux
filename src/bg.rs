@@ -99,7 +99,16 @@ pub fn forget_account(id: &str) {
 pub fn wanted() -> bool {
     let p = prefs::load();
     let notifying = p.notify_enabled && (p.notify_interval > 0 || p.push_enabled || p.idle) && accounts::all().iter().any(|a| a.notify);
-    notifying || later::items().is_ok_and(|v| !v.is_empty()) || !later::snoozed().is_empty()
+    if crate::ntfyctrl::in_use() {
+        // Handed over to NtfyCtrl, only IDLE and messages waiting need MailCtrl running.
+        return (notifying && p.idle) || waiting();
+    }
+    notifying || waiting()
+}
+
+/// Messages to send later, or snoozed messages to bring back.
+fn waiting() -> bool {
+    later::items().is_ok_and(|v| !v.is_empty()) || !later::snoozed().is_empty()
 }
 
 pub fn update_hold() {
@@ -115,7 +124,50 @@ pub fn update_hold() {
             }
         });
     });
-    prefs::set_autostart(want);
+    if crate::ntfyctrl::in_use() {
+        // NtfyCtrl listens and keeps the time (and starts MailCtrl at login when it must run).
+        prefs::set_autostart(false);
+        crate::ntfyctrl::register(&registration(&prefs::load()));
+    } else {
+        crate::ntfyctrl::unregister();
+        prefs::set_autostart(want);
+    }
+}
+
+/// What NtfyCtrl does for MailCtrl: the push topic and the check interval.
+fn registration(p: &prefs::Prefs) -> crate::ntfyctrl::Registration {
+    let notifying = p.notify_enabled && accounts::all().iter().any(|a| a.notify);
+    let push = if notifying && p.push_enabled { push_address().and_then(|a| crate::ntfyctrl::split_endpoint(&a)) } else { None };
+    crate::ntfyctrl::Registration {
+        name: "MailCtrl",
+        enabled: notifying || waiting(),
+        topics: push.into_iter().collect(),
+        check_every_min: if notifying { p.notify_interval } else { 0 },
+        // At login MailCtrl checked as soon as it had started.
+        first_check_after_s: 20,
+        push_min_gap_s: 0,
+        extra_checks: vec![],
+        // IMAP IDLE, sending later and snoozed messages run in MailCtrl itself.
+        resident: (notifying && p.idle) || waiting(),
+        background_args: vec!["--background".into()],
+        categories: vec![],
+        settings_action: String::new(),
+    }
+}
+
+/// NtfyCtrl woke MailCtrl: a push on its topic (a wake-up call, as from its own stream) or a due check.
+pub fn on_wake(trigger: crate::ntfyctrl::Trigger, work: crate::ntfyctrl::Work) {
+    let push = matches!(trigger, crate::ntfyctrl::Trigger::Push { .. });
+    if push {
+        let p = prefs::load();
+        if !(p.push_enabled && p.notify_enabled) {
+            return;
+        }
+        let mut s = load_state();
+        s.last_push = now_ms();
+        save_state(&s);
+    }
+    check_now_then(push, move || work.finish());
 }
 
 pub fn start(app: &adw::Application) {
@@ -171,7 +223,7 @@ pub fn outbox_changed() {
 
 fn tick() {
     let p = prefs::load();
-    if p.notify_enabled && p.notify_interval > 0 {
+    if p.notify_enabled && p.notify_interval > 0 && !crate::ntfyctrl::in_use() {
         let last = load_state().last_check;
         if now_ms() - last >= p.notify_interval as i64 * 60_000 - 10_000 {
             check_now(false);
@@ -192,12 +244,19 @@ async fn blocked() -> bool {
 
 /// Checks every account that notifies, now (periodic, after a wake-up, or "Check now").
 pub fn check_now(push: bool) {
+    check_now_then(push, || {});
+}
+
+/// `check_now`, then `done` (also when there was nothing to check).
+fn check_now_then(push: bool, done: impl FnOnce() + 'static) {
     if CHECKING.with(|c| c.replace(true)) {
+        done();
         return;
     }
     let p = prefs::load();
     if !p.notify_enabled {
         CHECKING.with(|c| c.set(false));
+        done();
         return;
     }
     let content = p.notification_content_for(lock::enabled());
@@ -246,15 +305,16 @@ pub fn check_now(push: bool) {
         }
         CHECKING.with(|c| c.set(false));
         crate::events::emit(crate::events::Event::Push);
+        done();
     });
 }
 
 // ------------------------------------------------------------------ notifications
 
-fn send(id: &str, n: &gio::Notification) {
+fn send(id: &str, n: &crate::ntfyctrl::Note) {
     APP.with(|a| {
         if let Some(app) = a.borrow().as_ref() {
-            app.send_notification(Some(id), n);
+            crate::ntfyctrl::send(app, Some(id), n);
         }
     });
 }
@@ -262,7 +322,7 @@ fn send(id: &str, n: &gio::Notification) {
 fn withdraw(id: &str) {
     APP.with(|a| {
         if let Some(app) = a.borrow().as_ref() {
-            app.withdraw_notification(id);
+            crate::ntfyctrl::withdraw(app, id);
         }
     });
 }
@@ -289,7 +349,7 @@ fn notify_new(a: &Account, fresh: &[MessageHeader], content: NotificationContent
             NotificationContent::SenderOnly => (sender, Some(t("New mail").to_string())),
             NotificationContent::Nothing => (t("New mail").to_string(), None),
         };
-        let n = gio::Notification::new(&title);
+        let mut n = crate::ntfyctrl::Note::new(&title);
         let body = match (body, many && content != NotificationContent::Nothing) {
             (Some(b), true) => Some(format!("{b}\n{}", a.title())),
             (b, _) => b,
@@ -311,7 +371,7 @@ pub fn notify_send_failed(a: &Account, subject: &str, reason: &str) {
     let (a, subject, reason) = (a.clone(), subject.to_string(), reason.to_string());
     glib::idle_add_once(move || {
         let s = if subject.trim().is_empty() { t("(no subject)").to_string() } else { subject };
-        let n = gio::Notification::new(&f("Not sent: {subject}", &[("subject", &s)]));
+        let mut n = crate::ntfyctrl::Note::new(&f("Not sent: {subject}", &[("subject", &s)]));
         n.set_body(Some(&format!("{reason}\n{}", a.title())));
         n.set_icon(&gio::ThemedIcon::new(crate::APP_ID));
         n.set_default_action("app.show");
@@ -328,7 +388,7 @@ fn notify_snoozed_back(a: &Account, h: &MessageHeader, content: NotificationCont
         NotificationContent::SenderOnly => (sender, label),
         NotificationContent::Nothing => (label, String::new()),
     };
-    let n = gio::Notification::new(&title);
+    let mut n = crate::ntfyctrl::Note::new(&title);
     if !body.is_empty() {
         n.set_body(Some(&body));
     }
@@ -375,7 +435,10 @@ fn notification_action(kind: u8, s: &str) {
             });
         }
         1 | 2 if ok => {
+            // Kept running while the server is asked (a process NtfyCtrl started for the tap ends soon).
+            let hold = APP.with(|a| a.borrow().as_ref().map(|app| app.hold()));
             rt::spawn_local(async move {
+                let _hold = hold;
                 let _ = rt::run(async move {
                     if blocked().await {
                         return Ok(());
@@ -521,6 +584,16 @@ pub enum PushStatus {
 static PUSH_STATUS: Mutex<Option<PushStatus>> = Mutex::new(None);
 
 pub fn push_status() -> PushStatus {
+    if crate::ntfyctrl::in_use() {
+        // NtfyCtrl holds the stream: its state, in the same words.
+        let p = prefs::load();
+        let Some((server, topic)) = push_address().and_then(|a| crate::ntfyctrl::split_endpoint(&a)).filter(|_| p.push_enabled && p.notify_enabled) else { return PushStatus::Off };
+        return match crate::ntfyctrl::stream_state(&server, &topic).as_deref() {
+            Some("connected") => PushStatus::Connected,
+            Some("waiting") | Some("failed") => PushStatus::Failed(t("Couldn't reach the push address. Is your ntfy server reachable from this phone?").into()),
+            _ => PushStatus::Connecting,
+        };
+    }
     PUSH_STATUS.lock().unwrap().clone().unwrap_or(PushStatus::Off)
 }
 
@@ -531,7 +604,7 @@ fn set_push_status(s: PushStatus) {
 
 fn sync_push() {
     let p = prefs::load();
-    let want = if p.push_enabled && p.notify_enabled { push_address() } else { None };
+    let want = if p.push_enabled && p.notify_enabled && !crate::ntfyctrl::in_use() { push_address() } else { None };
     let current = PUSH_TASK.with(|t| t.borrow().as_ref().map(|(a, _)| a.clone()));
     if want == current {
         return;
