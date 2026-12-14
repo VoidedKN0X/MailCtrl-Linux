@@ -36,80 +36,138 @@ fn selection(chosen: Option<&str>) -> (bool, Option<String>, Vec<String>) {
     (unified, selected, ids)
 }
 
-/// The tab's big title with a button or two at the end (TabTitle).
-pub fn tab_title(h: &adw::HeaderBar, title: &str) -> gtk::Stack {
-    let st = gtk::Stack::new();
-    st.add_named(&gtk::Label::builder().label(title).css_classes(["tab-title"]).margin_start(6).build(), Some("title"));
-    h.pack_start(&st);
+/// The tab's big title under the top bar (TabTitle: headlineSmall, semibold).
+pub fn tab_title(h: &crate::ui::home::TabHead, title: &str) -> gtk::Stack {
+    let st = gtk::Stack::builder().hhomogeneous(false).hexpand(true).build();
+    st.add_named(&gtk::Label::builder().label(title).css_classes(["tab-title"]).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build(), Some("title"));
+    h.title_row.append(&st);
     st
 }
 
-/// The unread count as one glowing ring, lit for its share of the messages shown (PulseRingHero).
-fn hero() -> (gtk::Box, Rc<Cell<(i64, f64)>>, gtk::Label) {
-    let state = Rc::new(Cell::new((0i64, 0.0f64)));
-    let b = hbox(18);
-    b.add_css_class("hero");
-    let area = gtk::DrawingArea::builder().content_width(76).content_height(76).build();
-    let st = state.clone();
-    area.set_draw_func(move |a, cr, w, h| {
-        let (n, frac) = st.get();
-        let (w, h) = (w as f64, h as f64);
-        let r = w.min(h) / 2.0 - 5.0;
-        let accent = a.color();
-        cr.set_line_width(6.0);
-        cr.set_source_rgba(accent.red() as f64, accent.green() as f64, accent.blue() as f64, 0.15);
-        cr.arc(w / 2.0, h / 2.0, r, 0.0, std::f64::consts::TAU);
+/// The Pulse hero (PulseRingHero): the unread count in one glowing ring, lit for its share of the messages
+/// shown, with "Unread" under the number and the inbox's name under the ring. 236 by 236 with an 18 wide
+/// stroke, a sweep from the accent to a lighter tint and back over a soft glow; it fills up over 0.9 s.
+#[derive(Clone)]
+struct Hero {
+    root: gtk::Box,
+    area: gtk::DrawingArea,
+    number: gtk::Label,
+    line: gtk::Label,
+    shown: Rc<Cell<f64>>,
+    target: Rc<Cell<f64>>,
+    anim: Rc<Cell<Option<(std::time::Instant, f64)>>>,
+}
+
+fn hero() -> Hero {
+    const SIZE: i32 = 236;
+    const STROKE: f64 = 18.0;
+    let root = vbox(14);
+    root.add_css_class("hero");
+    let area = gtk::DrawingArea::builder().content_width(SIZE).content_height(SIZE).halign(gtk::Align::Center).build();
+    let shown = Rc::new(Cell::new(0.0f64));
+    let sh = shown.clone();
+    area.set_draw_func(move |_, cr, w, h| {
+        let pal = crate::theme::palette();
+        let size = w.min(h) as f64;
+        let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+        let r = size / 2.0 - (STROKE / 2.0 + 8.0);
+        let set = |c: crate::theme::Rgb, a: f64| cr.set_source_rgba(c.0 as f64, c.1 as f64, c.2 as f64, a);
+        set(pal.ring_track, 1.0);
+        cr.set_line_width(STROKE);
+        cr.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
         let _ = cr.stroke();
-        let style = adw::StyleManager::default();
-        let (ar, ag, ab) = if style.is_dark() { (0x81 as f64 / 255.0, 0x8C as f64 / 255.0, 0xF8 as f64 / 255.0) } else { (0x43 as f64 / 255.0, 0x38 as f64 / 255.0, 0xCA as f64 / 255.0) };
-        cr.set_source_rgb(ar, ag, ab);
-        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        let sweep = sh.get() * std::f64::consts::TAU;
+        if sweep <= 0.0 {
+            return;
+        }
         let start = -std::f64::consts::FRAC_PI_2;
-        if frac > 0.0 {
-            cr.arc(w / 2.0, h / 2.0, r, start, start + std::f64::consts::TAU * frac.min(1.0));
+        // The glow: wide, faint strokes under the ring, in place of Compose's 14dp blur.
+        let glow = if pal.dark { 0.55 } else { 0.35 };
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        for (extra, a) in [(26.0, 0.10), (16.0, 0.16), (8.0, 0.24)] {
+            set(pal.accent, glow * a);
+            cr.set_line_width(STROKE + extra);
+            cr.arc(cx, cy, r, start, start + sweep);
             let _ = cr.stroke();
         }
-        let _ = n;
+        // Drawn in short pieces so the colour runs along the ring: accent, lighter halfway round, accent.
+        let light = pal.accent.lerp(crate::theme::Rgb(1.0, 1.0, 1.0), 0.45);
+        cr.set_line_width(STROKE);
+        let n = ((sweep / std::f64::consts::TAU) * 120.0).ceil().max(1.0) as usize;
+        for i in 0..n {
+            let a0 = start + sweep * i as f64 / n as f64;
+            let a1 = start + sweep * (i + 1) as f64 / n as f64;
+            let pos = ((a0 + a1) / 2.0 - start) / std::f64::consts::TAU;
+            let f = 1.0 - (pos * 2.0 - 1.0).abs();
+            set(pal.accent.lerp(light, f as f32), 1.0);
+            cr.set_line_cap(if i > 0 && i + 1 < n { gtk::cairo::LineCap::Butt } else { gtk::cairo::LineCap::Round });
+            cr.arc(cx, cy, r, a0, a1 + 0.002);
+            let _ = cr.stroke();
+        }
     });
-    let number = gtk::Label::builder().css_classes(["hero-number"]).build();
+    // Redrawn in the new colours when the theme or the phone's accent changes.
+    let weak = area.downgrade();
+    crate::theme::on_change(move || {
+        if let Some(a) = weak.upgrade() {
+            a.queue_draw();
+        }
+    });
     let ov = gtk::Overlay::new();
+    ov.set_halign(gtk::Align::Center);
     ov.set_child(Some(&area));
-    ov.add_overlay(&number);
-    b.append(&ov);
-    let col = vbox(2);
-    col.set_valign(gtk::Align::Center);
-    col.append(&gtk::Label::builder().label(t("Unread").to_uppercase()).css_classes(["hero-label"]).xalign(0.0).build());
-    let line = gtk::Label::builder().xalign(0.0).css_classes(["title-4"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
-    col.append(&line);
-    b.append(&col);
-    let (num2, area2) = (number.clone(), area.clone());
-    let st2 = state.clone();
-    // Redrawn by whoever changes the state (set_hero below).
-    number.set_widget_name("hero-number");
-    let _ = (num2, area2, st2);
-    (b, state, line)
+    let inside = vbox(0);
+    inside.set_halign(gtk::Align::Center);
+    inside.set_valign(gtk::Align::Center);
+    let number = gtk::Label::builder().label("0").css_classes(["hero-number"]).build();
+    inside.append(&number);
+    inside.append(&gtk::Label::builder().label(t("Unread")).css_classes(["hero-label"]).build());
+    ov.add_overlay(&inside);
+    root.append(&ov);
+    let line = gtk::Label::builder().css_classes(["hero-line"]).justify(gtk::Justification::Center).wrap(true).build();
+    root.append(&line);
+    Hero { root, area, number, line, shown, target: Rc::new(Cell::new(0.0)), anim: Rc::new(Cell::new(None)) }
 }
 
-fn set_hero(b: &gtk::Box, state: &Rc<Cell<(i64, f64)>>, line: &gtk::Label, unread: i64, shown: usize, title: &str) {
+fn set_hero(hero: &Hero, unread: i64, shown: usize, title: &str) {
     let frac = if shown > 0 { (unread as f64 / shown as f64).min(1.0) } else { 0.0 };
-    state.set((unread, frac));
-    line.set_label(title);
-    // The overlay's label and the ring.
-    if let Some(ov) = b.first_child().and_downcast::<gtk::Overlay>() {
-        if let Some(area) = ov.child() {
-            area.queue_draw();
-        }
-        let mut c = ov.first_child();
-        while let Some(w) = c {
-            if let Ok(l) = w.clone().downcast::<gtk::Label>() {
-                l.set_label(&unread.to_string());
-            }
-            c = w.next_sibling();
-        }
+    hero.line.set_label(title);
+    hero.number.set_label(&unread.to_string());
+    // Shrinks to fit inside the ring when the number is long (autoSize 56 down to 26).
+    let digits = unread.to_string().len();
+    hero.number.remove_css_class("long");
+    hero.number.remove_css_class("longer");
+    if digits >= 5 {
+        hero.number.add_css_class("longer");
+    } else if digits == 4 {
+        hero.number.add_css_class("long");
     }
+    if (hero.target.get() - frac).abs() < f64::EPSILON && hero.anim.get().is_none() && hero.shown.get() == frac {
+        return;
+    }
+    hero.target.set(frac);
+    // Animates from where the ring is now (tween 900 ms).
+    let running = hero.anim.get().is_some();
+    hero.anim.set(Some((std::time::Instant::now(), hero.shown.get())));
+    if running {
+        return;
+    }
+    let h = hero.clone();
+    hero.area.add_tick_callback(move |a, _| {
+        let Some((begin, from)) = h.anim.get() else { return glib::ControlFlow::Break };
+        let p = (begin.elapsed().as_secs_f64() / 0.9).min(1.0);
+        let eased = 1.0 - (1.0 - p).powi(3);
+        h.shown.set(from + (h.target.get() - from) * eased);
+        a.queue_draw();
+        if p >= 1.0 {
+            h.anim.set(None);
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
 }
 
-/// Easter egg: an empty inbox is inbox zero, with a small bobbing island.
+/// Easter egg: an empty inbox is inbox zero, with a small island bobbing and rocking (1.8 s each way).
 fn inbox_zero() -> gtk::Box {
     let b = vbox(10);
     b.set_valign(gtk::Align::Center);
@@ -118,18 +176,10 @@ fn inbox_zero() -> gtk::Box {
     b.set_margin_end(32);
     let island = gtk::Label::builder().label("🏝️").css_classes(["island"]).build();
     b.append(&island);
-    let title = gtk::Label::builder().label(t("Inbox zero 🎉")).css_classes(["title-2"]).justify(gtk::Justification::Center).wrap(true).build();
+    let title = gtk::Label::builder().label(t("Inbox zero 🎉")).css_classes(["egg-title"]).justify(gtk::Justification::Center).wrap(true).build();
     b.append(&title);
     let body = gtk::Label::builder().label(t("Nothing left to read. Go outside, the sun misses you.")).css_classes(["dim-label"]).justify(gtk::Justification::Center).wrap(true).build();
     b.append(&body);
-    let start = glib::monotonic_time();
-    island.add_tick_callback(move |w, _| {
-        let s = (glib::monotonic_time() - start) as f64 / 1_000_000.0;
-        let bob = (s * std::f64::consts::PI / 1.8).sin() * 6.0;
-        w.set_margin_top((6.0 + bob) as i32);
-        w.set_margin_bottom((6.0 - bob) as i32);
-        glib::ControlFlow::Continue
-    });
     b
 }
 
@@ -163,24 +213,25 @@ fn problem_banner(win: &Window, account_id: &str, e: &MailError, retry: Rc<dyn F
 /// The floating "Write" button.
 fn write_button(win: &Window, account: Option<String>) -> gtk::Button {
     let c = adw::ButtonContent::builder().label(t("Write")).icon_name("mailctrl-write-symbolic").build();
-    let b = gtk::Button::builder().child(&c).css_classes(["suggested-action", "pill"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(20).margin_bottom(96).build();
+    let b = gtk::Button::builder().child(&c).css_classes(["suggested-action", "pill", "write-fab"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(20).margin_bottom(100).build();
     let w = win.clone();
     b.connect_clicked(move |_| crate::ui::compose::open(&w, crate::ui::compose::Mode::New { account: account.clone(), to: None }));
     b
 }
 
-pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
+pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     let title_stack = tab_title(h, t("Inbox"));
-    let mark_all = gtk::Button::builder().icon_name("mailctrl-done-all-symbolic").tooltip_text(t("Mark all as read")).css_classes(["flat"]).visible(false).build();
-    h.pack_end(&mark_all);
+    let mark_all = square_button("mailctrl-done-all-symbolic", t("Mark all as read"));
+    mark_all.set_visible(false);
+    h.hb.pack_end(&mark_all);
     let chosen: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let col = vbox(0);
     let chips_holder = vbox(0);
     let problems_box = vbox(0);
     col.append(&chips_holder);
     col.append(&problems_box);
-    let (hero_box, hero_state, hero_line) = hero();
-    let list = MessageList::new(win, ListConfig { account_names: true, show_recipients: false, threaded: true, hide_snoozed: true }, Some(hero_box.upcast_ref()), &inbox_zero());
+    let hero = hero();
+    let list = MessageList::new(win, ListConfig { account_names: true, show_recipients: false, threaded: true, hide_snoozed: true }, Some(hero.root.upcast_ref()), &inbox_zero());
     col.append(&list.widget());
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&col));
@@ -199,12 +250,10 @@ pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
         problems: Rc<RefCell<HashMap<String, MailError>>>,
         refreshing: Rc<Cell<bool>>,
         has_more: Rc<RefCell<HashMap<String, bool>>>,
-        hero_box: gtk::Box,
-        hero_state: Rc<Cell<(i64, f64)>>,
-        hero_line: gtk::Label,
+        hero: Hero,
         mark_all: gtk::Button,
     }
-    let ctx = Rc::new(Ctx { win: win.clone(), list: list.clone(), chosen, chips_holder, problems_box, problems, refreshing, has_more, hero_box, hero_state, hero_line, mark_all: mark_all.clone() });
+    let ctx = Rc::new(Ctx { win: win.clone(), list: list.clone(), chosen, chips_holder, problems_box, problems, refreshing, has_more, hero, mark_all: mark_all.clone() });
 
     fn show(c: &Rc<Ctx>) {
         let (unified, selected, ids) = selection(c.chosen.borrow().as_deref());
@@ -219,7 +268,7 @@ pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
         };
         let all = accounts::all();
         let title = selected.as_ref().and_then(|id| all.iter().find(|a| a.id == *id)).map(|a| a.title()).unwrap_or_else(|| t("All inboxes").into());
-        set_hero(&c.hero_box, &c.hero_state, &c.hero_line, unread, headers.len(), &title);
+        set_hero(&c.hero, unread, headers.len(), &title);
         c.mark_all.set_visible(unread > 0);
         // Account chips.
         clear(&c.chips_holder);
@@ -376,10 +425,17 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
     let info = cache::folders(account).into_iter().find(|f| f.full_name == folder);
     let title = info.as_ref().map(crate::ui::list::folder_name).unwrap_or_else(|| crate::mail::decode_mutf7(folder.rsplit('/').next().unwrap_or(folder)));
     let role = info.as_ref().map(|f| f.role).unwrap_or(FolderRole::Other);
-    let h = adw::HeaderBar::new();
+    // CtrlSubTopBar; a selection swaps the back button and title for the selection's own.
+    let h = BackBar::new(&title, None);
     let title_stack = gtk::Stack::new();
-    title_stack.add_named(&adw::WindowTitle::new(&title, ""), Some("title"));
-    h.set_title_widget(Some(&title_stack));
+    let head = hbox(14);
+    h.hb.remove(&h.back);
+    h.hb.remove(h.title_label());
+    head.append(&h.back);
+    head.append(h.title_label());
+    title_stack.add_named(&head, Some("title"));
+    title_stack.set_hhomogeneous(false);
+    h.pack_start(&title_stack);
     let empty = adw::StatusPage::builder().icon_name("mailctrl-inbox-symbolic").title(t("Nothing in this folder")).build();
     let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: role == FolderRole::Sent || role == FolderRole::Drafts, threaded: true, hide_snoozed: true }, None, &empty);
     let problem = vbox(0);
@@ -502,7 +558,7 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
     write.set_margin_bottom(24);
     overlay.add_overlay(&write);
     let tv = adw::ToolbarView::new();
-    tv.add_top_bar(&h);
+    tv.add_top_bar(&h.hb);
     tv.set_content(Some(&overlay));
     adw::NavigationPage::builder().title(&title).child(&tv).build()
 }

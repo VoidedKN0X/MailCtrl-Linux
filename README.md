@@ -81,8 +81,14 @@ Everything MailCtrl for Android does, on a Linux phone:
   wait after wrong PINs that survives restarts, **Lock again** after 0 to 60 minutes away or only
   at restart, drafts encrypted with the PIN while locked, passwords sealed with it too while
   notifications are off, and **Forgot PIN?**
-- The **Ctrl / Pulse** look: System, Light, Dark and Black themes, and English, Dutch, French and
-  German following the phone's language
+- The **Ctrl Tonal** look of MailCtrl 0.14 for Android: every screen built from deep tones of one
+  colour family (soft light ones in light mode), worked out from the phone's accent colour with
+  **Colour from wallpaper** (on by default) or from MailCtrl's own indigo; cards and settings groups
+  as solid 28px blocks, row icons in small tiles, accent switches that tick, the unread count in a
+  glowing ring on the Inbox, the "MailCtrl" wordmark, square back buttons, and a floating pill tab
+  bar (see-through, solid with **Reduce transparency**). System, Light, Dark and Black themes,
+  system fonts only, and English, Dutch, French and German following the phone's language
+- Easter egg: an empty inbox is **Inbox zero**, with a small bobbing island
 
 ### Send later, Undo send and Snooze
 
@@ -150,4 +156,6 @@ the phone's screen lock (no such prompt for apps; MailCtrl asks for your fingerp
 has one), and the Android Keystore/StrongBox (passwords and the data key live in the keyring,
 gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps its text, links,
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
-side by side. Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.
+side by side. The floating tab bar is see-through but doesn't blur what scrolls under it (GTK has
+no background blur), and the app icon is the Android one on its own tile (Phosh has no themed,
+monochrome icons). Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.

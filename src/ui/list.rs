@@ -744,10 +744,11 @@ pub fn folder_name(f: &FolderInfo) -> String {
 
 /// A selection header: the count and a close button, in place of the tab's title.
 pub fn selection_title(count: usize, on_close: impl Fn() + 'static) -> gtk::Box {
-    let b = hbox(10);
-    let x = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text(t("Close")).build();
+    // SelectionTitle: a square close button, then the count in the title style.
+    let b = hbox(14);
+    let x = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["square-button"]).valign(gtk::Align::Center).tooltip_text(t("Close")).build();
     x.connect_clicked(move |_| on_close());
     b.append(&x);
-    b.append(&gtk::Label::builder().label(plural(count as i64, "{n} selected", "{n} selected", &[])).css_classes(["title-3"]).build());
+    b.append(&gtk::Label::builder().label(plural(count as i64, "{n} selected", "{n} selected", &[])).css_classes(["back-title"]).build());
     b
 }

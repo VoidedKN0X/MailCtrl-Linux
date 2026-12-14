@@ -6,6 +6,7 @@ mod bg;
 mod crypto;
 mod data;
 mod events;
+mod haptic;
 mod http;
 mod i18n;
 mod mail;
@@ -118,8 +119,7 @@ fn main() -> glib::ExitCode {
         }
         events::start();
         let p = data::prefs::load();
-        theme::init("/com/vknxworks/MailCtrl", &p.theme);
-        theme::set_options(p.system_accent, p.reduce_transparency);
+        theme::init("/com/vknxworks/MailCtrl", &p.theme, p.wallpaper_colour, p.reduce_transparency);
         // The data key is needed to read anything kept on the phone.
         let ok = rt::rt().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(20), data::secret::init()).await.unwrap_or(false) });
         if !ok {

@@ -174,13 +174,13 @@ fn build(win: &Window, col: &gtk::Box) {
         prefs::update(|p| p.theme = c.clone());
         crate::theme::apply(&c);
     }));
-    g.add(&switch_row(t("Colour from wallpaper"), Some(t("Use your wallpaper's colour as the accent instead of this app's own")), Some("applications-graphics-symbolic"), p.system_accent, |on| {
-        let p = prefs::update(|p| p.system_accent = on);
-        crate::theme::set_options(p.system_accent, p.reduce_transparency);
+    g.add(&switch_row(t("Colour from wallpaper"), Some(t("Use your wallpaper's colour as the accent instead of this app's own")), Some("applications-graphics-symbolic"), p.wallpaper_colour, |on| {
+        let p = prefs::update(|p| p.wallpaper_colour = on);
+        crate::theme::set_options(p.wallpaper_colour, p.reduce_transparency);
     }));
     g.add(&switch_row(t("Reduce transparency"), Some(t("Solid panels instead of glass, nothing blurred")), Some("view-dual-symbolic"), p.reduce_transparency, |on| {
         let p = prefs::update(|p| p.reduce_transparency = on);
-        crate::theme::set_options(p.system_accent, p.reduce_transparency);
+        crate::theme::set_options(p.wallpaper_colour, p.reduce_transparency);
     }));
     col.append(&g);
 

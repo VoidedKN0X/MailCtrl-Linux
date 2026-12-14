@@ -1,57 +1,113 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The three tabs on the floating glass tab bar (AppRoot.kt): Inbox, Folders and Search. Your profile
-//! picture at the top right of every tab opens You.
+//! The three tabs on the floating pill tab bar (AppRoot.kt): Inbox, Folders and Search. The profile
+//! button at the top right of every tab opens You.
 
 use std::rc::Rc;
 
 use adw::prelude::*;
 
-use crate::data::accounts;
 use crate::i18n::t;
 use crate::ui::window::Window;
 
-/// The profile picture: the first account's initial on its colour.
-pub fn profile_button(win: &Window) -> gtk::Button {
-    let a = accounts::all().into_iter().next();
-    let l = gtk::Label::builder().label(a.as_ref().map(|a| a.initial()).unwrap_or_else(|| "@".into())).css_classes(["account-tile"]).build();
-    if let Some(a) = &a {
-        l.add_css_class(&format!("av{}", accounts::color_index(a)));
-    }
-    let b = gtk::Button::builder().child(&l).css_classes(["flat", "circular"]).tooltip_text(t("You")).valign(gtk::Align::Center).build();
+/// The top of a main tab (TabTitle): the top bar with the "MailCtrl" wordmark, the tab's actions and
+/// the profile button, then the tab's big title under it.
+pub struct TabHead {
+    pub hb: adw::HeaderBar,
+    pub title_row: gtk::Box,
+}
+
+/// The profile button at the end of the main top bar (CtrlProfileButton): a square button that opens You,
+/// with a small accent square while instant notifications through ntfy are on.
+pub fn profile_button(win: &Window) -> gtk::Widget {
+    let b = gtk::Button::builder().icon_name("avatar-default-symbolic").css_classes(["square-button"]).tooltip_text(t("You")).valign(gtk::Align::Center).build();
     let w = win.clone();
     b.connect_clicked(move |_| w.push(&crate::ui::you::page(&w)));
-    b
+    let o = gtk::Overlay::new();
+    o.set_child(Some(&b));
+    o.set_valign(gtk::Align::Center);
+    let badge = gtk::Box::builder().css_classes(["profile-badge"]).halign(gtk::Align::End).valign(gtk::Align::End).can_target(false).build();
+    let p = crate::data::prefs::load();
+    badge.set_visible(p.notify_enabled && p.push_enabled && !p.ntfy_topic.is_empty());
+    o.add_overlay(&badge);
+    o.upcast()
+}
+
+/// The floating tab bar (CtrlBottomBar): a pill only as wide as its tabs, centred, in the see-through
+/// bar tone with a thin edge and a soft shadow. The selected tab is a soft pill of a deeper accent tone
+/// with its icon and name; the others show just their icon.
+fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static str)]) -> gtk::Box {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    bar.add_css_class("ctrl-tabbar");
+    bar.set_halign(gtk::Align::Center);
+    bar.set_valign(gtk::Align::End);
+    let mut parts: Vec<(&'static str, gtk::Button, gtk::Label)> = vec![];
+    for (name, title, icon_name) in tabs {
+        let img = gtk::Image::from_icon_name(icon_name);
+        img.set_pixel_size(20);
+        let label = gtk::Label::builder().label(*title).css_classes(["ctrl-tab-label"]).build();
+        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        inner.set_halign(gtk::Align::Center);
+        inner.append(&img);
+        inner.append(&label);
+        let b = gtk::Button::builder().child(&inner).css_classes(["ctrl-tab"]).tooltip_text(*title).build();
+        b.update_property(&[gtk::accessible::Property::Label(title)]);
+        let (st, n) = (stack.clone(), *name);
+        b.connect_clicked(move |_| {
+            if st.visible_child_name().as_deref() != Some(n) {
+                crate::haptic::haptic("button-pressed");
+            }
+            st.set_visible_child_name(n);
+        });
+        bar.append(&b);
+        parts.push((name, b, label));
+    }
+    let update = move |st: &adw::ViewStack| {
+        let cur = st.visible_child_name();
+        for (name, b, label) in &parts {
+            let sel = cur.as_deref() == Some(*name);
+            if sel {
+                b.add_css_class("selected");
+            } else {
+                b.remove_css_class("selected");
+            }
+            label.set_visible(sel);
+            b.set_has_tooltip(!sel);
+        }
+    };
+    update(stack);
+    stack.connect_visible_child_name_notify(update);
+    bar
 }
 
 pub fn page(win: &Window) -> adw::NavigationPage {
     let stack = adw::ViewStack::new();
-    let tabs: [(&str, &str, &str); 3] = [
+    let tabs: [(&'static str, &'static str, &'static str); 3] = [
         ("inbox", t("Inbox"), "mailctrl-inbox-symbolic"),
         ("folders", t("Folders"), "mailctrl-folders-symbolic"),
         ("search", t("Search"), "mailctrl-search-symbolic"),
     ];
     let mut headers = vec![];
     for (name, title, icon) in tabs {
-        let h = adw::HeaderBar::new();
-        h.set_show_title(false);
+        let hb = adw::HeaderBar::builder().css_classes(["ctrl-topbar"]).build();
+        // CtrlWordmark: "MailCtrl", titleSmall in the muted tone.
+        hb.pack_start(&gtk::Label::builder().label("MailCtrl").css_classes(["wordmark"]).build());
+        hb.pack_end(&profile_button(win));
+        let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        title_row.add_css_class("tab-head");
+        let head = TabHead { hb: hb.clone(), title_row: title_row.clone() };
         let content: gtk::Widget = match name {
-            "inbox" => crate::ui::inbox::tab(win, &h),
-            "folders" => crate::ui::folders::tab(win, &h),
-            _ => crate::ui::search::tab(win, &h),
+            "inbox" => crate::ui::inbox::tab(win, &head),
+            "folders" => crate::ui::folders::tab(win, &head),
+            _ => crate::ui::search::tab(win, &head),
         };
-        h.pack_end(&profile_button(win));
         let tv = adw::ToolbarView::new();
-        tv.add_top_bar(&h);
+        tv.add_top_bar(&hb);
+        tv.add_top_bar(&title_row);
         tv.set_content(Some(&content));
         stack.add_titled_with_icon(&tv, Some(name), title, icon);
-        headers.push(h);
+        headers.push(hb);
     }
-    let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Narrow).build();
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    bar.add_css_class("ctrl-tabbar");
-    bar.set_halign(gtk::Align::Center);
-    bar.set_valign(gtk::Align::End);
-    bar.append(&switcher);
+    let bar = tab_bar(&stack, &tabs);
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&stack));
     overlay.add_overlay(&bar);

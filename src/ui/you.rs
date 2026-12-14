@@ -15,10 +15,10 @@ const REPO_URL: &str = "https://github.com/VoidedKN0X/MailCtrl-Linux";
 const ISSUES_URL: &str = "https://github.com/VoidedKN0X/MailCtrl-Linux/issues";
 const LICENCE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 
-/// A pushed page with a header (ScreenTopBar).
+/// A pushed page with a header (ScreenTopBar: CtrlSubTopBar with the square back button).
 pub fn sub_page(title: &str, child: &impl IsA<gtk::Widget>) -> adw::NavigationPage {
     let tv = adw::ToolbarView::new();
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&BackBar::new(title, None).hb);
     tv.set_content(Some(child));
     adw::NavigationPage::builder().title(title).child(&tv).build()
 }
@@ -75,9 +75,17 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         move || {
             clear(&col);
             let all = accounts::all();
-            let head = vbox(2);
-            head.append(&label("MailCtrl", &["title-1"]));
-            head.append(&label(&plural(all.len() as i64, "{n} account", "{n} accounts", &[]), &["dim-label"]));
+            // The app tile (68, corners 22, the accent) with the name and the number of accounts.
+            let head = hbox(16);
+            head.set_margin_start(8);
+            head.set_margin_bottom(10);
+            let tile = gtk::Image::builder().icon_name("mailctrl-mail-symbolic").pixel_size(32).css_classes(["app-tile"]).build();
+            head.append(&tile);
+            let names = vbox(4);
+            names.set_valign(gtk::Align::Center);
+            names.append(&label("MailCtrl", &["you-name"]));
+            names.append(&label(&plural(all.len() as i64, "{n} account", "{n} accounts", &[]), &["data"]));
+            head.append(&names);
             col.append(&head);
             let g = group(Some(t("Accounts")), None);
             for a in &all {
@@ -145,7 +153,16 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         }
     };
     build();
-    let page = sub_page(t("You"), &scrolled(&col));
+    // A square close button with "YOU" centred as a section label.
+    let hb = adw::HeaderBar::builder().show_back_button(false).show_start_title_buttons(false).show_end_title_buttons(false).css_classes(["ctrl-backbar"]).build();
+    let close = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Close")).css_classes(["square-button"]).valign(gtk::Align::Center).action_name("navigation.pop").build();
+    hb.pack_start(&close);
+    hb.set_title_widget(Some(&gtk::Label::builder().label(t("You").to_uppercase()).css_classes(["section-label"]).build()));
+    hb.pack_end(&gtk::Box::builder().width_request(44).build());
+    let tv = adw::ToolbarView::new();
+    tv.add_top_bar(&hb);
+    tv.set_content(Some(&scrolled(&col)));
+    let page = adw::NavigationPage::builder().title(t("You")).child(&tv).build();
     crate::events::listen_while(&page, move |_, e| {
         if matches!(e, Event::Accounts | Event::Later | Event::Settings | Event::Push) {
             build();

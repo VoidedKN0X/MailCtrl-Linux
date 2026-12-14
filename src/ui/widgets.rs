@@ -49,8 +49,10 @@ pub fn clear(b: &gtk::Box) {
 pub fn group(title: Option<&str>, footer: Option<&str>) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::new();
     if let Some(t) = title {
-        g.set_title(&glib::markup_escape_text(t));
+        // SectionLabel: mono, upper case, in the muted tone.
+        g.set_title(&glib::markup_escape_text(&t.to_uppercase()));
     }
+    g.add_css_class("ctrl-group");
     if let Some(f) = footer {
         let l = label(f, &["dim-label", "caption"]);
         l.set_margin_top(8);
@@ -61,9 +63,17 @@ pub fn group(title: Option<&str>, footer: Option<&str>) -> adw::PreferencesGroup
     g
 }
 
+/// A row's icon in its small rounded tile (GroupRow: 36, corners 12, the raised tone).
+pub fn row_tile(name: &str) -> gtk::Image {
+    let i = gtk::Image::from_icon_name(name);
+    i.add_css_class("row-tile");
+    i.set_valign(gtk::Align::Center);
+    i
+}
+
 fn icon(row: &adw::ActionRow, name: Option<&str>, class: Option<&str>) {
     if let Some(n) = name {
-        let i = gtk::Image::from_icon_name(n);
+        let i = row_tile(n);
         if let Some(c) = class {
             i.add_css_class(c);
         }
@@ -121,10 +131,12 @@ pub fn switch_row(title: &str, subtitle: Option<&str>, icon_name: Option<&str>, 
         r.set_subtitle_lines(0);
     }
     if let Some(n) = icon_name {
-        r.add_prefix(&gtk::Image::from_icon_name(n));
+        r.add_prefix(&row_tile(n));
     }
     r.connect_active_notify(move |r| {
         if r.widget_name() != "quiet" {
+            // A light tick when flipped, like the system switches (islandToggle).
+            crate::haptic::haptic(if r.is_active() { "button-pressed" } else { "button-released" });
             on(r.is_active());
         }
     });
@@ -138,7 +150,7 @@ pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, 
     let r = adw::ComboRow::builder().title(glib::markup_escape_text(title)).model(&model).build();
     r.set_title_lines(0);
     if let Some(n) = icon_name {
-        r.add_prefix(&gtk::Image::from_icon_name(n));
+        r.add_prefix(&row_tile(n));
     }
     let idx = selected.and_then(|s| options.iter().position(|(v, _)| *v == s)).unwrap_or(gtk::INVALID_LIST_POSITION as usize);
     r.set_selected(idx as u32);
@@ -178,6 +190,52 @@ pub fn chip_row<T: Clone + PartialEq + 'static>(items: Vec<(T, String)>, selecte
         b.append(&tb);
     }
     b
+}
+
+/// A sub screen's top bar (CtrlSubTopBar): a 44 square back button with a thin edge, then the title in
+/// bold on the left, and actions on the right (pack_end).
+#[derive(Clone)]
+pub struct BackBar {
+    pub hb: adw::HeaderBar,
+    pub back: gtk::Button,
+    title: gtk::Label,
+}
+
+impl BackBar {
+    /// [on_back]: None goes back a page (navigation.pop).
+    pub fn new(title: &str, on_back: Option<Box<dyn Fn()>>) -> BackBar {
+        let hb = adw::HeaderBar::builder().show_back_button(false).show_start_title_buttons(false).show_end_title_buttons(false).css_classes(["ctrl-backbar"]).build();
+        hb.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
+        let back = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(t("Back")).css_classes(["square-button"]).valign(gtk::Align::Center).build();
+        match on_back {
+            Some(f) => {
+                back.connect_clicked(move |_| f());
+            }
+            None => back.set_action_name(Some("navigation.pop")),
+        }
+        hb.pack_start(&back);
+        let tl = gtk::Label::builder().label(title).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["back-title"]).valign(gtk::Align::Center).build();
+        hb.pack_start(&tl);
+        BackBar { hb, back, title: tl }
+    }
+
+    /// The title, or another widget in its place (a selection count).
+    pub fn title_label(&self) -> &gtk::Label {
+        &self.title
+    }
+
+    pub fn pack_start(&self, w: &impl IsA<gtk::Widget>) {
+        self.hb.pack_start(w);
+    }
+
+    pub fn pack_end(&self, w: &impl IsA<gtk::Widget>) {
+        self.hb.pack_end(w);
+    }
+}
+
+/// A square top-bar action (CtrlSquareButton): 44, the card tone with a thin edge.
+pub fn square_button(icon_name: &str, tooltip: &str) -> gtk::Button {
+    gtk::Button::builder().icon_name(icon_name).tooltip_text(tooltip).css_classes(["square-button"]).valign(gtk::Align::Center).build()
 }
 
 pub fn pill(text: &str, suggested: bool, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {

@@ -55,8 +55,10 @@ pub struct Prefs {
     // Appearance
     /// "system", "light", "dark" or "black".
     pub theme: String,
-    /// The phone's accent colour instead of MailCtrl's indigo (Android: colour from wallpaper).
-    pub system_accent: bool,
+    /// "Colour from wallpaper" (on by default since Ctrl Island): the tones come from the phone's accent
+    /// colour instead of MailCtrl's indigo. A new key, so the old switch (off by default before) doesn't
+    /// carry over, as on Android.
+    pub wallpaper_colour: bool,
     pub reduce_transparency: bool,
     // Privacy and security
     pub app_lock: bool,
@@ -104,7 +106,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: "system".into(),
-            system_accent: false,
+            wallpaper_colour: true,
             reduce_transparency: false,
             app_lock: false,
             app_lock_fingerprint: false,

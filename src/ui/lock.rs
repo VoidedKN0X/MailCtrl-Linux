@@ -362,7 +362,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
     pad_cell.replace(Some(p.clone()));
     let page = adw::NavigationPage::builder().title(title).child(&{
         let tv = adw::ToolbarView::new();
-        tv.add_top_bar(&adw::HeaderBar::new());
+        tv.add_top_bar(&crate::ui::widgets::BackBar::new(title, None).hb);
         tv.set_content(Some(&scrolled(&p.root)));
         tv
     }).build();

@@ -67,8 +67,7 @@ fn leave(win: &Window) {
 }
 
 pub fn page(win: &Window, account: String, folder: String, uid: u32) -> adw::NavigationPage {
-    let h = adw::HeaderBar::new();
-    h.set_show_title(false);
+    let h = BackBar::new("", None);
     let more_btn = gtk::Button::builder().icon_name("view-more-symbolic").tooltip_text(t("More")).css_classes(["flat"]).sensitive(false).build();
     let delete_btn = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(t("Delete")).css_classes(["flat"]).sensitive(false).build();
     let archive_btn = gtk::Button::builder().icon_name("mailctrl-archive-symbolic").tooltip_text(t("Archive")).css_classes(["flat"]).sensitive(false).visible(crate::actions::can_archive(&account, &folder)).build();
@@ -135,7 +134,7 @@ pub fn page(win: &Window, account: String, folder: String, uid: u32) -> adw::Nav
         more_btn.connect_clicked(move |_| more(&st));
     }
     let tv = adw::ToolbarView::new();
-    tv.add_top_bar(&h);
+    tv.add_top_bar(&h.hb);
     tv.set_content(Some(&scrolled(&content)));
     let page = adw::NavigationPage::builder().title(t("Message")).child(&tv).build();
     let buttons = [more_btn, delete_btn, archive_btn, flag_btn];

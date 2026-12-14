@@ -17,7 +17,7 @@ use crate::ui::list::{folder_icon, folder_name};
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
-pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
+pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     crate::ui::inbox::tab_title(h, t("Folders"));
     let col = column();
     let scroller = scrolled(&col);

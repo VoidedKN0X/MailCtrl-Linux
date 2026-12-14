@@ -561,8 +561,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
             crate::ui::when::pick(&fm2.win, t("Send later"), move |at| send(&fm3, None, Some(at)));
         });
     }
-    let h = adw::HeaderBar::new();
-    h.set_title_widget(Some(&adw::WindowTitle::new(t("Write"), "")));
+    let h = BackBar::new(t("Write"), None);
     let send_btn = gtk::Button::builder().icon_name("mail-send-symbolic").tooltip_text(t("Send")).css_classes(["suggested-action", "circular"]).build();
     let discard_btn = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(t("Discard")).css_classes(["flat"]).build();
     let attach_btn = gtk::Button::builder().icon_name("mail-attachment-symbolic").tooltip_text(t("Attach files")).css_classes(["flat"]).build();
@@ -586,7 +585,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         });
     }
     let tv = adw::ToolbarView::new();
-    tv.add_top_bar(&h);
+    tv.add_top_bar(&h.hb);
     tv.set_content(Some(&scrolled(&col)));
     // Ctrl+Enter sends (with a hardware keyboard).
     let keys = gtk::ShortcutController::new();

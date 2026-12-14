@@ -23,7 +23,7 @@ enum Scope {
     Everywhere,
 }
 
-pub fn tab(win: &Window, h: &adw::HeaderBar) -> gtk::Widget {
+pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     crate::ui::inbox::tab_title(h, t("Search"));
     let col = vbox(8);
     let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, sender, recipient or text")).margin_start(12).margin_end(12).margin_top(4).build();
