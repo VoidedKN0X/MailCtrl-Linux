@@ -289,8 +289,8 @@ pub fn generate_page(win: &Window, account: Option<String>) -> adw::NavigationPa
         });
     });
     // For checking on a device: MAILCTRL_PGPGEN=<passphrase> fills both fields and makes the key.
-    if let Ok(v) = std::env::var("MAILCTRL_PGPGEN") {
-        unsafe { std::env::remove_var("MAILCTRL_PGPGEN") };
+    if let Ok(v) = crate::hook!("MAILCTRL_PGPGEN") {
+        crate::unhook!("MAILCTRL_PGPGEN");
         pass_c.set_text(&v);
         repeat_c.set_text(&v);
         let m = make.clone();
@@ -343,7 +343,7 @@ pub fn passphrase_dialog(win: &Window, info: &KeyInfo, on_ok: impl Fn(UnlockedKe
     });
     d.present(Some(win.widget()));
     pass.grab_focus();
-    if let Ok(v) = std::env::var("MAILCTRL_PASSPHRASE") {
+    if let Ok(v) = crate::hook!("MAILCTRL_PASSPHRASE") {
         pass.set_text(&v);
         auto_respond(&d);
     }

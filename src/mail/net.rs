@@ -287,7 +287,7 @@ impl Conn {
 
 /// Protocol traffic on stderr with MAILCTRL_DEBUG set (passwords left out).
 pub fn debug(s: &str) {
-    if std::env::var_os("MAILCTRL_DEBUG").is_some() {
+    if crate::hook!("MAILCTRL_DEBUG").ok().is_some() {
         eprintln!("{}", s.trim_end());
     }
 }

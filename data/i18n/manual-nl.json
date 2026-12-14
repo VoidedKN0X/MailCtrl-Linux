@@ -34,5 +34,8 @@
  "{n} hour ago": "{n} uur geleden",
  "{n} hours ago": "{n} uur geleden",
  "{n} minute ago": "{n} minuut geleden",
- "{n} minutes ago": "{n} minuten geleden"
+ "{n} minutes ago": "{n} minuten geleden",
+ "Run in the background": "Op de achtergrond draaien",
+ "Keeps MailCtrl running after you close it, and starts it when you log in": "Houdt MailCtrl actief nadat je het sluit, en start het wanneer je inlogt",
+ "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Uit: MailCtrl stopt wanneer je het sluit en start niet wanneer je inlogt. Geen meldingen van nieuwe mail, en later verzonden of gesluimerde berichten wachten tot je MailCtrl weer opent."
 }

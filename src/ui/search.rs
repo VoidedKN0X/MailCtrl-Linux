@@ -109,7 +109,8 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
                 let (account, run, bc, entry) = (account.clone(), run.clone(), build_chips.clone(), entry.clone());
                 chips_box.append(&chips(all.iter().map(|a| (a.id.clone(), a.title())).collect(), cur.as_ref().map(|a| a.id.clone()), move |id| {
                     account.replace(Some(id));
-                    if let Some(f) = bc.borrow().clone() {
+                    let f_now = bc.borrow().clone();
+                    if let Some(f) = f_now {
                         gtk::glib::idle_add_local_once(move || f());
                     }
                     if !entry.text().trim().is_empty() {
@@ -164,8 +165,8 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         });
     }
     // For checking on a device: MAILCTRL_SEARCH=<words> searches for them.
-    if let Ok(q) = std::env::var("MAILCTRL_SEARCH") {
-        unsafe { std::env::remove_var("MAILCTRL_SEARCH") };
+    if let Ok(q) = crate::hook!("MAILCTRL_SEARCH") {
+        crate::unhook!("MAILCTRL_SEARCH");
         entry.set_text(&q);
         let r = run.clone();
         gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || r());

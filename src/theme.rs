@@ -184,6 +184,8 @@ fn css(dark: bool, black: bool) -> (String, Palette) {
     // The fill accent: MailCtrl's indigo, or the wallpaper's (Material You's dark primary, tone 80).
     let accent = if from_system { Tonal::from_seed(seed, true).primary } else { SEED };
     let bg = if black && dark { Rgb(0.0, 0.0, 0.0) } else { t.background };
+    // The page colour under the page inside the bars' blur (HazeStyle backgroundColor).
+    crate::ui::blurbar::set_backdrop(bg.0, bg.1, bg.2);
     // The fixed parts of the Ctrl palette (CtrlColors.BaseDark / BaseLight, CtrlHeroRing's track).
     let (border, inactive, error, on_error, knob_off, ring_track, warning) = if dark {
         (rgb(0x1F2025), rgb(0x7A7E87), rgb(0xFB7185), rgb(0x000000), rgb(0x7A7E87), rgb(0x16171B), rgb(0xFBCB6B))

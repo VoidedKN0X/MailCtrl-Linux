@@ -29,6 +29,9 @@ const INTERFACE: &str = "com.vknxworks.NtfyCtrl1";
 
 /// A test instance (app id …Test) talks to NtfyCtrl's test instance only.
 fn test_mode() -> bool {
+    if !cfg!(feature = "testhooks") {
+        return false;
+    }
     crate::app_id().ends_with(".Test")
 }
 
@@ -156,6 +159,25 @@ fn test_env() -> BTreeMap<String, String> {
     env
 }
 
+/// This program's path for the registration. While a new version is being installed over a running
+/// one, Linux reports the old file as "… (deleted)": then the installed copy in ~/.local/bin is the
+/// one NtfyCtrl should start.
+fn stable_exe() -> String {
+    let own = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    let own = own.trim_end_matches(" (deleted)").to_string();
+    let path = std::path::Path::new(&own);
+    if !own.is_empty() && path.is_file() {
+        return own;
+    }
+    match path.file_name() {
+        Some(name) => {
+            let installed = glib::home_dir().join(".local/bin").join(name);
+            if installed.is_file() { installed.display().to_string() } else { own }
+        }
+        None => own,
+    }
+}
+
 /// Writes (or, with nothing to hand over, removes) this app's registration and tells NtfyCtrl.
 pub fn register(r: &Registration) {
     let app_id = crate::app_id();
@@ -164,7 +186,7 @@ pub fn register(r: &Registration) {
         unregister();
         return;
     }
-    let exec = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    let exec = stable_exe();
     let subs: Vec<serde_json::Value> = r.topics.iter().map(|(s, t)| serde_json::json!({ "server": norm_server(s), "topic": t })).collect();
     let extra: Vec<serde_json::Value> = r.extra_checks.iter().map(|x| serde_json::json!({ "kind": x.kind, "every_min": x.every_min, "first_check_after_s": x.first_after_s, "daily_at_min": x.daily_at_min })).collect();
     let cats: Vec<serde_json::Value> = r.categories.iter().map(|(id, l, on)| serde_json::json!({ "id": id, "label": l, "on": on })).collect();

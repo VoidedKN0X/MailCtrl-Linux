@@ -20,4 +20,6 @@ pub mod widgets;
 pub mod window;
 pub mod you;
 pub mod blurbar;
+#[cfg(feature = "testhooks")]
 pub mod frametest;
+pub mod glow;

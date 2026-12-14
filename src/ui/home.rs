@@ -44,7 +44,7 @@ fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static
     for (name, title, icon_name) in tabs {
         let img = gtk::Image::from_icon_name(icon_name);
         img.set_pixel_size(20);
-        let label = gtk::Label::builder().label(*title).css_classes(["ctrl-tab-label"]).build();
+        let label = gtk::Label::builder().label(*title).css_classes(["ctrl-tab-label"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
         let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         inner.set_halign(gtk::Align::Center);
         inner.append(&img);
@@ -119,11 +119,8 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     overlay.add_overlay(&bar);
     // MAILCTRL_TEST_FRAMES=12 (test instances): after 12 s, scrolls the visible tab for 4 s and prints
     // the frame times (with or without blur: CTRL_BLUR=0).
-    if crate::test_mode() {
-        if let Some(secs) = std::env::var("MAILCTRL_TEST_FRAMES").ok().and_then(|v| v.parse().ok()) {
-            crate::ui::frametest::schedule(&stack, secs);
-        }
-    }
+    #[cfg(feature = "testhooks")]
+    crate::ui::frametest::schedule(&stack, "MAILCTRL_TEST_FRAMES");
     // Tablets and landscape: the tabs move to the header.
     let wide = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MinWidth, 700.0, adw::LengthUnit::Sp));
     wide.add_setter(&bar, "visible", Some(&false.to_value()));
@@ -138,11 +135,11 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         win.hooks().select_tab = Some(Rc::new(move |name: &str| s.set_visible_child_name(name)));
     }
     // For checking screens on a device: MAILCTRL_TAB=folders, MAILCTRL_PAGE=you|settings|…
-    if let Ok(tab) = std::env::var("MAILCTRL_TAB") {
+    if let Ok(tab) = crate::hook!("MAILCTRL_TAB") {
         stack.set_visible_child_name(&tab);
     }
-    if let Ok(p) = std::env::var("MAILCTRL_PAGE") {
-        unsafe { std::env::remove_var("MAILCTRL_PAGE") };
+    if let Ok(p) = crate::hook!("MAILCTRL_PAGE") {
+        crate::unhook!("MAILCTRL_PAGE");
         let w = win.clone();
         gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
             // Never past the lock screen.

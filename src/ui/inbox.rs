@@ -81,15 +81,7 @@ fn hero() -> Hero {
             return;
         }
         let start = -std::f64::consts::FRAC_PI_2;
-        // The glow: wide, faint strokes under the ring, in place of Compose's 14dp blur.
-        let glow = if pal.dark { 0.55 } else { 0.35 };
         cr.set_line_cap(gtk::cairo::LineCap::Round);
-        for (extra, a) in [(26.0, 0.10), (16.0, 0.16), (8.0, 0.24)] {
-            set(pal.accent, glow * a);
-            cr.set_line_width(STROKE + extra);
-            cr.arc(cx, cy, r, start, start + sweep);
-            let _ = cr.stroke();
-        }
         // Drawn in short pieces so the colour runs along the ring: accent, lighter halfway round, accent.
         let light = pal.accent.lerp(crate::theme::Rgb(1.0, 1.0, 1.0), 0.45);
         cr.set_line_width(STROKE);
@@ -105,6 +97,33 @@ fn hero() -> Hero {
             let _ = cr.stroke();
         }
     });
+    // The glow: a copy of the lit part at 55% (35% in light) under the ring, blurred like Compose's
+    // Modifier.blur(14.dp) (glow.rs).
+    let sg = shown.clone();
+    let glow = crate::ui::glow::Glow::new(&area, 14.0, move |cr, w, h| {
+        let sweep = sg.get() * std::f64::consts::TAU;
+        if sweep <= 0.0 {
+            return;
+        }
+        let pal = crate::theme::palette();
+        let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+        let r = w.min(h) as f64 / 2.0 - (STROKE / 2.0 + 8.0);
+        let start = -std::f64::consts::FRAC_PI_2;
+        let light = pal.accent.lerp(crate::theme::Rgb(1.0, 1.0, 1.0), 0.45);
+        let alpha = if pal.dark { 0.55 } else { 0.35 };
+        cr.set_line_width(STROKE);
+        let n = ((sweep / std::f64::consts::TAU) * 120.0).ceil().max(1.0) as usize;
+        for i in 0..n {
+            let a0 = start + sweep * i as f64 / n as f64;
+            let a1 = start + sweep * (i + 1) as f64 / n as f64;
+            let f = 1.0 - (((a0 + a1) / 2.0 - start) / std::f64::consts::TAU * 2.0 - 1.0).abs();
+            let c = pal.accent.lerp(light, f as f32);
+            cr.set_source_rgba(c.0 as f64, c.1 as f64, c.2 as f64, alpha);
+            cr.set_line_cap(if i > 0 && i + 1 < n { gtk::cairo::LineCap::Butt } else { gtk::cairo::LineCap::Round });
+            cr.arc(cx, cy, r, a0, a1 + 0.002);
+            let _ = cr.stroke();
+        }
+    });
     // Redrawn in the new colours when the theme or the phone's accent changes.
     let weak = area.downgrade();
     crate::theme::on_change(move || {
@@ -114,7 +133,7 @@ fn hero() -> Hero {
     });
     let ov = gtk::Overlay::new();
     ov.set_halign(gtk::Align::Center);
-    ov.set_child(Some(&area));
+    ov.set_child(Some(&glow));
     let inside = vbox(0);
     inside.set_halign(gtk::Align::Center);
     inside.set_valign(gtk::Align::Center);

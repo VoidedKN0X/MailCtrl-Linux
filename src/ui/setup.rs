@@ -262,8 +262,8 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
     refresh_identities(&fm);
     // For checking on a device with a local test server only:
     // MAILCTRL_SETUP="address|password|imap host|imap port|SSL/STARTTLS/NONE|smtp host|smtp port|security".
-    if let Ok(v) = std::env::var("MAILCTRL_SETUP") {
-        unsafe { std::env::remove_var("MAILCTRL_SETUP") };
+    if let Ok(v) = crate::hook!("MAILCTRL_SETUP") {
+        crate::unhook!("MAILCTRL_SETUP");
         let p: Vec<&str> = v.split('|').collect();
         if p.len() == 8 {
             let sec = |s: &str| match s {

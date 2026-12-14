@@ -182,7 +182,8 @@ pub fn lock_screen(win: &Window) {
         let (w, pc) = (win.clone(), page_cell.clone());
         Rc::new(move || {
             lock::unlocked();
-            if let Some(p) = pc.borrow().as_ref() {
+            let p_now = pc.borrow().clone();
+            if let Some(p) = p_now.as_ref() {
                 close_page(w.nav(), p);
             }
             w.unlocked();
@@ -217,7 +218,8 @@ pub fn lock_screen(win: &Window) {
         Rc::new(move || {
             let (pc, done) = (pc.clone(), done.clone());
             rt::spawn_local(async move {
-                if let Some(p) = pc.borrow().clone() {
+                let p_now = pc.borrow().clone();
+                if let Some(p) = p_now {
                     p.set_message(t("Use fingerprint"), false);
                 }
                 let ok = lock::verify_fingerprint().await && rt::run(lock::unlock_with_fingerprint()).await;
@@ -290,7 +292,8 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
             let close = {
                 let (pgc, w) = (pgc.clone(), w.clone());
                 move || {
-                    if let Some(pg) = pgc.borrow().as_ref() {
+                    let pg_now = pgc.borrow().clone();
+                    if let Some(pg) = pg_now.as_ref() {
                         close_page(w.nav(), pg);
                     }
                 }

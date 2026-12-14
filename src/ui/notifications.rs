@@ -78,6 +78,14 @@ fn build(win: &Window, col: &gtk::Box) {
         rebuild(&w, &c);
     }));
     col.append(&g);
+    // "Run in the background" (all background work: checks, IDLE, ntfy through NtfyCtrl, sending later).
+    let g = group(None, Some(t("Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.")));
+    let (w, c) = (win.clone(), col.clone());
+    g.add(&switch_row(t("Run in the background"), Some(t("Keeps MailCtrl running after you close it, and starts it when you log in")), Some("mailctrl-schedule-symbolic"), p.run_in_background, move |on| {
+        prefs::update(|p| p.run_in_background = on);
+        rebuild(&w, &c);
+    }));
+    col.append(&g);
     if !p.notify_enabled {
         return;
     }

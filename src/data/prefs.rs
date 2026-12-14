@@ -69,6 +69,9 @@ pub struct Prefs {
     pub hide_recents: bool,
     // Notifications
     pub notify_enabled: bool,
+    /// "Run in the background": MailCtrl keeps running after its window closes and starts at login
+    /// (notifications, sending later, snoozed messages). Off: nothing runs while it's closed.
+    pub run_in_background: bool,
     pub notify_interval: u32,
     /// What notifications show, as you chose it; None when you never picked one.
     pub notification_content: Option<NotificationContent>,
@@ -114,6 +117,7 @@ impl Default for Prefs {
             hide_screenshots: false,
             hide_recents: false,
             notify_enabled: true,
+            run_in_background: true,
             notify_interval: 15,
             notification_content: None,
             push_enabled: false,
@@ -206,10 +210,28 @@ pub fn set_autostart(on: bool) {
         let _ = std::fs::remove_file(file);
         return;
     }
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mailctrl".into());
+    let exe = installed_exe();
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::write(
         file,
         format!("[Desktop Entry]\nType=Application\nName=MailCtrl (new mail)\nComment=Checks your inboxes for new mail and sends messages you scheduled\nExec={exe} --background\nIcon=com.vknxworks.MailCtrl\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"),
     );
+}
+
+
+/// The path to start this app by (autostart entries, NtfyCtrl): the running binary's, without the
+/// " (deleted)" Linux adds to /proc/self/exe while an update replaces the file; if that file is gone,
+/// the installed one in ~/.local/bin, or just the program's name.
+pub fn installed_exe() -> String {
+    let exe = std::env::current_exe().ok().map(|p| p.display().to_string()).unwrap_or_default();
+    let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe).to_string();
+    let name = std::path::Path::new(&exe).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let local = gtk::glib::home_dir().join(".local/bin").join(&name);
+    if !exe.is_empty() && std::path::Path::new(&exe).is_file() {
+        exe
+    } else if !name.is_empty() && local.is_file() {
+        local.display().to_string()
+    } else {
+        name
+    }
 }

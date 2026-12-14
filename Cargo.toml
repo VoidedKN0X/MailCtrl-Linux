@@ -36,7 +36,9 @@ oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_
 opt-level = 3
 
 [features]
-selftest = []
+# Test and debug hooks (MAILCTRL_TEST, _TAB, _PAGE, …, the frame test): off in releases.
+testhooks = []
+selftest = ["testhooks"]
 
 [build-dependencies]
 glib-build-tools = "0.22"

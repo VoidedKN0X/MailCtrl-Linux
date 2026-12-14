@@ -613,8 +613,8 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         }));
     }
     // For checking on a device: MAILCTRL_COMPOSE="to|subject|body|es" (e: encrypt, s: sign) fills and sends.
-    if let Ok(v) = std::env::var("MAILCTRL_COMPOSE") {
-        unsafe { std::env::remove_var("MAILCTRL_COMPOSE") };
+    if let Ok(v) = crate::hook!("MAILCTRL_COMPOSE") {
+        crate::unhook!("MAILCTRL_COMPOSE");
         let p: Vec<&str> = v.splitn(4, '|').collect();
         if p.len() == 4 {
             fm.to.set_text(p[0]);

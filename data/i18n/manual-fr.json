@@ -34,5 +34,8 @@
  "{n} hour ago": "il y a {n} heure",
  "{n} hours ago": "il y a {n} heures",
  "{n} minute ago": "il y a {n} minute",
- "{n} minutes ago": "il y a {n} minutes"
+ "{n} minutes ago": "il y a {n} minutes",
+ "Run in the background": "Fonctionner en arrière-plan",
+ "Keeps MailCtrl running after you close it, and starts it when you log in": "Garde MailCtrl actif après sa fermeture et le lance à la connexion",
+ "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Désactivé : MailCtrl s'arrête quand vous le fermez et ne démarre pas à la connexion. Pas de notifications de nouveaux e-mails, et les messages programmés ou mis en attente attendent que vous rouvriez MailCtrl."
 }

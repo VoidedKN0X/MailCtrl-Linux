@@ -17,7 +17,7 @@ pub fn rt() -> &'static Runtime {
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
-            .thread_name("chatctrl-rt")
+            .thread_name("mailctrl-rt")
             .enable_all()
             .build()
             .expect("could not start the Tokio runtime")

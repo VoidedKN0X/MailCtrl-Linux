@@ -57,8 +57,8 @@ pub fn certs_page(win: &Window) -> adw::NavigationPage {
         }
     };
     // For checking on a device: MAILCTRL_P12="file|password" imports your certificate.
-    if let Ok(v) = std::env::var("MAILCTRL_P12") {
-        unsafe { std::env::remove_var("MAILCTRL_P12") };
+    if let Ok(v) = crate::hook!("MAILCTRL_P12") {
+        crate::unhook!("MAILCTRL_P12");
         if let Some((path, pw)) = v.split_once('|') {
             if let Ok(id) = std::fs::read(path).map_err(|_| ()).and_then(|b| se::read_pkcs12(&b, pw).map_err(|_| ())) {
                 if let Some(info) = smimecerts::import_own(id) {

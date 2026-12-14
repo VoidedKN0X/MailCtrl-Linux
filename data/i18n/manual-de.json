@@ -34,5 +34,8 @@
  "{n} hour ago": "vor {n} Stunde",
  "{n} hours ago": "vor {n} Stunden",
  "{n} minute ago": "vor {n} Minute",
- "{n} minutes ago": "vor {n} Minuten"
+ "{n} minutes ago": "vor {n} Minuten",
+ "Run in the background": "Im Hintergrund ausführen",
+ "Keeps MailCtrl running after you close it, and starts it when you log in": "Lässt MailCtrl nach dem Schließen weiterlaufen und startet es bei der Anmeldung",
+ "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Aus: MailCtrl endet beim Schließen und startet nicht bei der Anmeldung. Keine Benachrichtigungen über neue Mails, und später gesendete oder zurückgestellte Nachrichten warten, bis du MailCtrl wieder öffnest."
 }

@@ -248,7 +248,7 @@ fn crypt(st: &Rc<State>) {
         st2.view.replace(Some(v));
         show(&st2);
         // For checking on a device: MAILCTRL_PASSPHRASE unlocks the key by itself.
-        if let (Some(info), true) = (locked, std::env::var_os("MAILCTRL_PASSPHRASE").is_some()) {
+        if let (Some(info), true) = (locked, crate::hook!("MAILCTRL_PASSPHRASE").ok().is_some()) {
             let st3 = st2.clone();
             crate::ui::pgp::passphrase_dialog(&st2.win, &info, move |k| {
                 st3.opened_key.replace(Some(k));

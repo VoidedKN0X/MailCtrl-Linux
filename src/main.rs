@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! MailCtrl for Linux phones: your email over IMAP and SMTP, private and Google-free, on GTK4/libadwaita.
 
+/// A test or debug hook from the environment (`<APP>_TAB`, …): only in builds with the
+/// `testhooks` feature; release builds don't read (or contain) them.
+#[macro_export]
+macro_rules! hook {
+    ($name:literal) => {{
+        #[cfg(feature = "testhooks")]
+        let v = std::env::var($name);
+        #[cfg(not(feature = "testhooks"))]
+        let v: ::std::result::Result<String, ::std::env::VarError> = Err(std::env::VarError::NotPresent);
+        v
+    }};
+}
+
+/// Forgets a test hook once it has been used (testhooks builds only).
+#[macro_export]
+macro_rules! unhook {
+    ($name:literal) => {{
+        #[cfg(feature = "testhooks")]
+        unsafe {
+            std::env::remove_var($name)
+        };
+    }};
+}
+
 mod actions;
 mod bg;
 mod crypto;
@@ -26,8 +50,11 @@ pub const APP_ID: &str = "com.vknxworks.MailCtrl";
 /// XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME at a temporary folder too). It never
 /// touches the MailCtrl you use or its accounts.
 pub fn test_mode() -> bool {
+    if !cfg!(feature = "testhooks") {
+        return false;
+    }
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *T.get_or_init(|| std::env::var_os("MAILCTRL_TEST").is_some())
+    *T.get_or_init(|| crate::hook!("MAILCTRL_TEST").ok().is_some())
 }
 
 /// The application ID (also the keyring items' "application" attribute).
@@ -106,7 +133,7 @@ pub fn parse_mailto(url: &str) -> ComposeRequest {
 
 fn main() -> glib::ExitCode {
     #[cfg(feature = "selftest")]
-    if std::env::var_os("MAILCTRL_SELFTEST").is_some() {
+    if crate::hook!("MAILCTRL_SELFTEST").ok().is_some() {
         rt::rt().block_on(selftest::run());
         return glib::ExitCode::SUCCESS;
     }
@@ -122,7 +149,7 @@ fn main() -> glib::ExitCode {
         let p = data::prefs::load();
         theme::init("/com/vknxworks/MailCtrl", &p.theme, p.wallpaper_colour, p.reduce_transparency);
         // The data key is needed to read anything kept on the phone.
-        let ok = rt::rt().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(20), data::secret::init()).await.unwrap_or(false) });
+        let ok = rt::rt().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(15), data::secret::init()).await.unwrap_or(false) });
         if !ok {
             eprintln!("MailCtrl: the keyring couldn't be opened; lists and copies are kept in memory only");
         }

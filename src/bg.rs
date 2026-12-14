@@ -98,6 +98,9 @@ pub fn forget_account(id: &str) {
 /// Whether MailCtrl has to keep running (and start at login): notifications, or messages waiting.
 pub fn wanted() -> bool {
     let p = prefs::load();
+    if !p.run_in_background {
+        return false;
+    }
     let notifying = p.notify_enabled && (p.notify_interval > 0 || p.push_enabled || p.idle) && accounts::all().iter().any(|a| a.notify);
     if crate::ntfyctrl::in_use() {
         // Handed over to NtfyCtrl, only IDLE and messages waiting need MailCtrl running.
@@ -124,7 +127,11 @@ pub fn update_hold() {
             }
         });
     });
-    if crate::ntfyctrl::in_use() {
+    if !prefs::load().run_in_background {
+        // "Run in the background" off: nothing starts MailCtrl, and it ends with its window.
+        crate::ntfyctrl::unregister();
+        prefs::set_autostart(false);
+    } else if crate::ntfyctrl::in_use() {
         // NtfyCtrl listens and keeps the time (and starts MailCtrl at login when it must run).
         prefs::set_autostart(false);
         crate::ntfyctrl::register(&registration(&prefs::load()));
@@ -313,7 +320,8 @@ fn check_now_then(push: bool, done: impl FnOnce() + 'static) {
 
 fn send(id: &str, n: &crate::ntfyctrl::Note) {
     APP.with(|a| {
-        if let Some(app) = a.borrow().as_ref() {
+        let app_now = a.borrow().clone();
+        if let Some(app) = app_now.as_ref() {
             crate::ntfyctrl::send(app, Some(id), n);
         }
     });
@@ -321,7 +329,8 @@ fn send(id: &str, n: &crate::ntfyctrl::Note) {
 
 fn withdraw(id: &str) {
     APP.with(|a| {
-        if let Some(app) = a.borrow().as_ref() {
+        let app_now = a.borrow().clone();
+        if let Some(app) = app_now.as_ref() {
             crate::ntfyctrl::withdraw(app, id);
         }
     });
@@ -429,7 +438,8 @@ fn notification_action(kind: u8, s: &str) {
         0 => {
             // Anything not from MailCtrl's own notifications just opens the inbox.
             APP.with(|a| {
-                if let Some(app) = a.borrow().clone() {
+                let app_now = a.borrow().clone();
+                if let Some(app) = app_now {
                     crate::activate(&app, true, if ok { Some(crate::Pending::Open(account, folder, uid)) } else { Some(crate::Pending::Inbox) });
                 }
             });

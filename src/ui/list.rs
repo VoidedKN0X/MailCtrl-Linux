@@ -121,7 +121,8 @@ impl MessageList {
         me.scroller.connect_edge_overshot(move |_, pos| {
             if pos == gtk::PositionType::Top {
                 if let Some(m) = weak.upgrade() {
-                    if let Some(f) = m.on_refresh.borrow().clone() {
+                    let f_now = m.on_refresh.borrow().clone();
+                    if let Some(f) = f_now {
                         f();
                     }
                 }
@@ -217,7 +218,8 @@ impl MessageList {
             return;
         }
         if self.has_more.get() && !self.loading_more.get() {
-            if let Some(f) = self.on_load_more.borrow().clone() {
+            let f_now = self.on_load_more.borrow().clone();
+            if let Some(f) = f_now {
                 f();
             }
         }
@@ -511,7 +513,8 @@ impl MessageList {
         clear(bar);
         let chosen = self.chosen();
         let count = self.selection.borrow().len();
-        if let Some(f) = self.on_selection.borrow().clone() {
+        let f_now = self.on_selection.borrow().clone();
+        if let Some(f) = f_now {
             f(count);
         }
         if chosen.is_empty() {

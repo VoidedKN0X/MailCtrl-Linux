@@ -26,10 +26,17 @@ pub fn attrs(kind: &str, id: &str) -> HashMap<&'static str, String> {
     m
 }
 
+/// The keyring, unlocked; None when it can't be opened within 15 s (no Secret Service, an unlock
+/// prompt nobody answers), so nothing waits on it for ever.
 async fn keyring() -> Option<oo7::Keyring> {
-    let kr = oo7::Keyring::new().await.ok()?;
-    let _ = kr.unlock().await;
-    Some(kr)
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        let kr = oo7::Keyring::new().await.ok()?;
+        let _ = kr.unlock().await;
+        Some(kr)
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 pub async fn kr_get(kind: &str, id: &str) -> Option<Vec<u8>> {
