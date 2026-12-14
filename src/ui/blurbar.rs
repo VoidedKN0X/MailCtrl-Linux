@@ -17,14 +17,16 @@
 //!
 //! The source widget gets the `ctrl-blur-source` CSS class: style it with the page background
 //! (`.ctrl-blur-source { background-color: var(--window-bg-color); }`), like Haze's
-//! backgroundColor, or a see-through page would show through sharp. Apps that know the colour
-//! can also hand it over with [set_backdrop] (laid under the page inside the blur).
+//! backgroundColor, or a see-through page would show through sharp. REQUIRED as well: every app
+//! calls [set_backdrop] with its page background from its palette code (whenever the palette
+//! changes). It is laid under the page inside the blur; without it the blur pulls see-through
+//! texels in near the pill's rounded ends and the sharp page shows there.
 //!
 //! With the cairo renderer, "Reduce transparency", or when frames get slow while it blurs, it falls
 //! back to the solid bar (the `solid` CSS class on the bar). Test builds (`testhooks` feature):
 //! `CTRL_BLUR=0` (no blur), `CTRL_BLUR_RADIUS=<dp>`, `CTRL_BLUR_DOWNSCALE=<n>`.
 //!
-//! Canonical version: see CHANGES in the shared canonical-blur folder (this is v3).
+//! Canonical version: see CHANGES in the shared canonical-blur folder (this is v4).
 //!
 //! Reusable and identical in every Ctrl app: `BlurBar::new(&bar, &content, 999.0, false)`; style
 //! `.solid` on the bar for the fallback.
@@ -66,8 +68,8 @@ pub fn set_radius(r: f32) {
 }
 
 /// The window background (red, green, blue, 0..1) the page is drawn on, laid under the page inside
-/// the blur (HazeStyle's backgroundColor), for pages that don't carry the `ctrl-blur-source` style.
-#[allow(dead_code)]
+/// the blur (HazeStyle's backgroundColor). Required: call it from the app's palette code whenever the
+/// palette changes (see the module docs).
 pub fn set_backdrop(r: f32, g: f32, b: f32) {
     BACKDROP.with(|c| c.set(Some((r, g, b))));
     for b in bars() {
