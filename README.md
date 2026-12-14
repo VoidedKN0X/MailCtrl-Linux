@@ -86,7 +86,7 @@ Everything MailCtrl for Android does, on a Linux phone:
   **Colour from wallpaper** (on by default) or from MailCtrl's own indigo; cards and settings groups
   as solid 28px blocks, row icons in small tiles, accent switches that tick, the unread count in a
   glowing ring on the Inbox, the "MailCtrl" wordmark, square back buttons, and a floating pill tab
-  bar (see-through, solid with **Reduce transparency**). System, Light, Dark and Black themes,
+  bar that blurs what scrolls under it (solid with **Reduce transparency**). System, Light, Dark and Black themes,
   system fonts only, and English, Dutch, French and German following the phone's language
 - Easter egg: an empty inbox is **Inbox zero**, with a small bobbing island
 
@@ -137,7 +137,9 @@ cargo test                                       # unit tests (MIME, OpenPGP, S/
 ```
 
 `MAILCTRL_TEST=1` runs a separate test instance (its own app ID and keyring items; point
-`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at a temporary folder too).
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at a temporary folder too). There, `MAILCTRL_TEST_FRAMES=12` scrolls the visible
+tab for 4 s after 12 s and prints the frame times (`CTRL_BLUR=0` turns the tab bar's blur off,
+`CTRL_BLUR_RADIUS=20` sets its radius).
 
 Translations come from the Android app's strings: `python3 -I scripts/i18n.py table . <MailCtrl>/app/src/main/res`
 (with `data/i18n/manual-*.json` for the Linux-only wording).
@@ -156,6 +158,5 @@ the phone's screen lock (no such prompt for apps; MailCtrl asks for your fingerp
 has one), and the Android Keystore/StrongBox (passwords and the data key live in the keyring,
 gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps its text, links,
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
-side by side. The floating tab bar is see-through but doesn't blur what scrolls under it (GTK has
-no background blur), and the app icon is the Android one on its own tile (Phosh has no themed,
+side by side. The app icon is the Android one on its own tile (Phosh has no themed,
 monochrome icons). Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.

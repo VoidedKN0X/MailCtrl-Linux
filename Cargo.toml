@@ -6,6 +6,7 @@ license = "GPL-3.0-only"
 description = "MailCtrl for Linux phones: your email over IMAP and SMTP, private and Google-free (GTK4/libadwaita)"
 
 [dependencies]
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }
 gio = { version = "0.22", features = ["v2_70"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }

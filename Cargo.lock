@@ -1630,6 +1630,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-openssl",
+ "tracing",
 ]
 
 [[package]]

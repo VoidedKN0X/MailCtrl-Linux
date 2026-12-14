@@ -19,3 +19,5 @@ pub mod when;
 pub mod widgets;
 pub mod window;
 pub mod you;
+pub mod blurbar;
+pub mod frametest;

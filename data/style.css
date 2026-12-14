@@ -41,6 +41,10 @@ progressbar > trough > progress { background: var(--accent-bg-color); }
   border: 1px solid var(--ctrl-bar-edge);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
+/* No blur (Reduce transparency, cairo, slow frames): the solid bar tone (blurbar.rs). */
+.ctrl-tabbar.solid { background: var(--ctrl-highest); }
+/* What a floating bar blurs gets the page colour, as Haze's backgroundColor does (blurbar.rs). */
+.ctrl-blur-source { background-color: var(--window-bg-color); }
 .ctrl-tab { min-width: 48px; min-height: 48px; padding: 0 14px; margin: 6px 0; border-radius: 999px; background: transparent; color: var(--ctrl-muted); box-shadow: none; transition: background 200ms, color 200ms; }
 .ctrl-tab.selected { background: var(--ctrl-tab-fill); color: var(--ctrl-tab-ink); padding: 0 18px; }
 .ctrl-tab-label { font-weight: 600; font-size: 14px; }
