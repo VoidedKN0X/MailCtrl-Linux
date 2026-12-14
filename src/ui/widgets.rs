@@ -33,8 +33,9 @@ pub fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
 
 pub fn column() -> gtk::Box {
     let b = vbox(12);
-    b.set_margin_start(12);
-    b.set_margin_end(12);
+    // Android's 20 gutter on both sides.
+    b.set_margin_start(20);
+    b.set_margin_end(20);
     b.set_margin_top(8);
     b.set_margin_bottom(24);
     b

@@ -46,7 +46,9 @@ progressbar > trough > progress { background: var(--accent-bg-color); }
 .ctrl-tab-label { font-weight: 600; font-size: 14px; }
 
 /* Main top bar (CtrlTopBar): the wordmark on the left, actions and the profile button on the right, no fill. */
-headerbar.ctrl-topbar { padding: 8px 18px 4px 20px; min-height: 52px; background: var(--window-bg-color); box-shadow: none; }
+/* With the header bar's own 6 a side: the wordmark 20 in, the last button 18 from the right (CtrlTopBar:
+   start Gutter, end Gutter - 2). */
+headerbar.ctrl-topbar { padding: 8px 12px 4px 14px; min-height: 52px; background: var(--window-bg-color); box-shadow: none; }
 headerbar.ctrl-topbar .square-button { margin-left: 8px; }
 /* CtrlWordmark: "MailCtrl", titleSmall in the muted tone. */
 .wordmark { font-weight: 600; font-size: 15px; color: var(--ctrl-muted); }
@@ -59,8 +61,9 @@ headerbar.ctrl-topbar .square-button { margin-left: 8px; }
 .square-button:disabled { color: var(--ctrl-inactive); }
 .profile-badge { min-width: 6px; min-height: 6px; border-radius: 2px; background: var(--accent-bg-color); border: 2px solid var(--window-bg-color); margin: 0 1px 1px 0; }
 /* Sub screen top bars (CtrlSubTopBar): the square back button, then the title on the left (titleLarge). */
-headerbar.ctrl-backbar { padding: 8px 8px 8px 16px; min-height: 52px; background: var(--window-bg-color); box-shadow: none; }
-headerbar.ctrl-backbar .square-button { margin-right: 14px; }
+/* With the header bar's own 6 a side: the back square 20 from the left, the last action 18 from the right. */
+headerbar.ctrl-backbar { padding: 8px 12px 8px 14px; min-height: 52px; background: var(--window-bg-color); box-shadow: none; }
+headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .back-title { font-size: 20px; font-weight: 600; letter-spacing: -0.2px; }
 
 /* MailCtrl */

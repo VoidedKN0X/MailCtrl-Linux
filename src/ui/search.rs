@@ -26,11 +26,11 @@ enum Scope {
 pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     crate::ui::inbox::tab_title(h, t("Search"));
     let col = vbox(8);
-    let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, sender, recipient or text")).margin_start(12).margin_end(12).margin_top(4).build();
+    let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, sender, recipient or text")).margin_start(20).margin_end(20).margin_top(4).build();
     col.append(&entry);
     let chips_box = vbox(6);
-    chips_box.set_margin_start(12);
-    chips_box.set_margin_end(12);
+    chips_box.set_margin_start(20);
+    chips_box.set_margin_end(20);
     col.append(&chips_box);
     let empty = adw::StatusPage::builder().icon_name("mailctrl-search-symbolic").title(t("Search your mail")).description(t("Searches on your mail server, so it finds everything, not just what's on the phone.")).build();
     let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: false, threaded: false, hide_snoozed: false }, None, &empty);

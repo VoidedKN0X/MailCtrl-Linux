@@ -205,7 +205,7 @@ fn problem_banner(win: &Window, account_id: &str, e: &MailError, retry: Rc<dyn F
             retry();
         }
     });
-    let l = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).margin_start(12).margin_end(12).margin_top(6).margin_bottom(6).build();
+    let l = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).margin_start(20).margin_end(20).margin_top(6).margin_bottom(6).build();
     l.append(&r);
     l.upcast()
 }
@@ -289,8 +289,8 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
                 show(&c2);
                 refresh(&c2, false);
             });
-            chips.set_margin_start(12);
-            chips.set_margin_end(12);
+            chips.set_margin_start(20);
+            chips.set_margin_end(20);
             chips.set_margin_bottom(6);
             c.chips_holder.append(&chips);
         }
