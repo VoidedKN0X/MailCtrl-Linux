@@ -41,3 +41,10 @@ like the system's text size and prints `TEST overflow` lines for anything wider 
 `CTRL_TEST_RELEASE=1` reports whether closed screens are freed (release.rs; `=0` keeps their handlers).
 `CTRL_BLUR_TRACK=0` makes the bar blur again on every change (blurbar.rs v5 trackers off).
 Run these in a private headless phoc (WLR_BACKENDS=headless, temp HOME/XDG, private D-Bus, throwaway keyring).
+
+## Releases
+
+Releases are built by GitHub Actions, not on the PC (`.github/workflows/ci.yml`): bump `version` in
+`Cargo.toml`, write the release note as the commit message's body, push to main. The tests run first;
+then `scripts/make-release.sh` builds the tarball natively on aarch64 in Alpine edge, and the release is
+published with the tarball, its SHA-256 and a build attestation.

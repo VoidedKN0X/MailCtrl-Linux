@@ -1,5 +1,7 @@
 # MailCtrl for Linux phones
 
+[![Tests](https://github.com/VoidedKN0X/MailCtrl-Linux/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/VoidedKN0X/MailCtrl-Linux/actions/workflows/ci.yml)
+
 A native GTK4/libadwaita version of [MailCtrl](https://github.com/VoidedKN0X/MailCtrl), the
 private, Google-free email app, for Linux phones (postmarketOS/Alpine, Phosh). Written in Rust,
 talking straight to your own mail servers over IMAP and SMTP, with the Ctrl series look of the
@@ -155,3 +157,14 @@ gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps it
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
 side by side. The app icon is the Android one on its own tile (Phosh has no themed,
 monochrome icons). Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.
+
+## Built by GitHub
+
+**Built by GitHub, not on a personal computer.** Releases are built by [GitHub Actions](.github/workflows/ci.yml)
+from the code in this repository, natively on aarch64 in Alpine edge, after the tests pass; the job that
+builds has no secrets and the job that publishes runs none of the app's code.
+
+**Check a download.** Compare `sha256sum MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` with the SHA-256 in
+the release notes, and check where it was built with the [GitHub CLI](https://cli.github.com/):
+`gh attestation verify MailCtrl-Linux-<version>-aarch64-alpine.tar.gz -R VoidedKN0X/MailCtrl-Linux --signer-workflow VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml`
+(the release workflow is shared by all Ctrl apps and lives in the Ctrl apk repository).

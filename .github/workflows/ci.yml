@@ -1,0 +1,44 @@
+name: Tests
+
+# Tests every push and pull request, and publishes a release when the version in Cargo.toml goes up.
+# Both run on GitHub Actions, natively on aarch64 in Alpine edge (what the phone runs), with the
+# shared workflows of the Ctrl apk repository (pinned to a commit; read them there):
+#   tests    cargo build and cargo test (app-tests.yml). No secrets, read-only token.
+#   release  only on main, only after the tests passed, only when Cargo.toml's version has no tag
+#            yet: builds the tarball with scripts/make-release.sh, attests it and publishes the
+#            release (app-release.yml). The apk repository then packages it by itself.
+# To release: bump version in Cargo.toml, commit with the release note as the commit message's
+# body, push to main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-tests.yml@5b27c4678f0941a8bda08dd0f48c6b6ced546911 # main
+    permissions:
+      contents: read
+    with:
+      # OpenSSL.
+      packages: openssl-dev
+
+  release:
+    needs: tests
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@5b27c4678f0941a8bda08dd0f48c6b6ced546911 # main
+    permissions:
+      contents: write      # the release and its tag
+      id-token: write      # signing the build provenance attestation
+      attestations: write  # storing it
+    with:
+      # OpenSSL.
+      packages: openssl-dev
