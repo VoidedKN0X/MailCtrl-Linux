@@ -112,6 +112,9 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     // What the bar blurs gets the page colour, so nothing sharp shows through the blur.
     stack.add_css_class("ctrl-blur-source");
     let bar = crate::ui::blurbar::BlurBar::new(&bar, &stack, 999.0, false);
+    // The open tab's list scrolls under the bar: the bar follows it with the blur it has and blurs
+    // again when it stops (blurbar v5 tracker), instead of a GPU round trip every frame.
+    track_tab_list(&bar, &stack);
     bar.set_halign(gtk::Align::Center);
     bar.set_valign(gtk::Align::End);
     let overlay = gtk::Overlay::new();
@@ -169,4 +172,44 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         crate::ui::soak::start(win.widget(), "MAILCTRL_TEST_SOAK", "MAILCTRL_TEST_FONT", steps);
     }
     adw::NavigationPage::builder().title("MailCtrl").tag("home").child(&overlay).build()
+}
+
+/// The bar's blur follows the list of the open tab while it scrolls (blurbar v5 tracker).
+fn track_tab_list(bar: &crate::ui::blurbar::BlurBar, stack: &adw::ViewStack) {
+    let st = stack.downgrade();
+    let cache: std::cell::RefCell<Option<(String, gtk::glib::WeakRef<gtk::ScrolledWindow>)>> = Default::default();
+    bar.set_tracker(move || {
+        let st = st.upgrade()?;
+        let name = st.visible_child_name()?.to_string();
+        let known = cache.borrow().as_ref().filter(|(n, _)| *n == name).and_then(|(_, w)| w.upgrade()).filter(|sw| sw.is_mapped());
+        let sw = match known {
+            Some(sw) => sw,
+            None => {
+                let sw = vertical_scroller(&st.visible_child()?)?;
+                cache.replace(Some((name.clone(), sw.downgrade())));
+                sw
+            }
+        };
+        let key = name.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+        Some((0.0, -sw.vadjustment().value(), key))
+    });
+}
+
+/// The first list on screen that scrolls up and down in `w`.
+fn vertical_scroller(w: &gtk::Widget) -> Option<gtk::ScrolledWindow> {
+    if let Some(sw) = w.downcast_ref::<gtk::ScrolledWindow>() {
+        if sw.is_mapped() && sw.vscrollbar_policy() != gtk::PolicyType::Never {
+            return Some(sw.clone());
+        }
+    }
+    let mut c = w.first_child();
+    while let Some(ch) = c {
+        if ch.is_mapped() {
+            if let Some(sw) = vertical_scroller(&ch) {
+                return Some(sw);
+            }
+        }
+        c = ch.next_sibling();
+    }
+    None
 }
