@@ -608,7 +608,7 @@ fn cert_dialog(fm: &Rc<Form>, cert: crate::mail::UntrustedCert) {
         (t("SHA-256 fingerprint"), crate::mail::net::pretty(&cert.fingerprint)),
         (t("Issued to"), cert.subject.clone()),
         (t("Issued by"), cert.issuer.clone()),
-        (t("Valid until"), glib::DateTime::from_unix_local(cert.valid_until / 1000).ok().and_then(|d| d.format("%x").ok()).map(|s| s.to_string()).unwrap_or_default()),
+        (t("Valid until"), glib::DateTime::from_unix_local(cert.valid_until / 1000).ok().map(|d| crate::i18n::numeric_date(&d)).unwrap_or_default()),
     ] {
         b.append(&label(&title.to_uppercase(), &["section-label"]));
         let v = label(&value, &["data"]);

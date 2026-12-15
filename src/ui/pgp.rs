@@ -20,7 +20,7 @@ use crate::ui::you::sub_page;
 const PASSPHRASE_MIN: usize = 8;
 
 fn date(ms: i64) -> String {
-    glib::DateTime::from_unix_local(ms / 1000).ok().and_then(|d| d.format("%x").ok()).map(|s| s.to_string()).unwrap_or_default()
+    glib::DateTime::from_unix_local(ms / 1000).ok().map(|d| crate::i18n::numeric_date(&d)).unwrap_or_default()
 }
 
 pub fn key_summary(info: &KeyInfo) -> String {

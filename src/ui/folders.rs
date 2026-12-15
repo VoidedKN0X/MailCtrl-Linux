@@ -141,15 +141,11 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         scroller.connect_map(move |_| r(false));
     }
     {
-        let (b, weak) = (build.clone(), scroller.downgrade());
-        crate::events::listen(move |e| {
-            if weak.upgrade().is_none() {
-                return false;
-            }
+        let b = build.clone();
+        crate::events::listen_tied(&scroller, move |e| {
             if matches!(e, Event::Folders { .. } | Event::Accounts | Event::Later | Event::Settings) || matches!(e, Event::List { folder, .. } if folder == "INBOX") {
                 b();
             }
-            true
         });
     }
     build();

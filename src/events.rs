@@ -71,14 +71,22 @@ pub fn listen(f: impl Fn(&Event) -> bool + 'static) {
     LISTENERS.with(|l| l.borrow_mut().push(Box::new(f)));
 }
 
-/// Listens while [w] is alive (it holds only a weak reference).
-pub fn listen_while<W: gtk::glib::object::ObjectType>(w: &W, f: impl Fn(&W, &Event) + 'static) {
+/// Listens while [w]'s screen is open: [w] keeps [f] (release.rs ties it to the screen), the list
+/// only weak references, so [f] may hold [w] and its screen without keeping them for ever.
+pub fn listen_while<W: gtk::prelude::IsA<gtk::Widget>>(w: &W, f: impl Fn(&W, &Event) + 'static) {
     let weak = gtk::glib::object::ObjectExt::downgrade(w);
-    listen(move |e| match weak.upgrade() {
-        Some(w) => {
+    let f: std::rc::Rc<dyn Fn(&W, &Event)> = std::rc::Rc::new(f);
+    let f = crate::ui::release::tie(w, f);
+    listen(move |e| match (weak.upgrade(), f.upgrade()) {
+        (Some(w), Some(f)) => {
             f(&w, e);
             true
         }
-        None => false,
+        _ => false,
     });
+}
+
+/// [f] runs on every change while [owner]'s screen is open (see [listen_while]).
+pub fn listen_tied(owner: &impl gtk::prelude::IsA<gtk::Widget>, f: impl Fn(&Event) + 'static) {
+    listen_while(gtk::prelude::Cast::upcast_ref::<gtk::Widget>(owner.as_ref()), move |_, e| f(e));
 }

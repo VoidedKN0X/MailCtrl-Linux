@@ -360,7 +360,7 @@ fn import(win: &Window, col: &gtk::Box) {
         let updated = if plan.updated.is_empty() { none.to_string() } else { plan.updated.iter().map(|a| a.email.clone()).collect::<Vec<_>>().join("\n") };
         let body = f(
             "Saved on {date}.\n\nThe settings in the file replace the ones on this phone.\n\nAccounts added (each asks for its password before it's used):\n{added}\n\nAccounts already here whose names, signature, identities and switches are replaced (server, password and certificates stay):\n{updated}",
-            &[("date", &file.created_at.chars().take(10).collect::<String>().chars().collect::<String>().as_str().to_string()), ("added", &added), ("updated", &updated)],
+            &[("date", &saved_on(&file.created_at)), ("added", &added), ("updated", &updated)],
         );
         let (w2, c2) = (w.clone(), c.clone());
         let file = std::rc::Rc::new(file);
@@ -405,4 +405,23 @@ fn import(win: &Window, col: &gtk::Box) {
             }
         });
     });
+}
+
+/// When a settings file was saved ("2026-12-15T…"), as a date in the phone's language.
+fn saved_on(created_at: &str) -> String {
+    gtk::glib::DateTime::from_iso8601(created_at, Some(&gtk::glib::TimeZone::utc()))
+        .ok()
+        .and_then(|d| d.to_local().ok())
+        .map(|d| crate::i18n::format_date(&d, "%e %B %Y").trim().to_string())
+        .unwrap_or_else(|| created_at.chars().take(10).collect())
+}
+
+#[cfg(test)]
+mod saved_on_tests {
+    #[test]
+    fn saved_on_is_a_date_in_words() {
+        let s = super::saved_on("2026-12-15T10:30:00Z");
+        assert!(s.contains("December") && s.contains("2026"), "{s}");
+        assert_eq!(super::saved_on("garbage"), "garbage");
+    }
 }

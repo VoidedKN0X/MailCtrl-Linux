@@ -5,6 +5,7 @@
  "Encrypted in your keyring, so notifications work while locked": "In deinem Schlüsselbund verschlüsselt, damit Benachrichtigungen auch gesperrt funktionieren",
  "Encryption": "Verschlüsselung",
  "Follow system": "System folgen",
+ "Keeps MailCtrl running after you close it, and starts it when you log in": "Lässt MailCtrl nach dem Schließen weiterlaufen und startet es bei der Anmeldung",
  "Kept on this phone exactly as they will be sent, encrypted with a key from your keyring (not with the app PIN, so they can go out while MailCtrl is locked). MailCtrl sends them while it runs, also with its window closed; one may go out a little late while the phone sleeps.": "Genau so auf diesem Handy gespeichert, wie sie verschickt werden, verschlüsselt mit einem Schlüssel aus deinem Schlüsselbund (nicht mit der App-PIN, damit sie auch verschickt werden können, während MailCtrl gesperrt ist). MailCtrl verschickt sie, solange es läuft, auch bei geschlossenem Fenster; eine kann etwas später rausgehen, während das Handy schläft.",
  "Light": "Hell",
  "MailCtrl keeps a connection to each inbox open, and the mail server says so the moment mail arrives (IMAP IDLE). No ntfy needed. It uses more battery than the scheduled check.": "MailCtrl hält eine Verbindung zu jedem Posteingang offen, und der Mailserver meldet sich, sobald Mail ankommt (IMAP IDLE). Kein ntfy nötig. Es braucht mehr Akku als die geplante Prüfung.",
@@ -12,7 +13,10 @@
  "New push address": "Neue Push-Adresse",
  "Not running. Open MailCtrl so it can start.": "Läuft nicht. Öffne MailCtrl, damit es starten kann.",
  "Notifications are on, so background checks can sign in while MailCtrl is locked: passwords are then only encrypted in your keyring, as without the app lock. Turn off notifications to seal them with your PIN too. MailCtrl has no analytics or tracking.": "Benachrichtigungen sind an, also können Prüfungen im Hintergrund sich anmelden, während MailCtrl gesperrt ist: Passwörter sind dann nur in deinem Schlüsselbund verschlüsselt, wie ohne App-Sperre. Schalte Benachrichtigungen aus, um sie auch mit deiner PIN zu versiegeln. MailCtrl hat keine Analysen und kein Tracking.",
+ "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Aus: MailCtrl endet beim Schließen und startet nicht bei der Anmeldung. Keine Benachrichtigungen über neue Mails, und später gesendete oder zurückgestellte Nachrichten warten, bis du MailCtrl wieder öffnest.",
  "Pure black": "Reines Schwarz",
+ "Run in the background": "Im Hintergrund ausführen",
+ "Saved on {date}.\n\nThe settings in the file replace the ones on this phone.\n\nAccounts added (each asks for its password before it's used):\n{added}\n\nAccounts already here whose names, signature, identities and switches are replaced (server, password and certificates stay):\n{updated}": "Gespeichert am {date}.\n\nDie Einstellungen in der Datei ersetzen die auf diesem Telefon.\n\nHinzugefügte Konten (jedes fragt vor der Nutzung nach seinem Passwort):\n{added}\n\nBereits vorhandene Konten, deren Namen, Signatur, Identitäten und Schalter ersetzt werden (Server, Passwort und Zertifikate bleiben):\n{updated}",
  "That isn't a web address": "Das ist keine Webadresse",
  "The PIN can't be recovered. Resetting turns the app lock off: drafts encrypted with the old PIN are deleted, and accounts whose password was sealed with it ask for their password again. Your mail stays on your servers.": "Die PIN lässt sich nicht wiederherstellen. Zurücksetzen schaltet die App-Sperre aus: Entwürfe, die mit der alten PIN verschlüsselt sind, werden gelöscht, und Konten, deren Passwort damit versiegelt war, fragen erneut nach ihrem Passwort. Deine Mails bleiben auf deinen Servern.",
  "The old address stops working: give your mail watcher the new one": "Die alte Adresse funktioniert dann nicht mehr: gib dem, was deine Mails beobachtet, die neue",
@@ -34,8 +38,5 @@
  "{n} hour ago": "vor {n} Stunde",
  "{n} hours ago": "vor {n} Stunden",
  "{n} minute ago": "vor {n} Minute",
- "{n} minutes ago": "vor {n} Minuten",
- "Run in the background": "Im Hintergrund ausführen",
- "Keeps MailCtrl running after you close it, and starts it when you log in": "Lässt MailCtrl nach dem Schließen weiterlaufen und startet es bei der Anmeldung",
- "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Aus: MailCtrl endet beim Schließen und startet nicht bei der Anmeldung. Keine Benachrichtigungen über neue Mails, und später gesendete oder zurückgestellte Nachrichten warten, bis du MailCtrl wieder öffnest."
+ "{n} minutes ago": "vor {n} Minuten"
 }

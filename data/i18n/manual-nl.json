@@ -5,6 +5,7 @@
  "Encrypted in your keyring, so notifications work while locked": "Versleuteld in je sleutelbos, zodat meldingen werken terwijl MailCtrl vergrendeld is",
  "Encryption": "Versleuteling",
  "Follow system": "Systeem volgen",
+ "Keeps MailCtrl running after you close it, and starts it when you log in": "Houdt MailCtrl actief nadat je het sluit, en start het wanneer je inlogt",
  "Kept on this phone exactly as they will be sent, encrypted with a key from your keyring (not with the app PIN, so they can go out while MailCtrl is locked). MailCtrl sends them while it runs, also with its window closed; one may go out a little late while the phone sleeps.": "Bewaard op deze telefoon precies zoals ze verstuurd zullen worden, versleuteld met een sleutel uit je sleutelbos (niet met de app-pincode, zodat ze kunnen vertrekken terwijl MailCtrl vergrendeld is). MailCtrl verstuurt ze terwijl het draait, ook met het venster dicht; er kan er een iets te laat vertrekken wanneer de telefoon slaapt.",
  "Light": "Licht",
  "MailCtrl keeps a connection to each inbox open, and the mail server says so the moment mail arrives (IMAP IDLE). No ntfy needed. It uses more battery than the scheduled check.": "MailCtrl houdt een verbinding met elke inbox open, en de mailserver laat het weten zodra er mail aankomt (IMAP IDLE). Geen ntfy nodig. Het verbruikt meer batterij dan de geplande controle.",
@@ -12,7 +13,10 @@
  "New push address": "Nieuw pushadres",
  "Not running. Open MailCtrl so it can start.": "Loopt niet. Open MailCtrl zodat het kan starten.",
  "Notifications are on, so background checks can sign in while MailCtrl is locked: passwords are then only encrypted in your keyring, as without the app lock. Turn off notifications to seal them with your PIN too. MailCtrl has no analytics or tracking.": "Meldingen staan aan, dus controles op de achtergrond kunnen aanmelden terwijl MailCtrl vergrendeld is: wachtwoorden zijn dan alleen versleuteld in je sleutelbos, zoals zonder app-vergrendeling. Zet meldingen uit om ze ook met je pincode te verzegelen. MailCtrl heeft geen analytics of tracking.",
+ "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Uit: MailCtrl stopt wanneer je het sluit en start niet wanneer je inlogt. Geen meldingen van nieuwe mail, en later verzonden of gesluimerde berichten wachten tot je MailCtrl weer opent.",
  "Pure black": "Puur zwart",
+ "Run in the background": "Op de achtergrond draaien",
+ "Saved on {date}.\n\nThe settings in the file replace the ones on this phone.\n\nAccounts added (each asks for its password before it's used):\n{added}\n\nAccounts already here whose names, signature, identities and switches are replaced (server, password and certificates stay):\n{updated}": "Opgeslagen op {date}.\n\nDe instellingen in het bestand vervangen die op deze telefoon.\n\nToegevoegde accounts (elk vraagt om zijn wachtwoord voordat het gebruikt wordt):\n{added}\n\nAccounts die hier al zijn en waarvan namen, handtekening, identiteiten en schakelaars vervangen worden (server, wachtwoord en certificaten blijven):\n{updated}",
  "That isn't a web address": "Dat is geen webadres",
  "The PIN can't be recovered. Resetting turns the app lock off: drafts encrypted with the old PIN are deleted, and accounts whose password was sealed with it ask for their password again. Your mail stays on your servers.": "De pincode kan niet teruggehaald worden. Opnieuw instellen zet de app-vergrendeling uit: concepten die met de oude pincode versleuteld zijn, worden verwijderd, en accounts waarvan het wachtwoord ermee verzegeld was, vragen hun wachtwoord opnieuw. Je mail blijft op je servers staan.",
  "The old address stops working: give your mail watcher the new one": "Het oude adres werkt dan niet meer: geef het nieuwe aan wat je mail in het oog houdt",
@@ -34,8 +38,5 @@
  "{n} hour ago": "{n} uur geleden",
  "{n} hours ago": "{n} uur geleden",
  "{n} minute ago": "{n} minuut geleden",
- "{n} minutes ago": "{n} minuten geleden",
- "Run in the background": "Op de achtergrond draaien",
- "Keeps MailCtrl running after you close it, and starts it when you log in": "Houdt MailCtrl actief nadat je het sluit, en start het wanneer je inlogt",
- "Off: MailCtrl stops when you close it and doesn't start when you log in. No new-mail notifications, and messages sent later or snoozed wait until you open MailCtrl again.": "Uit: MailCtrl stopt wanneer je het sluit en start niet wanneer je inlogt. Geen meldingen van nieuwe mail, en later verzonden of gesluimerde berichten wachten tot je MailCtrl weer opent."
+ "{n} minutes ago": "{n} minuten geleden"
 }

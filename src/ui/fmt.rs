@@ -13,19 +13,18 @@ fn local(ms: i64) -> Option<glib::DateTime> {
 /// The time today, the day this year, the date otherwise ("14:05", "13 Dec", "13/12/2025").
 pub fn short_time(ms: i64) -> String {
     let (Some(d), Ok(now)) = (local(ms), glib::DateTime::now_local()) else { return String::new() };
-    let fmt = if d.year() == now.year() && d.day_of_year() == now.day_of_year() {
-        "%H:%M"
+    if d.year() == now.year() && d.day_of_year() == now.day_of_year() {
+        d.format("%H:%M").map(|s| s.to_string()).unwrap_or_default()
     } else if d.year() == now.year() {
-        "%e %b"
+        crate::i18n::format_date(&d, "%e %b").trim().to_string()
     } else {
-        "%x"
-    };
-    d.format(fmt).map(|s| s.trim().to_string()).unwrap_or_default()
+        crate::i18n::numeric_date(&d)
+    }
 }
 
 /// The full date and time ("Sat 13 Dec 2026, 14:05").
 pub fn full_time(ms: i64) -> String {
-    local(ms).and_then(|d| d.format("%a %e %b %Y, %H:%M").ok()).map(|s| s.replace("  ", " ")).unwrap_or_default()
+    local(ms).map(|d| crate::i18n::format_date(&d, "%a %e %b %Y, %H:%M").replace("  ", " ")).unwrap_or_default()
 }
 
 /// A time to come, short ("Mon 15 Dec, 08:00", "today 18:00").
@@ -34,7 +33,7 @@ pub fn short_when(ms: i64) -> String {
     if d.year() == now.year() && d.day_of_year() == now.day_of_year() {
         return d.format("%H:%M").map(|s| s.to_string()).unwrap_or_default();
     }
-    d.format("%a %e %b, %H:%M").map(|s| s.replace("  ", " ")).unwrap_or_default()
+    crate::i18n::format_date(&d, "%a %e %b, %H:%M").replace("  ", " ")
 }
 
 /// "5 minutes ago", "2 hours ago", or the date.

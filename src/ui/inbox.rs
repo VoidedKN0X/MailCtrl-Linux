@@ -417,17 +417,10 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     }
     {
         let c = ctx.clone();
-        let weak = Rc::downgrade(&list);
-        crate::events::listen(move |e| {
-            if weak.upgrade().is_none() {
-                return false;
-            }
-            match e {
-                Event::List { folder, .. } if folder == INBOX => show(&c),
-                Event::Accounts | Event::Settings => show(&c),
-                _ => {}
-            }
-            true
+        crate::events::listen_tied(&list.widget(), move |e| match e {
+            Event::List { folder, .. } if folder == INBOX => show(&c),
+            Event::Accounts | Event::Settings => show(&c),
+            _ => {}
         });
     }
     show(&ctx);
@@ -553,17 +546,12 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
     }
     {
         let (show, a, f) = (show.clone(), a.clone(), f.clone());
-        let weak = Rc::downgrade(&list);
-        crate::events::listen(move |e| {
-            if weak.upgrade().is_none() {
-                return false;
-            }
+        crate::events::listen_tied(&list.widget(), move |e| {
             if let Event::List { account, folder } = e {
                 if *account == a && *folder == f {
                     show();
                 }
             }
-            true
         });
     }
     show();
@@ -598,15 +586,11 @@ pub fn conversation_page(win: &Window, thread: Vec<MessageHeader>) -> adw::Navig
         })
     };
     {
-        let (show, weak) = (show.clone(), Rc::downgrade(&list));
-        crate::events::listen(move |e| {
-            if weak.upgrade().is_none() {
-                return false;
-            }
+        let show = show.clone();
+        crate::events::listen_tied(&list.widget(), move |e| {
             if matches!(e, Event::List { .. }) {
                 show();
             }
-            true
         });
     }
     show();

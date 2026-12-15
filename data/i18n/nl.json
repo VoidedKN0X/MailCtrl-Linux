@@ -367,6 +367,7 @@
 "Save public key": "Publieke sleutel bewaren",
 "Save settings to a file": "Instellingen in een bestand opslaan",
 "Saved": "Opgeslagen",
+"Saved on {date}.\n\nThe settings in the file replace the ones on this phone.\n\nAccounts added (each asks for its password before it's used):\n{added}\n\nAccounts already here whose names, signature, identities and switches are replaced (server, password and certificates stay):\n{updated}": "Opgeslagen op {date}.\n\nDe instellingen in het bestand vervangen die op deze telefoon.\n\nToegevoegde accounts (elk vraagt om zijn wachtwoord voordat het gebruikt wordt):\n{added}\n\nAccounts die hier al zijn en waarvan namen, handtekening, identiteiten en schakelaars vervangen worden (server, wachtwoord en certificaten blijven):\n{updated}",
 "Scheduled and snoozed": "Gepland en uitgesteld",
 "Screenshots and screen recordings show a blank screen": "Schermafbeeldingen en schermopnames tonen een leeg scherm",
 "Sealed with your PIN: nothing can sign in while MailCtrl is locked": "Verzegeld met je pincode: niets kan aanmelden terwijl MailCtrl vergrendeld is",

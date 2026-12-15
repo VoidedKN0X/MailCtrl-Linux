@@ -153,15 +153,11 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         });
     }
     {
-        let (bc, weak) = (bc.clone(), col.downgrade());
-        crate::events::listen(move |e| {
-            if weak.upgrade().is_none() {
-                return false;
-            }
+        let bc = bc.clone();
+        crate::events::listen_tied(&col, move |e| {
             if matches!(e, crate::events::Event::Accounts) {
                 bc();
             }
-            true
         });
     }
     // For checking on a device: MAILCTRL_SEARCH=<words> searches for them.

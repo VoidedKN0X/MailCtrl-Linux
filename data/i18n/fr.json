@@ -367,6 +367,7 @@
 "Save public key": "Enregistrer la clé publique",
 "Save settings to a file": "Enregistrer les paramètres dans un fichier",
 "Saved": "Enregistré",
+"Saved on {date}.\n\nThe settings in the file replace the ones on this phone.\n\nAccounts added (each asks for its password before it's used):\n{added}\n\nAccounts already here whose names, signature, identities and switches are replaced (server, password and certificates stay):\n{updated}": "Enregistré le {date}.\n\nLes réglages du fichier remplacent ceux de ce téléphone.\n\nComptes ajoutés (chacun demande son mot de passe avant d'être utilisé) :\n{added}\n\nComptes déjà présents dont les noms, la signature, les identités et les interrupteurs sont remplacés (serveur, mot de passe et certificats restent) :\n{updated}",
 "Scheduled and snoozed": "Programmés et reportés",
 "Screenshots and screen recordings show a blank screen": "Les captures et enregistrements d'écran affichent un écran vide",
 "Sealed with your PIN: nothing can sign in while MailCtrl is locked": "Scellés avec votre code PIN : rien ne peut se connecter tant que MailCtrl est verrouillé",
