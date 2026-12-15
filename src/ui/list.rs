@@ -82,7 +82,7 @@ impl MessageList {
         col.append(&spinner_bottom);
         // Room for the tab bar and the Write button.
         let pad = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        pad.set_size_request(-1, 120);
+        pad.set_size_request(-1, 112);
         col.append(&pad);
         let clamp = adw::Clamp::builder().maximum_size(720).child(&col).build();
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();

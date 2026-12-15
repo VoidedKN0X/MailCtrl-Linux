@@ -232,7 +232,7 @@ fn problem_banner(win: &Window, account_id: &str, e: &MailError, retry: Rc<dyn F
 /// The floating "Write" button.
 fn write_button(win: &Window, account: Option<String>) -> gtk::Button {
     let c = adw::ButtonContent::builder().can_shrink(true).label(t("Write")).icon_name("mailctrl-write-symbolic").build();
-    let b = gtk::Button::builder().child(&c).css_classes(["suggested-action", "pill", "write-fab"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(20).margin_bottom(100).build();
+    let b = gtk::Button::builder().child(&c).css_classes(["suggested-action", "pill", "write-fab"]).halign(gtk::Align::End).valign(gtk::Align::End).margin_end(20).margin_bottom(92).build();
     let w = win.clone();
     b.connect_clicked(move |_| crate::ui::compose::open(&w, crate::ui::compose::Mode::New { account: account.clone(), to: None }));
     b

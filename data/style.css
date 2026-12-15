@@ -33,7 +33,7 @@ progressbar > trough > progress { background: var(--accent-bg-color); }
 /* The floating tab bar (CtrlBottomBar): a pill only as wide as its tabs, 60 tall, above the bottom,
    in the bar tone (42% see-through, solid with "Reduce transparency") with a thin edge and a soft shadow. */
 .ctrl-tabbar {
-  margin: 0 20px 20px 20px;
+  margin: 0 20px 12px 20px;
   padding: 0 6px;
   min-height: 60px;
   border-radius: 999px;
@@ -88,7 +88,7 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .inactive { color: var(--ctrl-inactive); }
 /* CtrlType.Status: mono 11. */
 .status { font-family: monospace; font-weight: 500; font-size: 8.25pt; letter-spacing: 1px; color: var(--ctrl-muted); }
-.tab-content { margin-bottom: 72px; }
+.tab-content { margin-bottom: 64px; }
 
 /* Avatars: a letter on the sender's colour. */
 .avatar { border-radius: 999px; min-width: 42px; min-height: 42px; font-weight: 700; color: #000; }
@@ -148,7 +148,7 @@ button.suggested-action.pill.write-fab { background: var(--accent-bg-color); col
 .file-chip { background: var(--card-bg-color); border-radius: 14px; padding: 4px 4px 4px 12px; }
 
 /* Undo send bar */
-.undo-bar { background: var(--ctrl-raised); border-radius: 16px; padding: 6px 8px 6px 16px; margin: 0 16px 100px 16px; }
+.undo-bar { background: var(--ctrl-raised); border-radius: 16px; padding: 6px 8px 6px 16px; margin: 0 16px 92px 16px; }
 
 /* Colour swatches */
 .swatch { border-radius: 10px; min-width: 36px; min-height: 36px; padding: 0; }

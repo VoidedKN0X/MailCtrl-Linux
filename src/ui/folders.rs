@@ -96,7 +96,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             add.set_halign(gtk::Align::Center);
             col.append(&add);
             let pad = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            pad.set_size_request(-1, 80);
+            pad.set_size_request(-1, 72);
             col.append(&pad);
         })
     };
