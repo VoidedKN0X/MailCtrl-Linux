@@ -8,6 +8,10 @@ talking straight to your own mail servers over IMAP and SMTP, with the Ctrl seri
 Android app. No Android runtime, no emulation, and no web browser engine: HTML mail is turned into
 native GTK text.
 
+## Screenshots
+
+<p><img src="data/screenshots/1-inbox.png" width="200" alt="The inbox"> <img src="data/screenshots/2-message.png" width="200" alt="Reading a message"> <img src="data/screenshots/3-folders.png" width="200" alt="Folders"></p>
+
 ## Install on your phone (postmarketOS / Alpine, aarch64)
 
 **With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:

@@ -22,6 +22,24 @@
     </ul>
   </description>
   <launchable type="desktop-id">com.vknxworks.MailCtrl.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The inbox</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MailCtrl-Linux/main/data/screenshots/1-inbox.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Reading a message</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MailCtrl-Linux/main/data/screenshots/2-message.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Folders</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MailCtrl-Linux/main/data/screenshots/3-folders.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Settings</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MailCtrl-Linux/main/data/screenshots/4-settings.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/VoidedKN0X/MailCtrl-Linux</url>
   <url type="bugtracker">https://github.com/VoidedKN0X/MailCtrl-Linux/issues</url>
   <url type="vcs-browser">https://github.com/VoidedKN0X/MailCtrl-Linux</url>
