@@ -6,7 +6,7 @@ name: Tests
 #   tests    cargo build and cargo test (app-tests.yml). No secrets, read-only token.
 #   release  only on main, only after the tests passed, only when Cargo.toml's version has no tag
 #            yet: builds the tarball with scripts/make-release.sh, attests it and publishes the
-#            release (app-release.yml). The apk repository then packages it by itself.
+#            release (app-release.yml), then starts the apk repository's publish workflow.
 # To release: bump version in Cargo.toml, commit with the release note as the commit message's
 # body, push to main.
 on:
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   tests:
-    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-tests.yml@446de2d0fb4001dc9bcf948222d038980e7b53bf # main
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-tests.yml@8a25016f967a0ad053826445396f55c9d1962558 # main
     permissions:
       contents: read
     with:
@@ -34,11 +34,14 @@ jobs:
   release:
     needs: tests
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@446de2d0fb4001dc9bcf948222d038980e7b53bf # main
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@8a25016f967a0ad053826445396f55c9d1962558 # main
     permissions:
       contents: write      # the release and its tag
       id-token: write      # signing the build provenance attestation
       attestations: write  # storing it
+    secrets:
+      # May only start the apk repository's publish workflow, after the release.
+      CTRL_APK_DISPATCH: ${{ secrets.CTRL_APK_DISPATCH }}
     with:
       # OpenSSL (the S/MIME tests check against the openssl command).
       packages: openssl-dev openssl
