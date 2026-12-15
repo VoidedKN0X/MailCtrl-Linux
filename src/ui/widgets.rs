@@ -149,15 +149,27 @@ pub fn switch_row(title: &str, subtitle: Option<&str>, icon_name: Option<&str>, 
 pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, String)>, selected: Option<T>, icon_name: Option<&str>, on: impl Fn(T) + 'static) -> adw::ComboRow {
     let names: Vec<&str> = options.iter().map(|(_, n)| n.as_str()).collect();
     let model = gtk::StringList::new(&names);
-    let r = adw::ComboRow::builder().title(glib::markup_escape_text(title)).model(&model).build();
+    // Plain text: a combo row doesn't read its title as markup, so an escaped "d'Internet" showed "&apos;".
+    let r = adw::ComboRow::builder()
+        .title(title)
+        .use_markup(false)
+        .model(&model)
+        .build();
     r.set_title_lines(0);
     if let Some(n) = icon_name {
         r.add_prefix(&row_tile(n));
     }
     let idx = selected.and_then(|s| options.iter().position(|(v, _)| *v == s)).unwrap_or(gtk::INVALID_LIST_POSITION as usize);
     r.set_selected(idx as u32);
+    // The chosen value under the title, whole (Android's GroupChoice: GroupRow(title, current)), instead
+    // of cut short beside it ("Blocked…"): the row's own value label hidden, the subtitle kept up to date here.
+    r.set_use_subtitle(true);
+    if let Some((_, n)) = options.get(idx) {
+        r.set_subtitle(n);
+    }
     r.connect_selected_notify(move |r| {
-        if let Some((v, _)) = options.get(r.selected() as usize) {
+        if let Some((v, n)) = options.get(r.selected() as usize) {
+            r.set_subtitle(n);
             on(v.clone());
         }
     });
