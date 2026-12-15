@@ -20,6 +20,9 @@ pub mod widgets;
 pub mod window;
 pub mod you;
 pub mod blurbar;
+pub mod release;
 #[cfg(feature = "testhooks")]
 pub mod frametest;
+#[cfg(feature = "testhooks")]
+pub mod soak;
 pub mod glow;

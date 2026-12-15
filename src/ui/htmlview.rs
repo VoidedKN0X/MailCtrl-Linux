@@ -292,9 +292,15 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
         frame.add_css_class("paper");
         tv.add_css_class("html-paper");
         if let Some(bg) = doc.background {
-            let p = gtk::CssProvider::new();
-            p.load_from_string(&format!("textview.bg-{0:02x}{1:02x}{2:02x}, textview.bg-{0:02x}{1:02x}{2:02x} text {{ background: rgb({0},{1},{2}); }}", bg.0, bg.1, bg.2));
-            gtk::style_context_add_provider_for_display(&tv.display(), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+            // One style rule per colour for the whole run (a provider per message added up for ever).
+            thread_local! {
+                static BG_CLASSES: std::cell::RefCell<std::collections::HashSet<(u8, u8, u8)>> = std::cell::RefCell::new(Default::default());
+            }
+            if BG_CLASSES.with(|c| c.borrow_mut().insert((bg.0, bg.1, bg.2))) {
+                let p = gtk::CssProvider::new();
+                p.load_from_string(&format!("textview.bg-{0:02x}{1:02x}{2:02x}, textview.bg-{0:02x}{1:02x}{2:02x} text {{ background: rgb({0},{1},{2}); }}", bg.0, bg.1, bg.2));
+                gtk::style_context_add_provider_for_display(&tv.display(), &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+            }
             tv.add_css_class(&format!("bg-{:02x}{:02x}{:02x}", bg.0, bg.1, bg.2));
         }
     }

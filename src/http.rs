@@ -127,6 +127,9 @@ fn dechunk(data: &[u8]) -> Option<Vec<u8>> {
 
 /// One request; follows up to [redirects] redirects (0 for none). [max]: bytes at most in the answer.
 pub async fn fetch(method: &str, url: &str, extra: &[(&str, &str)], body: &[u8], max: usize, redirects: u32) -> Result<Response, HttpError> {
+    // At most a few at once (a newsletter's pictures would all be asked for together).
+    static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+    let _turn = GATE.acquire().await;
     let mut url = url.to_string();
     for _ in 0..=redirects {
         let u = parse(&url).ok_or(HttpError::Bad)?;

@@ -148,5 +148,25 @@ pub fn page(win: &Window) -> adw::NavigationPage {
             }
         });
     }
+    // MAILCTRL_TEST_SOAK=<secs> (test builds): every few seconds the next tab or screen, for long runs.
+    #[cfg(feature = "testhooks")]
+    {
+        use crate::ui::soak::Step;
+        let mut steps: Vec<Step> = vec![];
+        for tab in ["inbox", "folders", "search"] {
+            let s = stack.clone();
+            steps.push((tab, Rc::new(move || s.set_visible_child_name(tab))));
+        }
+        for p in ["msg:INBOX:2", "settings", "folder:INBOX", "notifications", "msg:INBOX:5", "you", "later", "drafts", "write"] {
+            let (w, s) = (win.clone(), stack.clone());
+            steps.push((p, Rc::new(move || {
+                s.set_visible_child_name("inbox");
+                if !crate::data::lock::is_locked() {
+                    crate::ui::you::open_named(&w, p);
+                }
+            })));
+        }
+        crate::ui::soak::start(win.widget(), "MAILCTRL_TEST_SOAK", "MAILCTRL_TEST_FONT", steps);
+    }
     adw::NavigationPage::builder().title("MailCtrl").tag("home").child(&overlay).build()
 }

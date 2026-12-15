@@ -117,6 +117,17 @@ impl MessageList {
             on_load_more: RefCell::new(None),
             on_selection: RefCell::new(None),
         });
+        // The callbacks usually hold this list: let go of them when its screen closes (release.rs).
+        {
+            let weak = Rc::downgrade(&me);
+            crate::ui::release::on_close(&me.root, move || {
+                if let Some(m) = weak.upgrade() {
+                    m.on_refresh.take();
+                    m.on_load_more.take();
+                    m.on_selection.take();
+                }
+            });
+        }
         let weak = Rc::downgrade(&me);
         me.scroller.connect_edge_overshot(move |_, pos| {
             if pos == gtk::PositionType::Top {
@@ -610,6 +621,7 @@ impl MessageList {
 fn clear_list(l: &gtk::ListBox) {
     while let Some(c) = l.first_child() {
         l.remove(&c);
+        crate::ui::release::removed(&c);
     }
 }
 

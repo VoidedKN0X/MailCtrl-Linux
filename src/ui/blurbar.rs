@@ -15,6 +15,15 @@
 //! same as the full blur at a fraction of the cost. That small texture is only made again when the
 //! page under the bar changed (scrolling, loading), not when the bar itself redraws.
 //!
+//! Moving content (v5): making that texture costs a GPU round trip (render_texture waits for the
+//! GPU), which is cheap over a list but halves the frame rate under a panning map, whatever the
+//! texture's size. A bar whose content mostly moves sideways gets a tracker ([BlurBar::set_tracker]:
+//! where the content is now, and a key that changes when it changes otherwise, e.g. the zoom). Such a
+//! bar blurs its whole source once and, while the content moves, only shifts that blurred texture
+//! with it (the edges stretched where it no longer reaches), blurring again once the motion stops
+//! (150 ms), or at most every 500 ms when the shifted texture no longer covers a third of the bar or the
+//! key changed. Bars without a tracker work as before.
+//!
 //! The source widget gets the `ctrl-blur-source` CSS class: style it with the page background
 //! (`.ctrl-blur-source { background-color: var(--window-bg-color); }`), like Haze's
 //! backgroundColor, or a see-through page would show through sharp. REQUIRED as well: every app
@@ -24,9 +33,10 @@
 //!
 //! With the cairo renderer, "Reduce transparency", or when frames get slow while it blurs, it falls
 //! back to the solid bar (the `solid` CSS class on the bar). Test builds (`testhooks` feature):
-//! `CTRL_BLUR=0` (no blur), `CTRL_BLUR_RADIUS=<dp>`, `CTRL_BLUR_DOWNSCALE=<n>`.
+//! `CTRL_BLUR=0` (no blur), `CTRL_BLUR_RADIUS=<dp>`, `CTRL_BLUR_DOWNSCALE=<n>`, `CTRL_BLUR_TRACK=0`
+//! (trackers ignored).
 //!
-//! Canonical version: see CHANGES in the shared canonical-blur folder (this is v4).
+//! Canonical version: see CHANGES in the shared canonical-blur folder (this is v5).
 //!
 //! Reusable and identical in every Ctrl app: `BlurBar::new(&bar, &content, 999.0, false)`; style
 //! `.solid` on the bar for the fallback.
@@ -108,6 +118,25 @@ fn downscale() -> f32 {
 /// more than half of it: a slow timer animation under the bar (20 fps) isn't slow drawing.
 const SLOW_MS: f64 = 28.0;
 
+/// A tracked bar's content counts as moving while it changes again within this time (µs), and it is
+/// blurred again this long after it stopped.
+const SETTLE_US: i64 = 150_000;
+/// While moving, blurring again at most this often (µs), when the shifted texture no longer covers
+/// enough of the bar or the content changed otherwise.
+const MOVING_REBLUR_US: i64 = 500_000;
+
+/// Where a tracked bar's content is (logical px, moving with it) and a key that changes when the
+/// content changes in another way than moving (zoom, rotation). None: not trackable now.
+pub type Tracker = dyn Fn() -> Option<(f64, f64, u64)>;
+
+/// The blurred texture, the region it covers (bar coordinates) and, for tracked bars, where the
+/// content was and its key when it was made.
+pub struct Cached {
+    pub tex: gdk::Texture,
+    pub region: graphene::Rect,
+    pub at: Option<(f64, f64, u64)>,
+}
+
 mod imp {
     use super::*;
 
@@ -124,9 +153,17 @@ mod imp {
         pub paint_start: Cell<i64>,
         pub dirty: Cell<bool>,
         /// The blurred strip (small) and where it goes (bar coordinates).
-        pub cache: RefCell<Option<(gdk::Texture, graphene::Rect)>>,
+        pub cache: RefCell<Option<Cached>>,
         /// The page under the bar changed since the strip was made.
         pub stale: Cell<bool>,
+        /// Moving content ([BlurBar::set_tracker]).
+        pub tracker: RefCell<Option<std::rc::Rc<Tracker>>>,
+        /// When the content last changed and when it was last blurred (µs, monotonic).
+        pub last_change: Cell<i64>,
+        pub last_blur: Cell<i64>,
+        /// A settle check is pending.
+        pub settling: Cell<bool>,
+        pub size: Cell<(i32, i32)>,
     }
 
     #[glib::object_subclass]
@@ -154,7 +191,7 @@ mod imp {
             if let Some((b, region, tex)) = obj.active().then(|| obj.blurred()).flatten() {
                 let r = self.corner.get().min(b.height() / 2.0).min(b.width() / 2.0);
                 s.push_rounded_clip(&gsk::RoundedRect::from_rect(b, r));
-                s.append_scaled_texture(&tex, gsk::ScalingFilter::Linear, &region);
+                super::draw_covering(s, &tex, &region, &b);
                 s.pop();
                 self.dirty.set(true);
             }
@@ -167,7 +204,9 @@ mod imp {
 
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
-            self.stale.set(true);
+            if self.size.replace((width, height)) != (width, height) {
+                self.stale.set(true);
+            }
         }
 
         fn realize(&self) {
@@ -234,10 +273,7 @@ impl BlurBar {
         // The page under the bar changed (scrolling, loading): blur it again.
         p.connect_invalidate_contents(move |_| {
             if let Some(b) = w.upgrade() {
-                b.imp().stale.set(true);
-                if b.active() {
-                    b.queue_draw();
-                }
+                b.content_changed();
             }
         });
         imp.paintable.replace(Some(p));
@@ -246,29 +282,107 @@ impl BlurBar {
         b
     }
 
+    /// Content that moves (a map): `f` says where the content is now (logical px, moving with it:
+    /// after a pan 10 px to the right it returns 10 more in x) and a key that changes when the
+    /// content changes in another way (zoom, rotation); None when it can't say (another page shows).
+    /// The bar then only shifts its blurred texture while the content moves (see the module docs).
+    #[allow(dead_code)]
+    pub fn set_tracker(&self, f: impl Fn() -> Option<(f64, f64, u64)> + 'static) {
+        // Test builds: CTRL_BLUR_TRACK=0 blurs every change again (as before v5), to compare.
+        if test_value("CTRL_BLUR_TRACK") == Some(0.0) {
+            return;
+        }
+        self.imp().tracker.replace(Some(std::rc::Rc::new(f)));
+        self.imp().stale.set(true);
+        self.queue_draw();
+    }
+
+    fn track(&self) -> Option<(f64, f64, u64)> {
+        let t = self.imp().tracker.borrow().clone()?;
+        t()
+    }
+
+    /// The page under the bar changed.
+    fn content_changed(&self) {
+        let imp = self.imp();
+        if !self.active() {
+            imp.stale.set(true);
+            return;
+        }
+        // Untracked, or the tracker can't say now (another page shows): blurred again.
+        let Some(at) = self.track() else {
+            imp.stale.set(true);
+            self.queue_draw();
+            return;
+        };
+        let now = glib::monotonic_time();
+        let prev = imp.last_change.replace(now);
+        let moved = imp.cache.borrow().as_ref().and_then(|c| c.at).is_some_and(|then| then != at);
+        if now - prev > SETTLE_US && !moved {
+            // A change at rest (a tile loaded): blurred again right away.
+            imp.stale.set(true);
+        } else if !imp.settling.replace(true) {
+            // Moving: the texture follows; blurred again once it stops.
+            let w = self.downgrade();
+            glib::timeout_add_local(std::time::Duration::from_micros(SETTLE_US as u64), move || {
+                let Some(b) = w.upgrade() else { return glib::ControlFlow::Break };
+                let imp = b.imp();
+                if glib::monotonic_time() - imp.last_change.get() < SETTLE_US - 5_000 {
+                    return glib::ControlFlow::Continue;
+                }
+                imp.settling.set(false);
+                imp.stale.set(true);
+                b.queue_draw();
+                glib::ControlFlow::Break
+            });
+        }
+        self.queue_draw();
+    }
+
     /// The bar's shape, the region the blurred strip covers (bar coordinates) and the strip, made
-    /// again only when the page under it changed.
+    /// again only when the page under it changed (for tracked bars: shifted while it moves).
     fn blurred(&self) -> Option<(graphene::Rect, graphene::Rect, gdk::Texture)> {
         let imp = self.imp();
         let b = self.shape()?.compute_bounds(self)?;
         if b.width() <= 0.0 || b.height() <= 0.0 {
             return None;
         }
+        let src = imp.source.upgrade()?;
+        let origin = src.compute_point(self, &graphene::Point::new(0.0, 0.0))?;
         let rad = gsk_radius(radius());
         let d = downscale();
-        // The bar plus a texel each side (linear filtering at the edge). The blur still reads the
-        // page around it: GSK renders the blur's input beyond the viewport by the blur's reach.
-        let (x, y) = ((b.x() - d).floor(), (b.y() - d).floor());
-        let (w, h) = (((b.width() + 2.0 * d) / d).ceil().max(1.0), ((b.height() + 2.0 * d) / d).ceil().max(1.0));
+        let now_at = self.track();
+        // Tracked: the whole source, so the texture can follow the content. Otherwise the bar plus a
+        // texel each side (linear filtering at the edge). The blur still reads the page around it:
+        // GSK renders the blur's input beyond the viewport by the blur's reach.
+        let (x, y, w, h) = if now_at.is_some() {
+            let (x, y) = (origin.x().floor(), origin.y().floor());
+            (x, y, ((src.width() as f32 + 1.0) / d).ceil().max(1.0), ((src.height() as f32 + 1.0) / d).ceil().max(1.0))
+        } else {
+            let (x, y) = ((b.x() - d).floor(), (b.y() - d).floor());
+            (x, y, ((b.width() + 2.0 * d) / d).ceil().max(1.0), ((b.height() + 2.0 * d) / d).ceil().max(1.0))
+        };
         // Whole small pixels, so the strip maps back exactly.
         let region = graphene::Rect::new(x, y, w * d, h * d);
-        let cached = if imp.stale.get() { None } else { imp.cache.borrow().as_ref().filter(|(_, at)| *at == region).map(|(tex, _)| tex.clone()) };
-        if let Some(tex) = cached {
-            return Some((b, region, tex));
+        if !imp.stale.get() {
+            let now = glib::monotonic_time();
+            let reuse = imp.cache.borrow().as_ref().filter(|c| c.region == region).and_then(|c| match (c.at, now_at) {
+                (None, None) => Some((c.region, c.tex.clone())),
+                (Some(then), Some(at)) => {
+                    let same_key = then.2 == at.2;
+                    let shifted = if same_key { c.region.offset_r((at.0 - then.0) as f32, (at.1 - then.1) as f32) } else { c.region };
+                    let covered = shifted.intersection(&b).map(|i| i.width() * i.height()).unwrap_or(0.0) / (b.width() * b.height());
+                    // Moving: keep following unless it no longer fits (and then not too often).
+                    let ok = (same_key && covered > 0.67) || now - imp.last_blur.get() < MOVING_REBLUR_US;
+                    ok.then(|| (shifted, c.tex.clone()))
+                }
+                _ => None,
+            });
+            if let Some((r, tex)) = reuse {
+                return Some((b, r, tex));
+            }
         }
-        let src = imp.source.upgrade()?;
         let p = imp.paintable.borrow().clone()?;
-        let origin = src.compute_point(self, &graphene::Point::new(0.0, 0.0))?;
         let renderer = self.native().and_then(|n| n.renderer())?;
         // The page under the region, at 1/d size, blurred there with radius/d.
         let ss = gtk::Snapshot::new();
@@ -285,8 +399,9 @@ impl BlurBar {
         ss.pop();
         let node = ss.to_node()?;
         let tex = renderer.render_texture(&node, Some(&graphene::Rect::new(0.0, 0.0, w, h)));
-        imp.cache.replace(Some((tex.clone(), region)));
+        imp.cache.replace(Some(Cached { tex: tex.clone(), region, at: now_at }));
         imp.stale.set(false);
+        imp.last_blur.set(glib::monotonic_time());
         Some((b, region, tex))
     }
 
@@ -368,4 +483,43 @@ pub fn enabled() -> bool {
 fn disable_for_good() {
     HARD.with(|h| h.set(true));
     set_enabled(false);
+}
+
+/// Draws the blurred texture over `region`, and where that no longer covers the bar (`b`, a tracked
+/// texture shifted with its content), stretches its edge texels out to the bar's edges.
+fn draw_covering(s: &gtk::Snapshot, tex: &gdk::Texture, region: &graphene::Rect, b: &graphene::Rect) {
+    let f = gsk::ScalingFilter::Linear;
+    s.append_scaled_texture(tex, f, region);
+    let (tw, th) = (region.width() / tex.width() as f32, region.height() / tex.height() as f32);
+    let (rx0, ry0, rx1, ry1) = (region.x(), region.y(), region.x() + region.width(), region.y() + region.height());
+    let (bx0, by0, bx1, by1) = (b.x(), b.y(), b.x() + b.width(), b.y() + b.height());
+    // The edge column/row, `gap` wide, stretched over the gap (the texture scaled so that one texel
+    // spans the gap; clamped sampling repeats the edge texel).
+    let side = |clip: graphene::Rect, at: graphene::Rect| {
+        if clip.width() > 0.0 && clip.height() > 0.0 {
+            s.push_clip(&clip);
+            s.append_scaled_texture(tex, f, &at);
+            s.pop();
+        }
+    };
+    let (w, h) = (tex.width() as f32, tex.height() as f32);
+    let (cy0, cy1) = (by0.max(ry0), by1.min(ry1));
+    if bx0 < rx0 {
+        // Texel 0 spans bx0 .. rx0 + one texel.
+        let k = rx0 - bx0 + tw;
+        side(graphene::Rect::new(bx0, cy0, rx0 - bx0, cy1 - cy0), graphene::Rect::new(bx0, ry0, w * k, region.height()));
+    }
+    if bx1 > rx1 {
+        let k = bx1 - rx1 + tw;
+        side(graphene::Rect::new(rx1, cy0, bx1 - rx1, cy1 - cy0), graphene::Rect::new(bx1 - w * k, ry0, w * k, region.height()));
+    }
+    let (cx0, cx1) = (bx0.max(rx0), bx1.min(rx1));
+    if by0 < ry0 {
+        let k = ry0 - by0 + th;
+        side(graphene::Rect::new(cx0, by0, cx1 - cx0, ry0 - by0), graphene::Rect::new(rx0, by0, region.width(), h * k));
+    }
+    if by1 > ry1 {
+        let k = by1 - ry1 + th;
+        side(graphene::Rect::new(cx0, ry1, cx1 - cx0, by1 - ry1), graphene::Rect::new(rx0, by1 - h * k, region.width(), h * k));
+    }
 }

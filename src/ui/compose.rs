@@ -743,7 +743,7 @@ fn refresh_crypto(fm: &Rc<Form>) {
     if own_key.is_some() || own_cert.is_some() || encrypt || sign {
         let row = hbox(8);
         let chip = |label_text: &str, icon: &str, on: bool, f: Box<dyn Fn(bool)>| {
-            let c = adw::ButtonContent::builder().label(label_text).icon_name(icon).build();
+            let c = adw::ButtonContent::builder().can_shrink(true).label(label_text).icon_name(icon).build();
             let b = gtk::ToggleButton::builder().child(&c).css_classes(["chip"]).active(on).build();
             b.connect_toggled(move |b| f(b.is_active()));
             b

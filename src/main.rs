@@ -145,6 +145,8 @@ fn main() -> glib::ExitCode {
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::IconTheme::for_display(&display).add_resource_path("/com/vknxworks/MailCtrl/icons");
         }
+        #[cfg(feature = "testhooks")]
+        ui::soak::font("MAILCTRL_TEST_FONT");
         events::start();
         let p = data::prefs::load();
         theme::init("/com/vknxworks/MailCtrl", &p.theme, p.wallpaper_colour, p.reduce_transparency);

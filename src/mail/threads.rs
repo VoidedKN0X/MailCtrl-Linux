@@ -14,9 +14,9 @@ const PREFIXES: [&str; 12] = ["re", "fwd", "fw", "aw", "antw", "wg", "tr", "sv",
 
 /// Strips one answer/forward prefix ("Re:", "Fwd[2]:"), or None when there's none.
 fn strip_prefix(s: &str) -> Option<&str> {
-    let lower = s.to_lowercase();
     for p in PREFIXES {
-        if !lower.starts_with(p) {
+        // Compared in place: offsets in a lowercased copy needn't match the original (non-ASCII).
+        if !s.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)) {
             continue;
         }
         let mut rest = &s[p.len()..];
@@ -119,6 +119,14 @@ pub fn group(items: &[MessageHeader]) -> Vec<Vec<MessageHeader>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn strip_prefix_non_ascii() {
+        // A subject starting with a character whose lowercase is longer, or that lowercases to ASCII.
+        assert_eq!(super::strip_prefix("\u{130}re: x"), None);
+        assert_eq!(super::strip_prefix("\u{212A}re"), None);
+        assert!(super::strip_prefix("RE: x").is_some());
+    }
+
     use super::*;
 
     fn h(uid: u32, subject: &str, id: Option<&str>, refs: &[&str]) -> MessageHeader {
