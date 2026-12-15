@@ -154,12 +154,14 @@ button.suggested-action.pill.write-fab { background: var(--accent-bg-color); col
 .swatch { border-radius: 10px; min-width: 36px; min-height: 36px; padding: 0; }
 .swatch.selected { outline: 2px solid var(--window-fg-color); outline-offset: 2px; }
 
-/* Easter egg (0.14): inbox zero, a small island that bobs 6 up and down and rocks 2 degrees, 1.8 s each way. */
+/* Easter egg (0.14): inbox zero, a small island that bobs 6 up and down and rocks 2 degrees, 1.8 s each way.
+   Three times when it shows, then it rests: drawn on every frame, the big emoji kept a quarter of a core
+   busy (27% CPU, 266 wake-ups a second) for as long as the empty inbox stayed open. */
 @keyframes island-bob {
   from { transform: translateY(-6px) rotate(-2deg); }
   to { transform: translateY(6px) rotate(2deg); }
 }
-.island { font-size: 48pt; margin: 8px 0; animation: island-bob 1800ms ease-in-out infinite alternate; }
+.island { font-size: 48pt; margin: 8px 0; animation: island-bob 1800ms ease-in-out 6 alternate; }
 .egg-title { font-size: 15pt; font-weight: 600; }
 
 /* App lock */
