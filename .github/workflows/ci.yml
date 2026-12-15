@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   tests:
-    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-tests.yml@5b27c4678f0941a8bda08dd0f48c6b6ced546911 # main
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-tests.yml@446de2d0fb4001dc9bcf948222d038980e7b53bf # main
     permissions:
       contents: read
     with:
@@ -34,7 +34,7 @@ jobs:
   release:
     needs: tests
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@5b27c4678f0941a8bda08dd0f48c6b6ced546911 # main
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@446de2d0fb4001dc9bcf948222d038980e7b53bf # main
     permissions:
       contents: write      # the release and its tag
       id-token: write      # signing the build provenance attestation
