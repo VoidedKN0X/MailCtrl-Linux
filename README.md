@@ -8,6 +8,16 @@ native GTK text.
 
 ## Install on your phone (postmarketOS / Alpine, aarch64)
 
+**With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:
+
+```sh
+sudo apk add mailctrl
+```
+
+It installs in `/usr` with everything it needs, and updates with the rest of the system (`sudo apk upgrade`, or GNOME Software's updates).
+
+**Or by hand, from a release:**
+
 Download `MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` from the
 [latest release](https://github.com/VoidedKN0X/MailCtrl-Linux/releases/latest), then on the phone:
 
