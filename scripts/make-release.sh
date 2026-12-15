@@ -8,7 +8,7 @@ sh scripts/build-phone.sh --release
 R=target/release-pkg/MailCtrl-Linux-$V-aarch64-alpine
 rm -rf "$R"; mkdir -p "$R"
 cp target/aarch64-unknown-linux-musl/release/mailctrl "$R/"
-cp data/com.vknxworks.MailCtrl.desktop data/icons/com.vknxworks.MailCtrl.png LICENSE "$R/"
+cp data/com.vknxworks.MailCtrl.desktop data/com.vknxworks.MailCtrl.metainfo.xml data/icons/com.vknxworks.MailCtrl.png LICENSE "$R/"
 cat > "$R/install.sh" <<'INST'
 #!/bin/sh
 # Installs MailCtrl for the current user (no root). Run on the phone:  sh install.sh

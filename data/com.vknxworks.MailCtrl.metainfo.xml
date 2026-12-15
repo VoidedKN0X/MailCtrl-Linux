@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.vknxworks.MailCtrl</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>MailCtrl</name>
+  <summary>Your email over IMAP and SMTP, private and Google-free</summary>
+  <developer id="com.vknxworks">
+    <name>VKNXWorks</name>
+  </developer>
+  <description>
+    <p>MailCtrl is a private, Google-free email app that talks straight to your own mail servers over IMAP and SMTP. HTML mail is turned into native text, without a web browser engine.</p>
+    <p>It is the Linux version of MailCtrl for Android. Written natively in Rust with GTK 4 and libadwaita for postmarketOS and other Linux phones with Phosh: no Android runtime, no emulation, no web view.</p>
+    <ul>
+      <li>Several accounts, all inboxes and all your folders</li>
+      <li>Conversations, with mail read safely</li>
+      <li>Write, reply and forward, with drafts and send later</li>
+      <li>Archive, delete, flag, move and search on the server</li>
+      <li>New-mail notifications, also instant through ntfy</li>
+      <li>OpenPGP and S/MIME built in</li>
+      <li>App lock and settings backup</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.vknxworks.MailCtrl.desktop</launchable>
+  <url type="homepage">https://github.com/VoidedKN0X/MailCtrl-Linux</url>
+  <url type="bugtracker">https://github.com/VoidedKN0X/MailCtrl-Linux/issues</url>
+  <url type="vcs-browser">https://github.com/VoidedKN0X/MailCtrl-Linux</url>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+  </categories>
+  <provides>
+    <binary>mailctrl</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>touch</control>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.6" date="2026-12-15">
+      <description>
+        <p>Full review: memory leaks fixed, lower idle battery use, smoother scrolling with the Android blur, text grows with the system text size, no keyboard popping up on page open, a "Run in the background" switch where the app can run in the background, translations and dates in your language, and many smaller look and stability fixes.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.6</url>
+    </release>
+    <release version="1.0.5" date="2026-12-14">
+      <description>
+        <p>Can hand its notifications to NtfyCtrl, the shared ntfy service: one small background process for all Ctrl apps instead of each app staying resident. Notifications look exactly the same. Without NtfyCtrl the app works on its own as before.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.5</url>
+    </release>
+    <release version="1.0.4" date="2026-12-14">
+      <description>
+        <p>Screens line up with the Android app: content and top bars 20 px from both edges, no doubled top bar padding.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.4</url>
+    </release>
+    <release version="1.0.3" date="2026-12-14">
+      <description>
+        <p>The Ctrl Tonal look of the Android app: colours from one tone (colour from the system accent by default), floating tab bar, new cards, switches and top bars, new app icon, system fonts. Unread ring with sweep and glow; the inbox-zero island bobs.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.3</url>
+    </release>
+    <release version="1.0.2" date="2026-12-14">
+      <description>
+        <p>A missing icon was replaced with the phone's own.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.2</url>
+    </release>
+    <release version="1.0.1" date="2026-12-13">
+      <description>
+        <p>A keyring that failed to answer could make the app replace its encryption key (losing saved data) or stop the app PIN from working; now it waits and asks you to unlock the keyring.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.1</url>
+    </release>
+    <release version="1.0.0" date="2026-12-13">
+      <description>
+        <p>First release.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.0</url>
+    </release>
+  </releases>
+</component>
