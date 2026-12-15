@@ -283,7 +283,7 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
     }
     let content = scrolled(&col);
     if first {
-        return adw::NavigationPage::builder().title(t("Add your mail")).tag("setup").child(&content).build();
+        return adw::NavigationPage::builder().title(t("Add your mail")).child(&content).build();
     }
     crate::ui::you::sub_page(if editing { t("Account") } else { t("Add account") }, &content)
 }

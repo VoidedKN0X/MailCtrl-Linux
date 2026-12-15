@@ -6,7 +6,7 @@
 //! transition), or a closed dialog has left the window, the signal handlers on its widgets, their
 //! event controllers, scroll adjustments and list factories are dropped, which breaks those cycles;
 //! nothing on it is shown or used again. Rows and content an app removes to build anew go the same
-//! way ([removed]). Identical in every Ctrl app.
+//! way ([removed]). Identical in every Ctrl app (v2: rows' activatable widgets, see README).
 
 use adw::prelude::*;
 use gtk::glib;
@@ -126,6 +126,15 @@ pub fn release(w: &gtk::Widget) {
     };
     if let Some(f) = factory {
         drop_handlers(&f);
+    }
+    // A row's activatable widget (a switch or check an AdwActionRow toggles; AdwSwitchRow's own):
+    // the row watches it by handler id and disconnects those itself when it goes, which logged a
+    // GLib-CRITICAL once they had been dropped here. The row lets go of it first (that disconnects
+    // them cleanly), then the widget's own handlers go like any other's.
+    if let Some(row) = w.ancestor(adw::ActionRow::static_type()).and_downcast::<adw::ActionRow>() {
+        if row.activatable_widget().as_ref() == Some(w) {
+            row.set_activatable_widget(gtk::Widget::NONE);
+        }
     }
     // What the app ties to the screen's end (tie, on_close) goes first.
     w.emit_by_name::<()>("destroy", &[]);
