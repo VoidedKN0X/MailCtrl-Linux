@@ -211,8 +211,13 @@ pub enum PinResult {
     LockedOut,
 }
 
+/// One PIN check at a time: a second try (say, Enter on a keyboard while the first is still being
+/// checked) waits its turn, and then sees the wait a wrong PIN before it may have started.
+static PIN_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Checks [pin] (slow on purpose). Every try is counted before it's checked.
 pub async fn unlock_with_pin(pin: String) -> PinResult {
+    let _gate = PIN_GATE.lock().await;
     if lockout_remaining() > 0 {
         return PinResult::LockedOut;
     }
