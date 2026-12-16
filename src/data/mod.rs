@@ -7,6 +7,7 @@ pub mod cache;
 pub mod drafts;
 pub mod later;
 pub mod lists;
+pub mod guard;
 pub mod lock;
 pub mod pgpkeys;
 pub mod prefs;

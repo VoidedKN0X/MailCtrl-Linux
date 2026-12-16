@@ -80,9 +80,10 @@ impl MessageList {
         col.append(&rows_box);
         col.append(&empty_holder);
         col.append(&spinner_bottom);
-        // Room for the tab bar and the Write button.
+        // Room for the tab bar and the Write button above it (92 + 56 tall), so the last message
+        // scrolls clear of both.
         let pad = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        pad.set_size_request(-1, 112);
+        pad.set_size_request(-1, 156);
         col.append(&pad);
         let clamp = adw::Clamp::builder().maximum_size(720).child(&col).build();
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();

@@ -38,5 +38,7 @@
  "{n} hour ago": "il y a {n} heure",
  "{n} hours ago": "il y a {n} heures",
  "{n} minute ago": "il y a {n} minute",
- "{n} minutes ago": "il y a {n} minutes"
+ "{n} minutes ago": "il y a {n} minutes",
+ "Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)": "Saisissez votre serveur ntfy ci-dessous (le vôtre, ou un serveur public comme https://ntfy.sh)",
+ "“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "« Aucune » n'est autorisée que pour un serveur de votre propre réseau ou VPN (une adresse privée). Choisissez SSL/TLS ou STARTTLS pour {host}."
 }

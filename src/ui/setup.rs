@@ -528,6 +528,11 @@ fn submit(fm: &Rc<Form>) {
         return show_error(fm, t("Enter the address of your hydroxide or Proton Mail Bridge server below."));
     }
     let Some(a) = build(fm) else { return };
+    if let Some(host) = accounts::refused_unencrypted(&a, fm.existing.as_ref()) {
+        fm.show_servers.set(true);
+        refresh(fm);
+        return show_error(fm, &crate::i18n::f("“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.", &[("host", &host)]));
+    }
     let password = fm.password.text().to_string();
     let needs_test = match &fm.existing {
         None => true,

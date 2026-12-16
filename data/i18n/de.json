@@ -613,5 +613,7 @@
 "{n} unread": "{n} ungelesen",
 "{n} year": "{n} Jahr",
 "{n} years": "{n} Jahre",
-"{scheduled} to send later, {snoozed} snoozed": "{scheduled} später zu senden, {snoozed} zurückgestellt"
+"{scheduled} to send later, {snoozed} snoozed": "{scheduled} später zu senden, {snoozed} zurückgestellt",
+"Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)": "Gib unten deinen ntfy-Server ein (deinen eigenen oder einen öffentlichen wie https://ntfy.sh)",
+"“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "„Keine“ ist nur für einen Server in deinem eigenen Netzwerk oder VPN erlaubt (eine private Adresse). Wähle SSL/TLS oder STARTTLS für {host}."
 }

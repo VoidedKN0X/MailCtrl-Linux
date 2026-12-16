@@ -38,5 +38,7 @@
  "{n} hour ago": "{n} uur geleden",
  "{n} hours ago": "{n} uur geleden",
  "{n} minute ago": "{n} minuut geleden",
- "{n} minutes ago": "{n} minuten geleden"
+ "{n} minutes ago": "{n} minuten geleden",
+ "Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)": "Geef hieronder je ntfy-server in (je eigen server, of een openbare zoals https://ntfy.sh)",
+ "“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "“Geen” is alleen toegestaan voor een server op je eigen netwerk of VPN (een privéadres). Kies SSL/TLS of STARTTLS voor {host}."
 }

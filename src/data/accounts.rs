@@ -174,6 +174,44 @@ pub fn domain_of(email: &str) -> String {
     email.rsplit_once('@').map(|(_, d)| d.trim().to_lowercase()).unwrap_or_default()
 }
 
+const LOCAL_SUFFIXES: [&str; 5] = [".lan", ".local", ".home.arpa", ".internal", ".ts.net"];
+
+/// A host that can only be on your own network, your tailnet or this phone: a private or loopback
+/// address, a name without a dot, or a name ending in .lan, .local, .home.arpa, .internal or
+/// .ts.net. Only such servers may be used without encryption ("None").
+pub fn is_private_host(host: &str) -> bool {
+    let h = host.trim().trim_matches(['[', ']']).to_lowercase();
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v) => {
+                let [a, b, ..] = v.octets();
+                a == 10 || a == 127 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && (64..=127).contains(&b))
+            }
+            std::net::IpAddr::V6(v) => {
+                let s = v.segments();
+                v.is_loopback() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    if !h.contains('.') {
+        return !h.is_empty();
+    }
+    LOCAL_SUFFIXES.iter().any(|s| h.ends_with(s))
+}
+
+/// The server of `new` that would be used without encryption on a public address, unless the
+/// account was already set up that way (`old`): what is saved keeps working, with its warning.
+pub fn refused_unencrypted(new: &Account, old: Option<&Account>) -> Option<String> {
+    let bad = |s: &ServerConfig, o: Option<&ServerConfig>| s.security == Security::None && !is_private_host(&s.host) && o != Some(s);
+    if bad(&new.imap, old.map(|o| &o.imap)) {
+        Some(new.imap.host.clone())
+    } else if bad(&new.smtp, old.map(|o| &o.smtp)) {
+        Some(new.smtp.host.clone())
+    } else {
+        None
+    }
+}
+
 const PROTON: [&str; 4] = ["proton.me", "protonmail.com", "protonmail.ch", "pm.me"];
 
 pub fn is_proton(email: &str) -> bool {
@@ -448,4 +486,26 @@ pub async fn drop_sealed() {
         }
     }
     forget_secrets();
+}
+
+#[cfg(test)]
+mod private_host_tests {
+    use super::*;
+
+    #[test]
+    fn only_private_servers_go_unencrypted() {
+        for h in ["127.0.0.1", "10.1.2.3", concat!("192.", "168.0.9"), "172.16.4.1", "100.100.1.1", "::1", "[fd00::1]", "bridge", "mail.lan", "nas.local", "box.tailnet.ts.net"] {
+            assert!(is_private_host(h), "{h}");
+        }
+        for h in ["8.8.8.8", "172.32.0.1", "mail.example.org", "100.128.0.1", "2001:db8::1", ""] {
+            assert!(!is_private_host(h), "{h}");
+        }
+        let server = |host: &str, security| ServerConfig { host: host.into(), port: 143, security, username: "u".into() };
+        let mut a = Account { imap: server("mail.example.org", Security::None), smtp: server("mail.example.org", Security::Ssl), ..Default::default() };
+        assert_eq!(refused_unencrypted(&a, None).as_deref(), Some("mail.example.org"));
+        // Already saved that way: keeps working.
+        assert_eq!(refused_unencrypted(&a, Some(&a.clone())), None);
+        a.imap = server("10.0.0.5", Security::None);
+        assert_eq!(refused_unencrypted(&a, None), None);
+    }
 }

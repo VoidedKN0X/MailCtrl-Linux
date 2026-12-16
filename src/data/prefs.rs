@@ -121,7 +121,8 @@ impl Default for Prefs {
             notify_interval: 15,
             notification_content: None,
             push_enabled: false,
-            ntfy_server: "https://ntfy.sh".into(),
+            // No server until you enter one: nothing is sent to someone else's service unasked.
+            ntfy_server: String::new(),
             ntfy_topic: String::new(),
             idle: false,
             remote_content: RemoteContent::Ask,
@@ -177,9 +178,6 @@ pub fn load() -> Prefs {
         v.pgp_passphrase = 300;
     }
     v.undo_send = v.undo_send.min(60);
-    if v.ntfy_server.trim().is_empty() {
-        v.ntfy_server = "https://ntfy.sh".into();
-    }
     if let Some(m) = modified {
         CACHE.with(|c| c.replace(Some((m, v.clone()))));
     }

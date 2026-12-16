@@ -29,6 +29,12 @@ impl Pad {
     fn show_pin(&self) {
         let n = self.pin.borrow().len();
         self.dots.set_label(&if n == 0 { "·".repeat(PIN_MIN) } else { "●".repeat(n) });
+        // More than nine dots are drawn smaller, so a PIN of the longest kind still fits a narrow phone.
+        if n > 9 {
+            self.dots.add_css_class("pin-dots-long");
+        } else {
+            self.dots.remove_css_class("pin-dots-long");
+        }
         self.ok.set_visible(n >= PIN_MIN);
         self.finger.set_visible(n < PIN_MIN && self.finger.widget_name() == "on");
     }

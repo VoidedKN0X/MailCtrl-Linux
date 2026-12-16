@@ -113,6 +113,8 @@ fn build(win: &Window, col: &gtk::Box) {
     let status = bg::push_status();
     let push_sub = if !p.push_enabled {
         t("Your server wakes MailCtrl through ntfy when mail arrives").to_string()
+    } else if p.ntfy_server.trim().is_empty() {
+        t("Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)").to_string()
     } else {
         match status {
             PushStatus::Failed(e) => f("ntfy temporarily unavailable: its server can't be reached. Your address stays the same, and background checks keep running. ({reason})", &[("reason", &e)]),

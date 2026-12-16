@@ -34,9 +34,13 @@
 //! With the cairo renderer, "Reduce transparency", or when frames get slow while it blurs, it falls
 //! back to the solid bar (the `solid` CSS class on the bar). Test builds (`testhooks` feature):
 //! `CTRL_BLUR=0` (no blur), `CTRL_BLUR_RADIUS=<dp>`, `CTRL_BLUR_DOWNSCALE=<n>`, `CTRL_BLUR_TRACK=0`
-//! (trackers ignored).
+//! (trackers ignored), `CTRL_BLUR_ELSEWHERE=0` (set_elsewhere ignored).
 //!
-//! Canonical version: see CHANGES in the shared canonical-blur folder (this is v5).
+//! A page that animates away from the bar (v6): [BlurBar::set_elsewhere] lets the app say that a
+//! change lies elsewhere on the page; the bar then keeps its strip and isn't drawn again for it.
+//!
+//! Canonical version: see CHANGES in the shared canonical-blur folder (this is v5 plus
+//! set_elsewhere, v6).
 //!
 //! Reusable and identical in every Ctrl app: `BlurBar::new(&bar, &content, 999.0, false)`; style
 //! `.solid` on the bar for the fallback.
@@ -125,6 +129,11 @@ const SETTLE_US: i64 = 150_000;
 /// enough of the bar or the content changed otherwise.
 const MOVING_REBLUR_US: i64 = 500_000;
 
+/// A strip kept through changes elsewhere on the page ([BlurBar::set_elsewhere]) is still blurred
+/// again this long after the first of them (µs): a change under the bar that came in the same frame
+/// as one elsewhere is never missed for longer.
+const ELSEWHERE_REBLUR_US: i64 = 1_000_000;
+
 /// Where a tracked bar's content is (logical px, moving with it) and a key that changes when the
 /// content changes in another way than moving (zoom, rotation). None: not trackable now.
 pub type Tracker = dyn Fn() -> Option<(f64, f64, u64)>;
@@ -163,6 +172,10 @@ mod imp {
         pub last_blur: Cell<i64>,
         /// A settle check is pending.
         pub settling: Cell<bool>,
+        /// Says whether the change just made to the page lies elsewhere ([BlurBar::set_elsewhere]).
+        pub elsewhere: RefCell<Option<std::rc::Rc<dyn Fn() -> bool>>>,
+        /// The check after changes elsewhere is pending.
+        pub elsewhere_check: Cell<bool>,
         pub size: Cell<(i32, i32)>,
     }
 
@@ -297,6 +310,21 @@ impl BlurBar {
         self.queue_draw();
     }
 
+    /// A page with an animation of its own away from the bar (a moving sky at the top of a list):
+    /// `f` is asked at every change of the page and says whether that change lies elsewhere, not
+    /// under the bar (or within the blur's reach of it). For those the bar keeps its strip and
+    /// isn't drawn again at all, so the animation's frames cost nothing here; every other change is
+    /// blurred again at once. As a safety net the strip is made again [ELSEWHERE_REBLUR_US] after
+    /// the first skipped change (v6).
+    #[allow(dead_code)]
+    pub fn set_elsewhere(&self, f: impl Fn() -> bool + 'static) {
+        // Test builds: CTRL_BLUR_ELSEWHERE=0 blurs every change again, to compare.
+        if test_value("CTRL_BLUR_ELSEWHERE") == Some(0.0) {
+            return;
+        }
+        self.imp().elsewhere.replace(Some(std::rc::Rc::new(f)));
+    }
+
     fn track(&self) -> Option<(f64, f64, u64)> {
         let t = self.imp().tracker.borrow().clone()?;
         t()
@@ -307,6 +335,21 @@ impl BlurBar {
         let imp = self.imp();
         if !self.active() {
             imp.stale.set(true);
+            return;
+        }
+        // A change elsewhere on the page: the strip stays, and so does the bar's last frame.
+        let elsewhere = imp.elsewhere.borrow().clone();
+        if elsewhere.is_some_and(|f| f()) && !imp.stale.get() && imp.cache.borrow().is_some() {
+            if !imp.elsewhere_check.replace(true) {
+                let w = self.downgrade();
+                glib::timeout_add_local_once(std::time::Duration::from_micros(ELSEWHERE_REBLUR_US as u64), move || {
+                    if let Some(b) = w.upgrade() {
+                        b.imp().elsewhere_check.set(false);
+                        b.imp().stale.set(true);
+                        b.queue_draw();
+                    }
+                });
+            }
             return;
         }
         // Untracked, or the tracker can't say now (another page shows): blurred again.

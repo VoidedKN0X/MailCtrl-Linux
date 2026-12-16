@@ -613,5 +613,7 @@
 "{n} unread": "{n} ongelezen",
 "{n} year": "{n} jaar",
 "{n} years": "{n} jaar",
-"{scheduled} to send later, {snoozed} snoozed": "{scheduled} om later te verzenden, {snoozed} uitgesteld"
+"{scheduled} to send later, {snoozed} snoozed": "{scheduled} om later te verzenden, {snoozed} uitgesteld",
+"Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)": "Geef hieronder je ntfy-server in (je eigen server, of een openbare zoals https://ntfy.sh)",
+"“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "“Geen” is alleen toegestaan voor een server op je eigen netwerk of VPN (een privéadres). Kies SSL/TLS of STARTTLS voor {host}."
 }
