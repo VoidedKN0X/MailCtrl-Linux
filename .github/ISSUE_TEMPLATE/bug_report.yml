@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in MailCtrl doesn't work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Before you post, please remove server addresses, account names, passwords, tokens and other personal info from the text and screenshots below. This issue is public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the problem in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: app-version
+    attributes:
+      label: MailCtrl version
+      placeholder: "e.g. 1.0.4 (apk info mailctrl, or the release you downloaded)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and system
+      placeholder: "Fairphone 6, postmarketOS edge, Phosh"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Installed from
+      options:
+        - The Ctrl apk repository (apk add)
+        - A release from GitHub (install.sh)
+        - Built it myself
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or logs
+      description: Drag images in here. Please remove anything personal first.

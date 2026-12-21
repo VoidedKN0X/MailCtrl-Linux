@@ -1,0 +1,25 @@
+# Weekly, grouped update proposals: one pull request for the crates, one for the workflow actions.
+# Crates are only updated in Cargo.lock, inside what Cargo.toml allows, so a proposal never needs
+# code changes; a new major version of a crate is a decision for the maintainer.
+# Merging one never makes a release: that only happens when the version in Cargo.toml goes up.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    versioning-strategy: lockfile-only
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      crates:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]

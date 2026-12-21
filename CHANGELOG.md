@@ -1,0 +1,49 @@
+# Changelog
+
+What changed in each release of MailCtrl for Linux, newest first. Every release on the [Releases page](https://github.com/VoidedKN0X/MailCtrl-Linux/releases) has the same notes, with the download and its SHA-256.
+
+This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
+
+## v1.0.10 (2026-12-16)
+
+The app lock is harder to get around: the PIN is also tied to a secret in the phone's keyring, the lock stays on when its settings file is removed and the app locks when the phone's screen locks. A new mail server without encryption is only accepted on a home or private address (saved accounts keep working). Instant notifications no longer suggest a public push server: enter your own first. The last message in a list scrolls clear of the Write button.
+
+## v1.0.9 (2026-12-16)
+
+Final review on a real phone: layout and text fixes (labels no longer cut off, in all four languages), lower idle CPU use where found, and screenshots for GNOME Software. Details in the commits.
+
+## v1.0.8 (2026-12-15)
+
+The floating tab bar sits lower: 12 px above the bottom edge instead of higher up, with lists, mini player, buttons and toasts moved along.
+
+## v1.0.7 (2026-12-15)
+
+Fixes from a security review and testing on a real phone: the app lock checks one PIN at a time (also for Enter on a keyboard), plus app-specific fixes listed in the commits.
+
+## v1.0.6 (2026-12-15)
+
+Full review: memory leaks fixed, lower idle battery use, smoother scrolling with the Android blur, text grows with the system text size, no keyboard popping up on page open, a "Run in the background" switch where the app can run in the background, translations and dates in your language, and many smaller look and stability fixes.
+
+## v1.0.5 (2026-12-14)
+
+Can hand its notifications to NtfyCtrl, the shared ntfy service: one small background process for all Ctrl apps instead of each app staying resident. Notifications look exactly the same. Without NtfyCtrl the app works on its own as before.
+
+## v1.0.4 (2026-12-14)
+
+Screens line up with the Android app: content and top bars 20 px from both edges, no doubled top bar padding.
+
+## v1.0.3 (2026-12-14)
+
+The Ctrl Tonal look of the Android app: colours from one tone (colour from the system accent by default), floating tab bar, new cards, switches and top bars, new app icon, system fonts. Unread ring with sweep and glow; the inbox-zero island bobs.
+
+## v1.0.2 (2026-12-14)
+
+A missing icon was replaced with the phone's own.
+
+## v1.0.1 (2026-12-13)
+
+A keyring that failed to answer could make the app replace its encryption key (losing saved data) or stop the app PIN from working; now it waits and asks you to unlock the keyring.
+
+## v1.0.0 (2026-12-13)
+
+First release.

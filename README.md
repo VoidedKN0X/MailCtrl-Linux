@@ -1,6 +1,6 @@
 # MailCtrl for Linux phones
 
-[![Tests](https://github.com/VoidedKN0X/MailCtrl-Linux/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/VoidedKN0X/MailCtrl-Linux/actions/workflows/ci.yml)
+[![Tests](https://github.com/VoidedKN0X/MailCtrl-Linux/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/VoidedKN0X/MailCtrl-Linux/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/VoidedKN0X/MailCtrl-Linux?label=release)](https://github.com/VoidedKN0X/MailCtrl-Linux/releases/latest) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 A native GTK4/libadwaita version of [MailCtrl](https://github.com/VoidedKN0X/MailCtrl), the
 private, Google-free email app, for Linux phones (postmarketOS/Alpine, Phosh). Written in Rust,
@@ -11,32 +11,6 @@ native GTK text.
 ## Screenshots
 
 <p><img src="data/screenshots/1-inbox.png" width="200" alt="The inbox"> <img src="data/screenshots/2-message.png" width="200" alt="Reading a message"> <img src="data/screenshots/3-folders.png" width="200" alt="Folders"></p>
-
-## Install on your phone (postmarketOS / Alpine, aarch64)
-
-**With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:
-
-```sh
-sudo apk add mailctrl
-```
-
-It installs in `/usr` with everything it needs, and updates with the rest of the system (`sudo apk upgrade`, or GNOME Software's updates).
-
-**Or by hand, from a release:**
-
-Download `MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` from the
-[latest release](https://github.com/VoidedKN0X/MailCtrl-Linux/releases/latest), then on the phone:
-
-```sh
-sudo apk add gtk4.0 libadwaita gnome-keyring
-tar xzf MailCtrl-Linux-*-aarch64-alpine.tar.gz && cd MailCtrl-Linux-*-aarch64-alpine
-sh install.sh
-```
-
-Open MailCtrl, type your address and password and tap **Sign in**. MailCtrl checks both servers
-before saving anything. For addresses it knows that's all; for others it guesses the servers
-(`imap.` and `smtp.` plus your domain) or shows the server settings to fill in. OpenSSL's
-`libssl3`/`libcrypto3` are already on every Alpine system.
 
 ## Features
 
@@ -141,6 +115,51 @@ the background (and starts at login) to check your inboxes. For instant notifica
 A wake-up carries no mail: MailCtrl ignores what's in it and checks your servers itself.
 Notification buttons carry a secret, so other programs can't use them to touch your mail.
 
+## Install on your phone (postmarketOS / Alpine, aarch64)
+
+**With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:
+
+```sh
+sudo apk add mailctrl
+```
+
+It installs in `/usr` with everything it needs, and updates with the rest of the system (`sudo apk upgrade`, or GNOME Software's updates).
+
+**Or by hand, from a release:**
+
+Download `MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` from the
+[latest release](https://github.com/VoidedKN0X/MailCtrl-Linux/releases/latest), then on the phone:
+
+```sh
+sudo apk add gtk4.0 libadwaita gnome-keyring
+tar xzf MailCtrl-Linux-*-aarch64-alpine.tar.gz && cd MailCtrl-Linux-*-aarch64-alpine
+sh install.sh
+```
+
+Open MailCtrl, type your address and password and tap **Sign in**. MailCtrl checks both servers
+before saving anything. For addresses it knows that's all; for others it guesses the servers
+(`imap.` and `smtp.` plus your domain) or shows the server settings to fill in. OpenSSL's
+`libssl3`/`libcrypto3` are already on every Alpine system.
+
+## Built by GitHub
+
+**Built by GitHub, not on a personal computer.** Releases are built by [GitHub Actions](.github/workflows/ci.yml)
+from the code in this repository, natively on aarch64 in Alpine edge, after the tests pass; the job that
+builds has no secrets and the job that publishes runs none of the app's code.
+
+**Check a download.** Compare `sha256sum MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` with the SHA-256 in
+the release notes, and check where it was built with the [GitHub CLI](https://cli.github.com/):
+`gh attestation verify MailCtrl-Linux-<version>-aarch64-alpine.tar.gz -R VoidedKN0X/MailCtrl-Linux --signer-workflow VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml`
+(the release workflow is shared by all Ctrl apps and lives in the Ctrl apk repository).
+
+## Privacy
+
+MailCtrl has no server of its own and no analytics. It only talks to the servers and services you set up or that the app is for, and sends your data, sign-ins and keys nowhere else.
+
+## Security
+
+Found a security problem? Please don't open a public issue: [report it privately](https://github.com/VoidedKN0X/MailCtrl-Linux/security/advisories/new). [SECURITY.md](SECURITY.md) says what counts, which versions get fixes and how releases are built and protected.
+
 ## Build
 
 Building from source, the tests and the test hooks: see [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -161,17 +180,6 @@ gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps it
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
 side by side. The app icon is the Android one on its own tile (Phosh has no themed,
 monochrome icons). Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.
-
-## Built by GitHub
-
-**Built by GitHub, not on a personal computer.** Releases are built by [GitHub Actions](.github/workflows/ci.yml)
-from the code in this repository, natively on aarch64 in Alpine edge, after the tests pass; the job that
-builds has no secrets and the job that publishes runs none of the app's code.
-
-**Check a download.** Compare `sha256sum MailCtrl-Linux-<version>-aarch64-alpine.tar.gz` with the SHA-256 in
-the release notes, and check where it was built with the [GitHub CLI](https://cli.github.com/):
-`gh attestation verify MailCtrl-Linux-<version>-aarch64-alpine.tar.gz -R VoidedKN0X/MailCtrl-Linux --signer-workflow VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml`
-(the release workflow is shared by all Ctrl apps and lives in the Ctrl apk repository).
 
 ## The Ctrl series
 
@@ -231,3 +239,7 @@ Native apps for self-hosted services and everyday tools, all with the same desig
 | VaultCtrl | Bitwarden and Vaultwarden password manager | [VaultCtrl](https://github.com/VoidedKN0X/VaultCtrl) | [VaultCtrl-Linux](https://github.com/VoidedKN0X/VaultCtrl-Linux) |
 | WakeCtrl | Keep the screen awake, per app or while charging | [WakeCtrl](https://github.com/VoidedKN0X/WakeCtrl) | – |
 | WrtCtrl | Manage your OpenWrt router | [WrtCtrl](https://github.com/VoidedKN0X/WrtCtrl) | [WrtCtrl-Linux](https://github.com/VoidedKN0X/WrtCtrl-Linux) |
+
+## License
+
+MailCtrl for Linux is free software under the GNU General Public License v3 (GPL-3.0-only). See [LICENSE](LICENSE).
