@@ -110,9 +110,17 @@ fn build(win: &Window, col: &gtk::Box) {
 
     // Writing
     let g = group(Some(t("Writing")), Some(t("With Undo send, a message waits that long before it goes out, and a bar at the bottom lets you take it back. It's sent in the background when the time is up, also if you close MailCtrl meanwhile.")));
-    g.add(&switch_row(t("Suggest recipients"), Some(t("While you type, offers addresses you've sent mail to. MailCtrl never reads your contacts.")), Some("system-search-symbolic"), p.suggest_recipients, |on| {
+    let contacts = switch_row(t("Suggest from your contacts too"), Some(t("Reads names and addresses from this phone's address book while you write. Off, MailCtrl never reads your contacts.")), Some("system-users-symbolic"), p.suggest_contacts, |on| {
+        prefs::update(|p| p.suggest_contacts = on);
+        crate::data::addressbook::refresh();
+    });
+    contacts.set_sensitive(p.suggest_recipients);
+    let c2 = contacts.clone();
+    g.add(&switch_row(t("Suggest recipients"), Some(t("While you type, offers addresses you've sent mail to.")), Some("system-search-symbolic"), p.suggest_recipients, move |on| {
         prefs::update(|p| p.suggest_recipients = on);
+        c2.set_sensitive(on);
     }));
+    g.add(&contacts);
     g.add(&choice_row(
         t("Undo send"),
         prefs::UNDO_TIMES.iter().map(|n| (*n, if *n == 0 { t("Off: send at once").to_string() } else { plural(*n as i64, "{n} second", "{n} seconds", &[]) })).collect(),

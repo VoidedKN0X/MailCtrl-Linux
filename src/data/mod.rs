@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! What MailCtrl keeps on the phone.
 
+pub mod addressbook;
 pub mod accounts;
 pub mod backup;
 pub mod cache;

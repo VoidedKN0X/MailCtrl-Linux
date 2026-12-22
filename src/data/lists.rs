@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Two small encrypted lists (LocalLists.kt): the senders whose pictures always load, and the addresses
-//! you've mailed (for recipient suggestions; MailCtrl never reads your contacts).
+//! you've mailed (for recipient suggestions; those from the address book are in [super::addressbook]).
 
 use serde::{Deserialize, Serialize};
 
@@ -102,6 +102,13 @@ pub fn suggest(known: &[MailedAddress], field: &str, limit: usize) -> Vec<Mailed
     v
 }
 
+/// The people you mailed, then those of [contacts] you haven't mailed yet.
+pub fn with_contacts(mut mailed: Vec<MailedAddress>, contacts: Vec<MailedAddress>) -> Vec<MailedAddress> {
+    let have: std::collections::HashSet<String> = mailed.iter().map(|m| m.email.to_lowercase()).collect();
+    mailed.extend(contacts.into_iter().filter(|c| !have.contains(&c.email.to_lowercase())));
+    mailed
+}
+
 /// [known] with [sent] added: counted once more, with the newest name, and at most [max] kept.
 pub fn record_into(known: Vec<MailedAddress>, sent: &[Address], now: i64, max: usize) -> Vec<MailedAddress> {
     let mut list = known;
@@ -154,6 +161,11 @@ mod tests {
             MailedAddress { email: "bob@example.org".into(), name: "".into(), count: 1, last: 2 },
         ];
         assert_eq!(suggest(&k, "smi", 4).len(), 1);
+        // The address book adds only who isn't there yet, after the people you mailed.
+        let c = |email: &str| MailedAddress { email: email.into(), name: "Smithers".into(), count: 0, last: 0 };
+        let all = with_contacts(k.clone(), vec![c(&k[0].email.to_uppercase()), c("new@example.net")]);
+        assert_eq!(all.len(), k.len() + 1);
+        assert_eq!(suggest(&all, "smi", 4).last().unwrap().email, "new@example.net");
         assert_eq!(suggest(&k, "ann@example.org, b", 4)[0].email, "bob@example.org");
         assert_eq!(complete("x@y.z, an", &k[0]), "x@y.z, Ann Smith <ann@example.org>, ");
     }

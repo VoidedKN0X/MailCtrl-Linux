@@ -33,7 +33,8 @@ Everything MailCtrl for Android does, on a Linux phone:
   offers it
 - **Write, reply, reply all and forward**, with Cc and Bcc, attachments (from the file chooser or
   files opened with MailCtrl), the original attachments when forwarding, **recipient suggestions**
-  from the addresses you've mailed before, and Ctrl+Enter to send
+  from the addresses you've mailed before (and from the phone's address book, if you switch that on),
+  and Ctrl+Enter to send
 - **Drafts** kept on the phone, encrypted, so a message you started is never lost
 - **Send later** at a time you pick, **Undo send** for 5 to 30 seconds, and **Snooze** a message
   until later, all done on the phone (see below)
@@ -41,7 +42,8 @@ Everything MailCtrl for Android does, on a Linux phone:
 - **Archive, delete, flag, mark read or unread, move and junk** messages; select several with a
   long press; **swipe actions** you choose for left and right, with **Undo** for archive and delete;
   mark a whole folder read, empty Junk and Trash
-- **Search on the server** in the inbox, Sent, Archive or every folder
+- **Search** in the inbox, Sent, Archive or every folder: what's on the phone shows at once, also
+  without a connection (senders, subjects, and the text of kept messages), then the server is asked
 - **New-mail notifications** with **Mark as read** and **Delete**, from MailCtrl's own background
   checks (every 15 minutes to 3 hours), **instantly with ntfy**, or instantly over an **open
   connection (IMAP IDLE)**; **Notification content** picks sender and subject, sender only or just

@@ -405,7 +405,8 @@ fn address_field(title: &str, text: &str, suggest: bool) -> (gtk::Box, gtk::Entr
     row.append(&e);
     col.append(&row);
     if suggest {
-        // While you type, up to four addresses you've mailed before; the cross forgets one.
+        // While you type, up to four addresses you've mailed before (the cross forgets one) or, when
+        // switched on, from the phone's address book.
         let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).visible(false).build();
         col.append(&list);
         let refresh = {
@@ -414,28 +415,34 @@ fn address_field(title: &str, text: &str, suggest: bool) -> (gtk::Box, gtk::Entr
                 while let Some(c) = list.first_child() {
                     list.remove(&c);
                 }
-                let known = if prefs::load().suggest_recipients { lists::mailed() } else { vec![] };
-                let found = if e.has_focus() { lists::suggest(&known, &e.text(), 4) } else { vec![] };
+                // (The entry itself never has the focus: the text inside it does.)
+                let typing = e.delegate().is_some_and(|d| d.has_focus());
+                let known = if typing && prefs::load().suggest_recipients { lists::with_contacts(lists::mailed(), crate::data::addressbook::people()) } else { vec![] };
+                let found = if typing { lists::suggest(&known, &e.text(), 4) } else { vec![] };
                 list.set_visible(!found.is_empty());
                 for a in found {
                     let r = adw::ActionRow::builder().title(glib::markup_escape_text(if a.name.is_empty() { &a.email } else { &a.name })).activatable(true).build();
                     if !a.name.is_empty() {
                         r.set_subtitle(&glib::markup_escape_text(&a.email));
                     }
-                    let x = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Forget this address")).css_classes(["flat"]).valign(gtk::Align::Center).build();
-                    let email = a.email.clone();
-                    let e2 = e.clone();
-                    x.connect_clicked(move |_| {
-                        lists::forget(&email);
-                        e2.emit_by_name::<()>("changed", &[]);
-                    });
-                    r.add_suffix(&x);
+                    // (One from the address book isn't MailCtrl's to forget.)
+                    if a.count > 0 {
+                        let x = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Forget this address")).css_classes(["flat"]).valign(gtk::Align::Center).build();
+                        let email = a.email.clone();
+                        let e2 = e.clone();
+                        x.connect_clicked(move |_| {
+                            lists::forget(&email);
+                            e2.emit_by_name::<()>("changed", &[]);
+                        });
+                        r.add_suffix(&x);
+                    }
                     let (e3, a2) = (e.clone(), a.clone());
                     r.connect_activated(move |_| {
                         let next = lists::complete(&e3.text(), &a2);
                         e3.set_text(&next);
+                        // (Not selected: the next address typed would replace this one.)
+                        e3.grab_focus_without_selecting();
                         e3.set_position(-1);
-                        e3.grab_focus();
                     });
                     list.append(&r);
                 }
@@ -455,6 +462,7 @@ fn address_field(title: &str, text: &str, suggest: bool) -> (gtk::Box, gtk::Entr
 }
 
 fn form(win: &Window, start: Start) -> adw::NavigationPage {
+    crate::data::addressbook::refresh();
     let all = accounts::all();
     let a = accounts::get(&start.account).unwrap_or_else(|| all[0].clone());
     let col = column();

@@ -373,7 +373,6 @@
 "Sealed with your PIN: nothing can sign in while MailCtrl is locked": "Verzegeld met je pincode: niets kan aanmelden terwijl MailCtrl vergrendeld is",
 "Search": "Zoeken",
 "Search your mail": "Zoek in je mail",
-"Searches on your mail server, so it finds everything, not just what's on the phone.": "Zoekt op je mailserver, dus het vindt alles, niet alleen wat op de telefoon staat.",
 "Secret key": "Geheime sleutel",
 "Send": "Verzenden",
 "Send a test wake-up": "Een testwekbericht sturen",
@@ -531,7 +530,6 @@
 "Waiting until you unlock MailCtrl: the password is sealed with the app PIN.": "Wacht tot je MailCtrl ontgrendelt: het wachtwoord is verzegeld met de app-pincode.",
 "What you wrote is deleted from the phone.": "Wat je schreef, wordt van de telefoon verwijderd.",
 "When you delete an open message": "Wanneer je een geopend bericht verwijdert",
-"While you type, offers addresses you've sent mail to. MailCtrl never reads your contacts.": "Stelt terwijl je typt adressen voor waarnaar je al mail stuurde. MailCtrl leest nooit je contacten.",
 "Will be sent {when}": "Wordt verzonden {when}",
 "With Undo send, a message waits that long before it goes out, and a bar at the bottom lets you take it back. It's sent in the background when the time is up, also if you close MailCtrl meanwhile.": "Met Verzenden ongedaan maken wacht een bericht zo lang voor het vertrekt, en met een balk onderaan kun je het terugnemen. Het wordt op de achtergrond verzonden wanneer de tijd om is, ook als je MailCtrl intussen sluit.",
 "With ntfy, whatever watches your mail (for example goimapnotify on your server) posts to MailCtrl's push address the moment mail arrives; MailCtrl then checks and notifies you. The README shows how.": "Met ntfy stuurt wat je mail in het oog houdt (bijvoorbeeld goimapnotify op je server) een bericht naar het pushadres van MailCtrl zodra er mail aankomt; MailCtrl controleert dan en verwittigt je. In de README staat hoe.",
@@ -615,5 +613,10 @@
 "{n} years": "{n} jaar",
 "{scheduled} to send later, {snoozed} snoozed": "{scheduled} om later te verzenden, {snoozed} uitgesteld",
 "Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)": "Geef hieronder je ntfy-server in (je eigen server, of een openbare zoals https://ntfy.sh)",
-"“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "“Geen” is alleen toegestaan voor een server op je eigen netwerk of VPN (een privéadres). Kies SSL/TLS of STARTTLS voor {host}."
+"“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "“Geen” is alleen toegestaan voor een server op je eigen netwerk of VPN (een privéadres). Kies SSL/TLS of STARTTLS voor {host}.",
+"While you type, offers addresses you've sent mail to.": "Stelt terwijl je typt adressen voor waarnaar je al mail stuurde.",
+"Suggest from your contacts too": "Ook uit je contacten voorstellen",
+"Reads names and addresses from this phone's address book while you write. Off, MailCtrl never reads your contacts.": "Leest namen en adressen uit het adresboek van deze telefoon terwijl je schrijft. Uitgeschakeld leest MailCtrl nooit je contacten.",
+"What's on this phone shows at once, without a connection too. Then your mail server looks through everything.": "Wat op deze telefoon staat verschijnt meteen, ook zonder verbinding. Daarna doorzoekt je mailserver alles.",
+"Your mail server wasn't searched, so there may be more: {reason}": "Je mailserver is niet doorzocht, dus er kan meer zijn: {reason}"
 }

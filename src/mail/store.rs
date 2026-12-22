@@ -70,6 +70,16 @@ pub fn get(account: &str, folder: &str, uid: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// The message as received if it's on the phone and at most `max` bytes, to look something up in it:
+/// that isn't opening it, so it stays as old as it was.
+pub fn peek(account: &str, folder: &str, uid: u32, max: usize) -> Option<Vec<u8>> {
+    let f = file(account, folder, uid);
+    if std::fs::metadata(&f).ok()?.len() > max as u64 {
+        return None;
+    }
+    secret::open(&label(account, folder, uid), &std::fs::read(&f).ok()?)
+}
+
 pub fn put(account: &str, folder: &str, uid: u32, raw: &[u8]) {
     if !enabled() {
         return;

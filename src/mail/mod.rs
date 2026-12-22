@@ -4,6 +4,7 @@
 
 pub mod client;
 pub mod compress;
+pub mod find;
 pub mod html_doc;
 pub mod imap;
 pub mod mime;

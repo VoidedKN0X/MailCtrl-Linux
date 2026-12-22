@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The Search tab (SearchScreen.kt): searches on your mail server, in the inbox, Sent, Archive or every
-//! folder, so it finds all your mail, not just what's on the phone.
+//! The Search tab (SearchScreen.kt): in the inbox, Sent, Archive or every folder. What's on the phone
+//! shows at once (find.rs), then your mail server is asked, so it finds all your mail.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 
 use crate::data::{accounts, cache};
-use crate::i18n::t;
-use crate::mail::{FolderRole, MessageHeader};
+use crate::i18n::{f, t};
+use crate::mail::{FolderRole, find};
 use crate::rt;
 use crate::ui::list::{ListConfig, MessageList};
 use crate::ui::widgets::*;
@@ -32,7 +34,10 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     chips_box.set_margin_start(20);
     chips_box.set_margin_end(20);
     col.append(&chips_box);
-    let empty = adw::StatusPage::builder().icon_name("mailctrl-search-symbolic").title(t("Search your mail")).description(t("Searches on your mail server, so it finds everything, not just what's on the phone.")).build();
+    // Why the list holds only what's on the phone.
+    let note = gtk::Label::builder().xalign(0.0).wrap(true).margin_start(22).margin_end(22).visible(false).css_classes(["dim-label", "caption"]).build();
+    col.append(&note);
+    let empty = adw::StatusPage::builder().icon_name("mailctrl-search-symbolic").title(t("Search your mail")).description(t("What's on this phone shows at once, without a connection too. Then your mail server looks through everything.")).build();
     let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: false, threaded: false, hide_snoozed: false }, None, &empty);
     list.has_more.set(false);
     col.append(&list.widget());
@@ -41,6 +46,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     let generation = Rc::new(Cell::new(0u64));
     let run: Rc<dyn Fn()> = {
         let (entry, list, account, scope, generation, empty) = (entry.clone(), list.clone(), account.clone(), scope.clone(), generation.clone(), empty.clone());
+        let note = note.clone();
         Rc::new(move || {
             let q = entry.text().trim().to_string();
             let Some(a) = account.borrow().clone().and_then(|id| accounts::get(&id)).or_else(|| accounts::all().into_iter().next()) else { return };
@@ -49,11 +55,12 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             }
             let generation_id = generation.get() + 1;
             generation.set(generation_id);
+            note.set_visible(false);
             list.set_headers(vec![]);
             list.set_refreshing(true);
             empty.set_title(t("Search your mail"));
             let where_ = scope.get();
-            let (list, generation, empty) = (list.clone(), generation.clone(), empty.clone());
+            let (list, generation, empty, note) = (list.clone(), generation.clone(), empty.clone(), note.clone());
             rt::spawn_local(async move {
                 let id = a.id.clone();
                 let folders: Vec<String> = match where_ {
@@ -70,31 +77,54 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
                     }
                 };
                 let limit = if where_ == Scope::Everywhere { 50 } else { 150 };
-                let mut found: Vec<MessageHeader> = vec![];
+                let ws = find::words(&q);
+                let found = Rc::new(RefCell::new(find::in_lists(&id, &folders, &ws)));
+                list.set_headers(found.borrow().clone());
+                // Their texts, next to what the server is asked below; a newer search stops it.
+                let stop = Arc::new(AtomicBool::new(false));
+                let texts = {
+                    let (id, folders, stop) = (id.clone(), folders.clone(), stop.clone());
+                    let task = rt::rt().spawn_blocking(move || find::in_texts(&id, &folders, &ws, || !stop.load(Ordering::Relaxed)));
+                    let (found, list, generation) = (found.clone(), list.clone(), generation.clone());
+                    gtk::glib::spawn_future_local(async move {
+                        let more = task.await.unwrap_or_default();
+                        if generation.get() == generation_id && !more.is_empty() {
+                            let old = found.take();
+                            found.replace(find::merge(more, old));
+                            list.set_headers(found.borrow().clone());
+                        }
+                    })
+                };
                 let mut problem = None;
-                for f in folders {
+                for folder in folders {
                     if generation.get() != generation_id {
+                        stop.store(true, Ordering::Relaxed);
                         return;
                     }
                     let (id2, q2) = (id.clone(), q.clone());
-                    match rt::run(async move { crate::mail::client::search(&id2, &f, &q2, limit).await }).await {
+                    match rt::run(async move { crate::mail::client::search(&id2, &folder, &q2, limit).await }).await {
                         Ok(v) => {
-                            found.extend(v);
-                            found.sort_by(|a, b| b.date.cmp(&a.date));
+                            let old = found.take();
+                            found.replace(find::merge(old, v));
                             if generation.get() == generation_id {
-                                list.set_headers(found.clone());
+                                list.set_headers(found.borrow().clone());
                             }
                         }
                         Err(e) => problem = Some(e.message()),
                     }
                 }
+                let _ = texts.await;
                 if generation.get() != generation_id {
                     return;
                 }
                 list.set_refreshing(false);
+                if let Some(p) = problem.as_ref().filter(|_| !found.borrow().is_empty()) {
+                    note.set_label(&f("Your mail server wasn't searched, so there may be more: {reason}", &[("reason", p)]));
+                    note.set_visible(true);
+                }
                 empty.set_title(t("Nothing found"));
                 empty.set_description(Some(&gtk::glib::markup_escape_text(&problem.unwrap_or_else(|| t("Try other words, or search another folder.").into()))));
-                list.set_headers(found);
+                list.set_headers(found.take());
             });
         })
     };
@@ -143,12 +173,13 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     {
         let r = run.clone();
         entry.connect_activate(move |_| r());
-        let (list, empty) = (list.clone(), empty.clone());
+        let (list, empty, note) = (list.clone(), empty.clone(), note.clone());
         entry.connect_search_changed(move |e| {
             if e.text().is_empty() {
+                note.set_visible(false);
                 list.set_headers(vec![]);
                 empty.set_title(t("Search your mail"));
-                empty.set_description(Some(t("Searches on your mail server, so it finds everything, not just what's on the phone.")));
+                empty.set_description(Some(t("What's on this phone shows at once, without a connection too. Then your mail server looks through everything.")));
             }
         });
     }

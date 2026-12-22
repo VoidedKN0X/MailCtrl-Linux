@@ -373,7 +373,6 @@
 "Sealed with your PIN: nothing can sign in while MailCtrl is locked": "Mit deiner PIN versiegelt: Solange MailCtrl gesperrt ist, kann sich nichts anmelden",
 "Search": "Suche",
 "Search your mail": "Deine E-Mails durchsuchen",
-"Searches on your mail server, so it finds everything, not just what's on the phone.": "Gesucht wird auf deinem Mailserver, daher findet die Suche alles, nicht nur, was auf dem Telefon ist.",
 "Secret key": "Geheimer Schlüssel",
 "Send": "Senden",
 "Send a test wake-up": "Test-Weckruf senden",
@@ -531,7 +530,6 @@
 "Waiting until you unlock MailCtrl: the password is sealed with the app PIN.": "Wartet, bis du MailCtrl entsperrst: Das Passwort ist mit der App-PIN versiegelt.",
 "What you wrote is deleted from the phone.": "Was du geschrieben hast, wird vom Telefon gelöscht.",
 "When you delete an open message": "Wenn du eine geöffnete Nachricht löschst",
-"While you type, offers addresses you've sent mail to. MailCtrl never reads your contacts.": "Schlägt beim Tippen Adressen vor, an die du geschrieben hast. MailCtrl liest nie deine Kontakte.",
 "Will be sent {when}": "Wird gesendet: {when}",
 "With Undo send, a message waits that long before it goes out, and a bar at the bottom lets you take it back. It's sent in the background when the time is up, also if you close MailCtrl meanwhile.": "Mit „Senden rückgängig machen“ wartet eine Nachricht so lange, bevor sie rausgeht, und eine Leiste unten lässt dich sie zurücknehmen. Nach Ablauf der Zeit wird sie im Hintergrund gesendet, auch wenn du MailCtrl inzwischen schließt.",
 "With ntfy, whatever watches your mail (for example goimapnotify on your server) posts to MailCtrl's push address the moment mail arrives; MailCtrl then checks and notifies you. The README shows how.": "Mit ntfy schickt das, was deine Mails beobachtet (zum Beispiel goimapnotify auf deinem Server), eine Nachricht an die Push-Adresse von MailCtrl, sobald Mail ankommt; MailCtrl prüft dann und benachrichtigt dich. Die README zeigt, wie.",
@@ -615,5 +613,10 @@
 "{n} years": "{n} Jahre",
 "{scheduled} to send later, {snoozed} snoozed": "{scheduled} später zu senden, {snoozed} zurückgestellt",
 "Enter your ntfy server below (your own, or a public one such as https://ntfy.sh)": "Gib unten deinen ntfy-Server ein (deinen eigenen oder einen öffentlichen wie https://ntfy.sh)",
-"“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "„Keine“ ist nur für einen Server in deinem eigenen Netzwerk oder VPN erlaubt (eine private Adresse). Wähle SSL/TLS oder STARTTLS für {host}."
+"“None” is only allowed for a server on your own network or VPN (a private address). Choose SSL/TLS or STARTTLS for {host}.": "„Keine“ ist nur für einen Server in deinem eigenen Netzwerk oder VPN erlaubt (eine private Adresse). Wähle SSL/TLS oder STARTTLS für {host}.",
+"While you type, offers addresses you've sent mail to.": "Schlägt beim Tippen Adressen vor, an die du schon geschrieben hast.",
+"Suggest from your contacts too": "Auch aus deinen Kontakten vorschlagen",
+"Reads names and addresses from this phone's address book while you write. Off, MailCtrl never reads your contacts.": "Liest beim Schreiben Namen und Adressen aus dem Adressbuch dieses Telefons. Ausgeschaltet liest MailCtrl deine Kontakte nie.",
+"What's on this phone shows at once, without a connection too. Then your mail server looks through everything.": "Was auf diesem Telefon ist, erscheint sofort, auch ohne Verbindung. Danach durchsucht dein Mailserver alles.",
+"Your mail server wasn't searched, so there may be more: {reason}": "Dein Mailserver wurde nicht durchsucht, es kann also mehr geben: {reason}"
 }

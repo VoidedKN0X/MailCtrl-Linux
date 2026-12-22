@@ -98,6 +98,8 @@ pub struct Prefs {
     /// The account new messages are written from (id), or empty for the first one.
     pub default_account: String,
     pub suggest_recipients: bool,
+    /// Suggestions from the phone's address book too (asked for: MailCtrl leaves it alone otherwise).
+    pub suggest_contacts: bool,
     pub undo_send: u32,
     // OpenPGP
     pub pgp_passphrase: i64,
@@ -136,6 +138,7 @@ impl Default for Prefs {
             conversations: true,
             default_account: String::new(),
             suggest_recipients: true,
+            suggest_contacts: false,
             undo_send: 0,
             pgp_passphrase: 300,
             wkd_lookup: true,
