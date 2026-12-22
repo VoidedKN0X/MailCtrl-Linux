@@ -812,3 +812,30 @@ fn we_read_gpg_rsa() {
     let keys = g.gen_key("Gpg Rsa <rsa@example.org>", "rsa3072");
     check_gpg_key(&g, keys, "rsa@example.org", "RSA 3072");
 }
+
+/// Keys, a message and a signature written by MailCtrl 1.0.10 (with the OpenPGP library of that
+/// release) still work: a stored key opens with its passphrase, decrypts, and its signatures check.
+/// The key is a throwaway made for this test ("Fixture Person").
+#[test]
+fn keys_and_messages_of_1_0_10_still_open() {
+    let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (name, algorithm) in [("curve", "Ed25519"), ("rsa", "RSA 4096")] {
+        let read = |ext: &str| std::fs::read(d.join(format!("pgp-1.0.10-{name}.{ext}"))).unwrap();
+        let k = Key::from_bytes(&read("key")).unwrap();
+        let i = info(&k);
+        assert!(i.algorithm.contains(algorithm.split(' ').next().unwrap()), "{}", i.algorithm);
+        assert_eq!(vec!["Fixture Person <fixture@example.org>".to_string()], i.user_ids);
+        assert!(unlock(&k, "wrong pass").is_err());
+        let u = unlock(&k, "fixture pass").unwrap();
+        let out = decrypt(&read("msg"), &[u.clone()], &lookup(vec![k.clone()])).unwrap();
+        assert_eq!(b"written by 1.0.10", &out.data[..]);
+        assert_eq!(SigStatus::Valid, out.signature.unwrap().status);
+        assert_eq!(SigStatus::Valid, verify_detached(b"signed by 1.0.10", &read("sig"), &lookup(vec![k.clone()])).status);
+        assert_eq!(SigStatus::Bad, verify_detached(b"signed by 1.0.1x", &read("sig"), &lookup(vec![k.clone()])).status);
+        // And the other way round: what this version writes with the old key reads back.
+        let again = encrypt(b"new", &[public_of(&k)], Some(&u)).unwrap();
+        assert_eq!(b"new", &decrypt(&again, &[u.clone()], &lookup(vec![k.clone()])).unwrap().data[..]);
+        // Stored again and read again, the key is the same key.
+        assert_eq!(i.fingerprint, info(&Key::from_bytes(&k.to_bytes()).unwrap()).fingerprint);
+    }
+}

@@ -189,3 +189,6 @@ button.suggested-action.pill.write-fab { background: var(--accent-bg-color); col
 .ink6 { color: #F2B880; }
 .av7 { background: #9FB4F2; color: #000; }
 .ink7 { color: #9FB4F2; }
+/* Messages above the floating tab bar. */
+toastoverlay.above-bar > toast { margin-bottom: 76px; }
+toastoverlay.above-fab > toast { margin-bottom: 144px; }

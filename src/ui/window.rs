@@ -102,14 +102,34 @@ impl Window {
     pub fn hooks(&self) -> std::cell::RefMut<'_, Hooks> {
         self.0.hooks.borrow_mut()
     }
+    /// Messages sit above the floating tab bar while the tabs show, not on it.
+    fn lift_toasts(&self) {
+        let home = self.0.nav.visible_page().and_then(|p| p.tag()).is_some_and(|t| t == "home");
+        // On the Inbox the Write button floats above the bar: the message goes above that too.
+        let fab = home && FAB_SHOWN.with(|f| f.get());
+        for (class, on) in [("above-bar", home && !fab), ("above-fab", fab)] {
+            if on {
+                self.0.toasts.add_css_class(class);
+            } else {
+                self.0.toasts.remove_css_class(class);
+            }
+        }
+    }
     pub fn toast(&self, text: &str) {
-        let toast = adw::Toast::new(&glib::markup_escape_text(text));
+        // A long text wraps instead of being cut off at the edge of the message.
+        let toast = adw::Toast::new("");
+        let label = gtk::Label::builder().label(text).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(34).justify(gtk::Justification::Center).build();
+        toast.set_custom_title(Some(&label));
         toast.set_timeout(4);
+        self.lift_toasts();
         self.0.toasts.add_toast(toast);
     }
     pub fn toast_long(&self, text: &str) {
-        let toast = adw::Toast::new(&glib::markup_escape_text(text));
+        let toast = adw::Toast::new("");
+        let label = gtk::Label::builder().label(text).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(34).justify(gtk::Justification::Center).build();
+        toast.set_custom_title(Some(&label));
         toast.set_timeout(7);
+        self.lift_toasts();
         self.0.toasts.add_toast(toast);
     }
     /// A toast with Undo: [commit] runs once it's gone without Undo (also when it's pushed away by
@@ -127,6 +147,7 @@ impl Window {
                 commit();
             }
         });
+        self.lift_toasts();
         self.0.toasts.add_toast(toast);
     }
 
@@ -264,4 +285,14 @@ impl Window {
             glib::ControlFlow::Continue
         });
     }
+}
+
+thread_local! {
+    /// The floating Write button is on screen.
+    static FAB_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The floating Write button came on screen or left it (messages keep clear of it).
+pub fn fab_shown(on: bool) {
+    FAB_SHOWN.with(|f| f.set(on));
 }

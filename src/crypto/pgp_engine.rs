@@ -31,7 +31,12 @@ use pgp::types::{
     CompressionAlgorithm, DecryptionKey, EskType, ExpirationDuration, KeyDetails, KeyId, Password, PublicParams,
     S2kParams, SecretParams, SigningKey, StringToKey, Tag, Timestamp,
 };
-use rand::{Rng, thread_rng};
+use rand10::{Rng, RngExt};
+
+/// The system-seeded generator of the rand version the OpenPGP library is built on.
+fn thread_rng() -> rand10::rngs::ThreadRng {
+    rand10::rng()
+}
 use sha1::{Digest, Sha1};
 
 /// Keys bigger than this aren't read (a normal key is a few kilobytes).
@@ -501,7 +506,7 @@ fn binary(bytes: &[u8], types: &[&str]) -> Result<Vec<u8>, PgpFailure> {
 
 // ---------------------------------------------------------------------- keys
 
-fn s2k_params<R: Rng + rand::CryptoRng>(rng: &mut R) -> S2kParams {
+fn s2k_params<R: Rng + rand10::CryptoRng>(rng: &mut R) -> S2kParams {
     let mut iv = vec![0u8; 16];
     rng.fill(&mut iv[..]);
     // 0xE0: about 16 million bytes hashed per try, so guessing passphrases is slow.
@@ -1119,7 +1124,7 @@ pub fn encrypt(data: &[u8], recipients: &[Key], signer: Option<&UnlockedKey>) ->
 pub fn sign_detached(data: &[u8], signer: &UnlockedKey) -> Result<Vec<u8>, PgpFailure> {
     let part = signing_part(signer)?;
     let key: Box<&dyn SigningKey> = Box::new(part.as_dyn());
-    let sig = DetachedSignature::sign_binary_data(thread_rng(), &key, &Password::empty(), HashAlgorithm::Sha256, data)
+    let sig = DetachedSignature::sign_binary_data(&mut thread_rng(), &key, &Password::empty(), HashAlgorithm::Sha256, data)
         .map_err(|_| PgpFailure::NoSigningKey)?;
     sig.to_armored_string(ArmorOptions::default()).map(String::into_bytes).map_err(|_| PgpFailure::Broken)
 }
@@ -1604,7 +1609,7 @@ pub(crate) mod internal {
         let pk = k.public();
         let view = super::CertView::of(&pk);
         let sub = view.encryption_comp().unwrap().sub.unwrap();
-        let mut rng = rand::thread_rng();
+        let mut rng = super::thread_rng();
         let alg = super::SymmetricKeyAlgorithm::AES256;
         let sk = alg.new_session_key(&mut rng);
         let pkesk =

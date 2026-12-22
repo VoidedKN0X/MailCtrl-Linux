@@ -26,6 +26,7 @@ pub fn sub_page(title: &str, child: &impl IsA<gtk::Widget>) -> adw::NavigationPa
 /// For checking screens on a device (MAILCTRL_PAGE).
 pub fn open_named(w: &Window, name: &str) {
     match name {
+        "toast" => w.toast_long("A message that is long enough to wrap over two lines"),
         "settings" => w.push(&crate::ui::settings::page(w)),
         "notifications" => w.push(&crate::ui::notifications::page(w)),
         "later" => w.push(&crate::ui::later::later_page(w)),
