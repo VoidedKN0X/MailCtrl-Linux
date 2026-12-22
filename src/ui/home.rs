@@ -55,6 +55,9 @@ fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static
         b.connect_clicked(move |_| {
             if st.visible_child_name().as_deref() != Some(n) {
                 crate::haptic::haptic("button-pressed");
+            } else if let Some(page) = st.visible_child() {
+                // The tab you are on: back to the top of its list.
+                to_top(&page);
             }
             st.set_visible_child_name(n);
         });
@@ -212,4 +215,37 @@ fn vertical_scroller(w: &gtk::Widget) -> Option<gtk::ScrolledWindow> {
         c = ch.next_sibling();
     }
     None
+}
+
+/// Scrolls the tab's main list back to its top (a tap on the tab that is already open): the first
+/// scrolled list on screen under `page` that isn't at its top. Animated over a quarter of a second;
+/// at once when animations are off or the way is long. At the top already: nothing happens.
+fn to_top(page: &gtk::Widget) {
+    use adw::prelude::*;
+    let mut queue = std::collections::VecDeque::from([page.clone()]);
+    while let Some(w) = queue.pop_front() {
+        if !w.is_mapped() {
+            continue;
+        }
+        if let Some(sc) = w.downcast_ref::<gtk::ScrolledWindow>() {
+            let adj = sc.vadjustment();
+            let from = adj.value();
+            if from > adj.lower() {
+                let animate = gtk::Settings::default().is_none_or(|s| s.is_gtk_enable_animations()) && from - adj.lower() < 20.0 * adj.page_size().max(1.0);
+                if animate {
+                    let (a2, to) = (adj.clone(), adj.lower());
+                    let target = adw::CallbackAnimationTarget::new(move |v| a2.set_value(v));
+                    adw::TimedAnimation::builder().widget(sc).value_from(from).value_to(to).duration(250).easing(adw::Easing::EaseOutCubic).target(&target).build().play();
+                } else {
+                    adj.set_value(adj.lower());
+                }
+                return;
+            }
+        }
+        let mut c = w.first_child();
+        while let Some(x) = c {
+            c = x.next_sibling();
+            queue.push_back(x);
+        }
+    }
 }
