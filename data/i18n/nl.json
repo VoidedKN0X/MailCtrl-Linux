@@ -618,5 +618,19 @@
 "Suggest from your contacts too": "Ook uit je contacten voorstellen",
 "Reads names and addresses from this phone's address book while you write. Off, MailCtrl never reads your contacts.": "Leest namen en adressen uit het adresboek van deze telefoon terwijl je schrijft. Uitgeschakeld leest MailCtrl nooit je contacten.",
 "What's on this phone shows at once, without a connection too. Then your mail server looks through everything.": "Wat op deze telefoon staat verschijnt meteen, ook zonder verbinding. Daarna doorzoekt je mailserver alles.",
-"Your mail server wasn't searched, so there may be more: {reason}": "Je mailserver is niet doorzocht, dus er kan meer zijn: {reason}"
+"Your mail server wasn't searched, so there may be more: {reason}": "Je mailserver is niet doorzocht, dus er kan meer zijn: {reason}",
+"There's no OpenPGP data here": "Hier staan geen OpenPGP-gegevens",
+"This message is encrypted, but not to any of your keys on this phone": "Dit bericht is versleuteld, maar niet voor een van je sleutels op deze telefoon",
+"The encrypted data is damaged or was changed on the way, so it isn't shown": "De versleutelde gegevens zijn beschadigd of onderweg gewijzigd en worden daarom niet getoond",
+"This message was encrypted without an integrity check, so it could have been changed by someone else. It isn't shown, to keep you safe.": "Dit bericht is versleuteld zonder integriteitscontrole, dus iemand anders kan het gewijzigd hebben. Voor je veiligheid wordt het niet getoond.",
+"That's too big to handle on the phone": "Dat is te groot om op de telefoon te verwerken",
+"There's no valid key to encrypt to": "Er is geen geldige sleutel om voor te versleutelen",
+"Your key can't sign: it has expired, was revoked, or has no signing key": "Je sleutel kan niet ondertekenen: hij is verlopen, ingetrokken of heeft geen ondertekeningssleutel",
+"This isn't an S/MIME certificate or message.": "Dit is geen S/MIME-certificaat of -bericht.",
+"There's no private key with its certificate in this file.": "In dit bestand zit geen privésleutel met bijbehorend certificaat.",
+"This message is encrypted to a certificate that isn't on this phone.": "Dit bericht is versleuteld voor een certificaat dat niet op deze telefoon staat.",
+"This uses an S/MIME method MailCtrl doesn't support (for example elliptic-curve encryption or AES-GCM).": "Dit gebruikt een S/MIME-methode die MailCtrl niet ondersteunt (bijvoorbeeld versleuteling met elliptische krommen of AES-GCM).",
+"The S/MIME data is damaged and can't be read.": "De S/MIME-gegevens zijn beschadigd en kunnen niet gelezen worden.",
+"Too big to open.": "Te groot om te openen.",
+"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Het certificaat van een ontvanger kan niet gebruikt worden om te versleutelen (MailCtrl versleutelt alleen voor RSA-certificaten)."
 }

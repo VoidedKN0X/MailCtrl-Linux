@@ -618,5 +618,19 @@
 "Suggest from your contacts too": "Auch aus deinen Kontakten vorschlagen",
 "Reads names and addresses from this phone's address book while you write. Off, MailCtrl never reads your contacts.": "Liest beim Schreiben Namen und Adressen aus dem Adressbuch dieses Telefons. Ausgeschaltet liest MailCtrl deine Kontakte nie.",
 "What's on this phone shows at once, without a connection too. Then your mail server looks through everything.": "Was auf diesem Telefon ist, erscheint sofort, auch ohne Verbindung. Danach durchsucht dein Mailserver alles.",
-"Your mail server wasn't searched, so there may be more: {reason}": "Dein Mailserver wurde nicht durchsucht, es kann also mehr geben: {reason}"
+"Your mail server wasn't searched, so there may be more: {reason}": "Dein Mailserver wurde nicht durchsucht, es kann also mehr geben: {reason}",
+"There's no OpenPGP data here": "Hier sind keine OpenPGP-Daten",
+"This message is encrypted, but not to any of your keys on this phone": "Diese Nachricht ist verschlüsselt, aber für keinen deiner Schlüssel auf diesem Telefon",
+"The encrypted data is damaged or was changed on the way, so it isn't shown": "Die verschlüsselten Daten sind beschädigt oder wurden unterwegs verändert und werden deshalb nicht angezeigt",
+"This message was encrypted without an integrity check, so it could have been changed by someone else. It isn't shown, to keep you safe.": "Diese Nachricht wurde ohne Integritätsprüfung verschlüsselt, jemand anderes könnte sie also verändert haben. Zu deiner Sicherheit wird sie nicht angezeigt.",
+"That's too big to handle on the phone": "Das ist zu groß, um es auf dem Telefon zu verarbeiten",
+"There's no valid key to encrypt to": "Es gibt keinen gültigen Schlüssel zum Verschlüsseln",
+"Your key can't sign: it has expired, was revoked, or has no signing key": "Dein Schlüssel kann nicht signieren: Er ist abgelaufen, wurde widerrufen oder hat keinen Signaturschlüssel",
+"This isn't an S/MIME certificate or message.": "Das ist kein S/MIME-Zertifikat und keine S/MIME-Nachricht.",
+"There's no private key with its certificate in this file.": "Diese Datei enthält keinen privaten Schlüssel mit zugehörigem Zertifikat.",
+"This message is encrypted to a certificate that isn't on this phone.": "Diese Nachricht ist für ein Zertifikat verschlüsselt, das nicht auf diesem Telefon ist.",
+"This uses an S/MIME method MailCtrl doesn't support (for example elliptic-curve encryption or AES-GCM).": "Hier wird ein S/MIME-Verfahren verwendet, das MailCtrl nicht unterstützt (zum Beispiel Verschlüsselung mit elliptischen Kurven oder AES-GCM).",
+"The S/MIME data is damaged and can't be read.": "Die S/MIME-Daten sind beschädigt und können nicht gelesen werden.",
+"Too big to open.": "Zu groß zum Öffnen.",
+"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Das Zertifikat eines Empfängers kann nicht zum Verschlüsseln verwendet werden (MailCtrl verschlüsselt nur für RSA-Zertifikate)."
 }
