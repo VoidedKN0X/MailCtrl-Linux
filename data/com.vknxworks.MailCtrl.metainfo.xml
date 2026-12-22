@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.11" date="2026-12-22">
+      <description>
+        <p>Security: the OpenPGP library was updated to a version with a fix in its RSA code; your existing keys and encrypted mail keep working. Messages now sit above the tab bar and the Write button and show their whole text.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.11</url>
+    </release>
     <release version="1.0.10" date="2026-12-16">
       <description>
         <p>The app lock is harder to get around: the PIN is also tied to a secret in the phone's keyring, the lock stays on when its settings file is removed and the app locks when the phone's screen locks. A new mail server without encryption is only accepted on a home or private address (saved accounts keep working). Instant notifications no longer suggest a public push server: enter your own first. The last message in a list scrolls clear of the Write button.</p>

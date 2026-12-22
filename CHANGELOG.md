@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.11 (2026-12-22)
+
+Security: the OpenPGP library was updated to a version with a fix in its RSA code; your existing keys and encrypted mail keep working. Messages now sit above the tab bar and the Write button and show their whole text.
+
 ## v1.0.10 (2026-12-16)
 
 The app lock is harder to get around: the PIN is also tied to a secret in the phone's keyring, the lock stays on when its settings file is removed and the app locks when the phone's screen locks. A new mail server without encryption is only accepted on a home or private address (saved accounts keep working). Instant notifications no longer suggest a public push server: enter your own first. The last message in a list scrolls clear of the Write button.
