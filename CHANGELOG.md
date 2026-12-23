@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.14 (2026-12-23)
+
+Tapping a message in the list or in search opens it (in earlier versions it did nothing). Forgot the PIN: everything MailCtrl keeps on the phone is deleted before the lock comes off, asked twice, and an interrupted reset is finished at the next start. Fixed with real mail servers: new mail missed after another device deleted messages, deleted messages that stayed in the list, a closed connection used again, folder names with quotes, and a busy server shown as a wrong password. The app opens faster.
+
 ## v1.0.13 (2026-12-22)
 
 search looks through the mail on your phone at once, also without a connection, and then asks your server. Suggestions while you type a recipient, which never showed up before, now do; with a new switch under Settings they can also come from your phone's address book. Picking a suggestion no longer selects the whole field.
