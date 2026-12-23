@@ -120,7 +120,10 @@ impl Window {
     pub fn toast(&self, text: &str) {
         // A long text wraps instead of being cut off at the edge of the message.
         let toast = adw::Toast::new("");
-        let label = gtk::Label::builder().label(text).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(34).justify(gtk::Justification::Center).build();
+        // Fewer characters a line when the text is large, or the message is measured wider than the screen,
+        // too low for its lines, and the first and last line are cut off.
+        let chars = (34.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
+        let label = gtk::Label::builder().label(text).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(chars).justify(gtk::Justification::Center).build();
         toast.set_custom_title(Some(&label));
         toast.set_timeout(4);
         self.lift_toasts();
@@ -128,7 +131,10 @@ impl Window {
     }
     pub fn toast_long(&self, text: &str) {
         let toast = adw::Toast::new("");
-        let label = gtk::Label::builder().label(text).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(34).justify(gtk::Justification::Center).build();
+        // Fewer characters a line when the text is large, or the message is measured wider than the screen,
+        // too low for its lines, and the first and last line are cut off.
+        let chars = (34.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
+        let label = gtk::Label::builder().label(text).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(chars).justify(gtk::Justification::Center).build();
         toast.set_custom_title(Some(&label));
         toast.set_timeout(7);
         self.lift_toasts();
