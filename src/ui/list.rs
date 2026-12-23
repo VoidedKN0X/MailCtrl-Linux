@@ -150,13 +150,11 @@ impl MessageList {
             });
         }
         let weak = Rc::downgrade(&me);
-        me.scroller.connect_edge_overshot(move |_, pos| {
-            if pos == gtk::PositionType::Top {
-                if let Some(m) = weak.upgrade() {
-                    let f_now = m.on_refresh.borrow().clone();
-                    if let Some(f) = f_now {
-                        f();
-                    }
+        crate::ui::pull::on_pull(&me.scroller, move || {
+            if let Some(m) = weak.upgrade() {
+                let f_now = m.on_refresh.borrow().clone();
+                if let Some(f) = f_now {
+                    f();
                 }
             }
         });

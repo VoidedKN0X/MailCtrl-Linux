@@ -11,6 +11,7 @@ pub mod lock;
 pub mod message;
 pub mod notifications;
 pub mod pgp;
+pub mod pull;
 pub mod search;
 pub mod settings;
 pub mod setup;

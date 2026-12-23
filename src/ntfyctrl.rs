@@ -325,7 +325,8 @@ impl Drop for Work {
 }
 
 /// Adds the "ntfyctrl" action NtfyCtrl activates. `f` gets the trigger and a `Work` to finish when
-/// the check is done; a process started only for this (service mode) ends ten seconds later.
+/// the check is done; a process started only for this (service mode) ends ten seconds later. A daily
+/// check never reaches `f` before its time.
 pub fn install_action(app: &impl IsA<gio::Application>, f: impl Fn(Trigger, Work) + 'static) {
     let app = app.upcast_ref::<gio::Application>().clone();
     if service_mode() {
@@ -333,17 +334,61 @@ pub fn install_action(app: &impl IsA<gio::Application>, f: impl Fn(Trigger, Work
         app.set_inactivity_timeout(10_000);
     }
     let action = gio::SimpleAction::new("ntfyctrl", Some(glib::VariantTy::STRING));
-    let a = app.clone();
+    let (a, f) = (app.clone(), std::rc::Rc::new(f));
     action.connect_activate(move |_, v| {
         let Some(t) = v.and_then(|v| v.str()).and_then(parse_trigger) else { return };
-        let held = std::rc::Rc::new(RefCell::new(Some(a.hold())));
-        let h2 = held.clone();
-        glib::timeout_add_seconds_local_once(120, move || {
-            h2.borrow_mut().take();
-        });
-        f(t, Work(held));
+        let work = {
+            let a = a.clone();
+            move || {
+                let held = std::rc::Rc::new(RefCell::new(Some(a.hold())));
+                let h2 = held.clone();
+                glib::timeout_add_seconds_local_once(120, move || {
+                    h2.borrow_mut().take();
+                });
+                Work(held)
+            }
+        };
+        match &t {
+            Trigger::CheckKind(kind) if early(kind) > 0 => {
+                let (f, hold) = (f.clone(), a.hold());
+                glib::spawn_future_local(async move {
+                    let _hold = hold;
+                    let Trigger::CheckKind(kind) = &t else { return };
+                    // In short steps: the phone may sleep, or its clock may be set, in between.
+                    loop {
+                        match early(kind) {
+                            0 => break,
+                            s => glib::timeout_future_seconds(s.min(10)).await,
+                        }
+                    }
+                    f(t, work());
+                });
+            }
+            _ => f(t, work()),
+        }
     });
     app.add_action(&action);
+}
+
+/// NtfyCtrl 1.0.9 and older could wake an app for a daily check up to a minute before its time, and
+/// then only came back the next day.
+const EARLY_S: i64 = 150;
+
+/// How many seconds before its time the daily check `kind` has come (0: it is its time, or later).
+fn early(kind: &str) -> u32 {
+    let at_min = std::fs::read(reg_file(crate::app_id())).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| {
+        let x = v.get("extra_checks")?.as_array()?.iter().find(|x| x.get("kind").and_then(|k| k.as_str()) == Some(kind))?;
+        (x.get("every_min").and_then(|e| e.as_u64()).unwrap_or(0) == 0).then(|| x.get("daily_at_min")?.as_i64())?
+    });
+    let Some(at_min) = at_min else { return 0 };
+    let Ok(now) = glib::DateTime::now_local() else { return 0 };
+    seconds_early((now.hour() * 3600 + now.minute() * 60 + now.second()) as i64, at_min)
+}
+
+fn seconds_early(now_s: i64, at_min: i64) -> u32 {
+    // Across midnight too: 00:00's check at 23:59:30.
+    let left = (at_min * 60 - now_s).rem_euclid(86_400);
+    if (1..=EARLY_S).contains(&left) { left as u32 } else { 0 }
 }
 
 // ---------------------------------------------------------------- notifications
@@ -539,4 +584,21 @@ pub fn withdraw_now(app: &impl IsA<gio::Application>, id: &str) {
     }
     let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else { return };
     let _ = conn.call_sync(Some(bus_name()), OBJECT_PATH, INTERFACE, "Withdraw", Some(&(app.application_id().map(|s| s.to_string()).unwrap_or_default(), id).to_variant()), None, gio::DBusCallFlags::NO_AUTO_START, 2000, gio::Cancellable::NONE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::seconds_early;
+
+    #[test]
+    fn a_daily_check_waits_for_its_time() {
+        let s = |h: i64, m: i64, s: i64| h * 3600 + m * 60 + s;
+        assert_eq!(seconds_early(s(18, 59, 10), 19 * 60), 50);
+        assert_eq!(seconds_early(s(18, 59, 59), 19 * 60), 1);
+        assert_eq!(seconds_early(s(19, 0, 0), 19 * 60), 0);
+        assert_eq!(seconds_early(s(19, 0, 1), 19 * 60), 0);
+        assert_eq!(seconds_early(s(23, 59, 30), 0), 30);
+        // Long before (just after login): at once, the app decides.
+        assert_eq!(seconds_early(s(12, 0, 0), 19 * 60), 0);
+    }
 }
