@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.15 (2026-12-23)
+
+The titles for choosing and changing the app PIN fit in French at large text.
+
 ## v1.0.14 (2026-12-23)
 
 Tapping a message in the list or in search opens it (in earlier versions it did nothing). Forgot the PIN: everything MailCtrl keeps on the phone is deleted before the lock comes off, asked twice, and an interrupted reset is finished at the next start. Fixed with real mail servers: new mail missed after another device deleted messages, deleted messages that stayed in the list, a closed connection used again, folder names with quotes, and a busy server shown as a wrong password. The app opens faster.

@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.15" date="2026-12-23">
+      <description>
+        <p>The titles for choosing and changing the app PIN fit in French at large text.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.15</url>
+    </release>
     <release version="1.0.14" date="2026-12-23">
       <description>
         <p>Tapping a message in the list or in search opens it (in earlier versions it did nothing). Forgot the PIN: everything MailCtrl keeps on the phone is deleted before the lock comes off, asked twice, and an interrupted reset is finished at the next start. Fixed with real mail servers: new mail missed after another device deleted messages, deleted messages that stayed in the list, a closed connection used again, folder names with quotes, and a busy server shown as a wrong password. The app opens faster.</p>
