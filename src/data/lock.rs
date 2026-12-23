@@ -355,6 +355,7 @@ pub async fn unlock_with_pin(pin: String) -> PinResult {
                 let _ = store_pin(&pin, &key).await;
             }
             sync_mark().await;
+            crate::data::reset::cancel();
             PinResult::Ok
         }
         None => {
@@ -436,7 +437,7 @@ pub async fn unlock_with_fingerprint() -> bool {
     true
 }
 
-/// "Forgot PIN?": the vault and its copies go (sealed drafts and passwords are dropped by the caller).
+/// "Forgot PIN?": the vault and its copies go (everything else is already gone, see reset.rs).
 pub async fn reset() {
     kr_delete("vault").await;
     kr_delete("vault-bio").await;
@@ -561,6 +562,10 @@ pub async fn verify_fingerprint() -> bool {
 /// Whether fprintd has a fingerprint reader with an enrolled finger for this user.
 pub async fn fingerprint_available() -> bool {
     use gtk::gio;
+    // Test builds: CTRL_TEST_FINGERPRINT=none acts as a phone without one, so a test never waits for a real finger.
+    if crate::hook!("CTRL_TEST_FINGERPRINT").as_deref() == Ok("none") {
+        return false;
+    }
     let Ok(conn) = gio::bus_get_future(gio::BusType::System).await else { return false };
     let Ok(dev) = conn
         .call_future(Some("net.reactivated.Fprint"), "/net/reactivated/Fprint/Manager", "net.reactivated.Fprint.Manager", "GetDefaultDevice", None, None, gio::DBusCallFlags::NONE, 3000)

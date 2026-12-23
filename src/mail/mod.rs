@@ -9,6 +9,8 @@ pub mod html_doc;
 pub mod imap;
 pub mod mime;
 pub mod net;
+#[cfg(test)]
+mod server_tests;
 pub mod smtp;
 pub mod store;
 pub mod threads;

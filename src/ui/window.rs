@@ -19,6 +19,8 @@ pub struct Hooks {
     pub show_all_inboxes: Option<Rc<dyn Fn()>>,
     /// The Compose screen open now: saves its draft right before the app lock closes it.
     pub before_lock: Option<Rc<dyn Fn()>>,
+    /// Messages are being selected in a tab: its actions take the place of the tab bar.
+    pub selecting: Option<Rc<dyn Fn(bool)>>,
 }
 
 #[derive(Clone)]

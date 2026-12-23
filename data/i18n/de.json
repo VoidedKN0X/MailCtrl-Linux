@@ -632,5 +632,14 @@
 "This uses an S/MIME method MailCtrl doesn't support (for example elliptic-curve encryption or AES-GCM).": "Hier wird ein S/MIME-Verfahren verwendet, das MailCtrl nicht unterstützt (zum Beispiel Verschlüsselung mit elliptischen Kurven oder AES-GCM).",
 "The S/MIME data is damaged and can't be read.": "Die S/MIME-Daten sind beschädigt und können nicht gelesen werden.",
 "Too big to open.": "Zu groß zum Öffnen.",
-"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Das Zertifikat eines Empfängers kann nicht zum Verschlüsseln verwendet werden (MailCtrl verschlüsselt nur für RSA-Zertifikate)."
+"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Das Zertifikat eines Empfängers kann nicht zum Verschlüsseln verwendet werden (MailCtrl verschlüsselt nur für RSA-Zertifikate).",
+"Read": "Gelesen",
+"The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched.": "Die PIN kann nicht wiederhergestellt werden. MailCtrl löscht alles, was es auf diesem Smartphone aufbewahrt: deine Konten und ihre Passwörter, Kopien von Nachrichten, Entwürfe, Nachrichten, die noch gesendet werden sollen, OpenPGP- und S/MIME-Schlüssel und die Einstellungen. Danach geht die App-Sperre aus. Mail auf deinen Servern bleibt unberührt.",
+"Continue": "Weiter",
+"Delete everything in MailCtrl?": "Alles in MailCtrl löschen?",
+"Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more.": "Wartende Nachrichten werden nicht mehr gesendet. Ohne eine Kopie deiner OpenPGP- und S/MIME-Schlüssel lassen sich damit verschlüsselte Nachrichten nicht mehr lesen.",
+"Delete everything": "Alles löschen",
+"Not everything could be deleted, so the app lock stays on. Try again.": "Es konnte nicht alles gelöscht werden, daher bleibt die App-Sperre an. Versuche es noch einmal.",
+"Touch the fingerprint sensor": "Lege den Finger auf den Fingerabdrucksensor",
+"No matching fingerprint. Nothing was deleted.": "Kein passender Fingerabdruck. Es wurde nichts gelöscht."
 }

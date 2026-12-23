@@ -10,7 +10,7 @@ use imap_proto::{AttributeValue, BodyStructure, MailboxDatum, Response, Response
 
 use super::net::{self, Conn, Wire};
 use super::{MailError, Security, ServerConfig, auth_error};
-use crate::i18n::t;
+use crate::i18n::{f, t};
 
 /// One part of a message's structure (BODYSTRUCTURE), owned.
 #[derive(Clone, Debug, Default)]
@@ -106,8 +106,21 @@ pub struct Imap {
     pub selected: Option<Selected>,
     pub compressed: bool,
     pub encrypted: bool,
-    /// EXISTS seen while idling or between commands.
-    pub exists_seen: Option<u32>,
+    /// The open folder got new messages since [Imap::take_arrived] was last asked.
+    arrived: bool,
+}
+
+/// The value of a quoted string as imap-proto hands it over: still with its backslashes.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        match c {
+            '\\' => out.extend(it.next()),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn owned_cow(c: &std::borrow::Cow<'_, str>) -> String {
@@ -116,7 +129,7 @@ fn owned_cow(c: &std::borrow::Cow<'_, str>) -> String {
 
 fn convert_part(b: &BodyStructure<'_>) -> Part {
     fn params(p: &imap_proto::BodyParams<'_>) -> Vec<(String, String)> {
-        p.as_ref().map(|v| v.iter().map(|(k, v)| (k.to_lowercase(), v.to_string())).collect()).unwrap_or_default()
+        p.as_ref().map(|v| v.iter().map(|(k, v)| (k.to_lowercase(), unescape(v))).collect()).unwrap_or_default()
     }
     fn enc(e: &imap_proto::ContentEncoding<'_>) -> String {
         use imap_proto::ContentEncoding::*;
@@ -331,7 +344,7 @@ impl Imap {
             selected: None,
             compressed: false,
             encrypted: cfg.security != Security::None,
-            exists_seen: None,
+            arrived: false,
         };
         let greeting = imap.read_response().await?;
         let gline = String::from_utf8_lossy(&greeting).to_string();
@@ -379,6 +392,10 @@ impl Imap {
         };
         match r {
             Ok(_) => Ok(()),
+            // Not about the password (RFC 5530): too many connections, or the server has a problem.
+            Err(CmdError::No(text)) if ["[LIMIT]", "[UNAVAILABLE]", "[INUSE]", "[SERVERBUG]", "[CONTACTADMIN]"].iter().any(|c| text.to_uppercase().starts_with(c)) => {
+                Err(MailError::other(f("The server said: {text}", &[("text", &text.split_once(']').map(|x| x.1.trim()).unwrap_or(&text))])))
+            }
             Err(CmdError::No(text)) | Err(CmdError::Bad(text)) => Err(auth_error(&text)),
             Err(CmdError::Mail(e)) => Err(e),
         }
@@ -486,15 +503,17 @@ impl Imap {
             }
             match Response::parse(&raw) {
                 Ok((_, r)) => {
-                    let u = convert(r);
+                    let mut u = convert(r);
+                    if let Untagged::List(l) = &mut u {
+                        // Quoted names lose their backslashes; a name sent as a literal has none to lose.
+                        l.delimiter = l.delimiter.as_deref().map(unescape);
+                        if !raw[..raw.len().saturating_sub(2)].windows(2).any(|w| w == b"\r\n") {
+                            l.name = unescape(&l.name);
+                        }
+                    }
                     match &u {
                         Untagged::Capabilities(c) => self.caps = c.iter().cloned().collect(),
-                        Untagged::Exists(n) => {
-                            self.exists_seen = Some(*n);
-                            if let Some(s) = self.selected.as_mut() {
-                                s.exists = *n;
-                            }
-                        }
+                        Untagged::Exists(n) => self.now_exists(*n),
                         Untagged::Expunge(_) => {
                             if let Some(s) = self.selected.as_mut() {
                                 s.exists = s.exists.saturating_sub(1);
@@ -512,6 +531,19 @@ impl Imap {
                 }
             }
         }
+    }
+
+    fn now_exists(&mut self, n: u32) {
+        if let Some(s) = self.selected.as_mut() {
+            self.arrived |= n > s.exists;
+            s.exists = n;
+        }
+    }
+
+    /// Whether messages were added to the open folder since the last time this was asked. (Not to be
+    /// told from the count alone: one removed and one added leaves it the same.)
+    pub fn take_arrived(&mut self) -> bool {
+        std::mem::take(&mut self.arrived)
     }
 
     /// Sends [cmd]; a NO or BAD becomes an error with what the server said.
@@ -572,7 +604,33 @@ impl Imap {
                 _ => {}
             }
         }
+        self.arrived = false;
         Ok(self.selected.as_ref().unwrap())
+    }
+
+    /// [Imap::select], and the folder as it is now: one that was still open is brought up to date first.
+    /// Without that the server answers from how the folder was at the last command, and only then says
+    /// what was added and removed.
+    pub async fn select_now(&mut self, mailbox: &str, write: bool) -> Result<&Selected, MailError> {
+        if self.selected.as_ref().is_some_and(|s| s.name == mailbox && (!write || s.writable)) {
+            self.noop().await?;
+        }
+        self.select(mailbox, write).await
+    }
+
+    /// [Imap::select], for an action on messages [uids]. A folder that was still open doesn't have messages
+    /// that came in since, and the server skips those without a word: it's asked first when one is newer
+    /// than what this connection has seen.
+    pub async fn select_for(&mut self, mailbox: &str, write: bool, uids: &[u32]) -> Result<(), MailError> {
+        let newest = uids.iter().copied().max().unwrap_or(0);
+        let kept = self.selected.as_ref().is_some_and(|s| s.name == mailbox && (!write || s.writable));
+        if kept && self.selected.as_ref().is_some_and(|s| newest >= s.uid_next) {
+            self.noop().await?;
+            if let Some(s) = self.selected.as_mut() {
+                s.uid_next = newest.saturating_add(1);
+            }
+        }
+        self.select(mailbox, write).await.map(|_| ())
     }
 
     /// Closes the open folder (without expunging), so the next command is about folders in general.
@@ -718,10 +776,12 @@ impl Imap {
         }
     }
 
-    /// While idling: waits for the next thing the server says. Returns the new message count when it changed.
-    pub async fn idle_wait(&mut self) -> Result<Option<u32>, MailError> {
+    /// While idling: waits for the next thing the server says ([Imap::take_arrived] tells whether that
+    /// was new mail).
+    pub async fn idle_wait(&mut self) -> Result<(), MailError> {
         let r = self.read_response().await?;
-        Ok(self.note_untagged(&r))
+        self.note_untagged(&r);
+        Ok(())
     }
 
     /// Ends IDLE and waits for its tagged answer.
@@ -736,16 +796,10 @@ impl Imap {
         }
     }
 
-    fn note_untagged(&mut self, raw: &[u8]) -> Option<u32> {
+    fn note_untagged(&mut self, raw: &[u8]) {
         if let Ok((_, r)) = Response::parse(raw) {
             match convert(r) {
-                Untagged::Exists(n) => {
-                    self.exists_seen = Some(n);
-                    if let Some(s) = self.selected.as_mut() {
-                        s.exists = n;
-                    }
-                    return Some(n);
-                }
+                Untagged::Exists(n) => self.now_exists(n),
                 Untagged::Expunge(_) => {
                     if let Some(s) = self.selected.as_mut() {
                         s.exists = s.exists.saturating_sub(1);
@@ -754,9 +808,7 @@ impl Imap {
                 _ => {}
             }
         }
-        None
     }
-
 }
 
 enum CmdError {

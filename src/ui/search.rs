@@ -40,6 +40,15 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     let empty = adw::StatusPage::builder().icon_name("mailctrl-search-symbolic").title(t("Search your mail")).description(t("What's on this phone shows at once, without a connection too. Then your mail server looks through everything.")).build();
     let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: false, threaded: false, hide_snoozed: false }, None, &empty);
     list.has_more.set(false);
+    {
+        let w = win.clone();
+        list.on_selection(move |n| {
+            let bar = w.hooks().selecting.clone();
+            if let Some(f) = bar {
+                f(n > 0);
+            }
+        });
+    }
     col.append(&list.widget());
     let account: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(accounts::all().first().map(|a| a.id.clone())));
     let scope = Rc::new(Cell::new(Scope::Inbox));

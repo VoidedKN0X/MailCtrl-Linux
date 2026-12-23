@@ -162,16 +162,3 @@ pub fn reseal_all() {
 pub fn unseal_all() {
     rewrite(|s| if lock::is_sealed(s) { lock::open(s) } else { None });
 }
-
-/// "Forgot PIN?": drafts sealed with the old PIN can't be opened any more.
-pub fn drop_sealed() {
-    let Ok(rd) = std::fs::read_dir(dir()) else { return };
-    for e in rd.flatten() {
-        match inner(&e.path()) {
-            Some(s) if !lock::is_sealed(&s) => {}
-            _ => {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
-}

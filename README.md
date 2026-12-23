@@ -72,7 +72,8 @@ Everything MailCtrl for Android does, on a Linux phone:
 - **App lock** with its own PIN (600,000 rounds of PBKDF2), fingerprint unlock through fprintd, a
   wait after wrong PINs that survives restarts, **Lock again** after 0 to 60 minutes away or only
   at restart, drafts encrypted with the PIN while locked, passwords sealed with it too while
-  notifications are off, and **Forgot PIN?**
+  notifications are off, and **Forgot PIN?** (deletes everything MailCtrl keeps on the phone, then
+  turns the lock off; your mail on the server stays)
 - The **Ctrl Tonal** look of MailCtrl 0.14 for Android: every screen built from deep tones of one
   colour family (soft light ones in light mode), worked out from the phone's accent colour with
   **Colour from wallpaper** (on by default) or from MailCtrl's own indigo; cards and settings groups

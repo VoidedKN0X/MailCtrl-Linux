@@ -4,7 +4,7 @@
 //! mail. With Conversations on, a message and its answers are one row.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -20,6 +20,20 @@ use crate::ui::window::Window;
 
 /// Rows built at a time; more are added as you scroll down.
 const STEP: usize = 150;
+/// Rows built with the list itself: a screenful. The rest follow a few at a time, once it is drawn.
+const FIRST: usize = 14;
+const CHUNK: usize = 10;
+
+/// Everything a row shows and does: a row whose content is the same is kept as it is.
+#[derive(PartialEq)]
+struct RowContent {
+    thread: Vec<MessageHeader>,
+    selected: bool,
+    selecting: bool,
+    account: Option<(String, usize)>,
+    time: String,
+    swipe: (SwipeAction, SwipeAction),
+}
 
 #[derive(Clone, Copy, Default)]
 pub struct ListConfig {
@@ -49,7 +63,11 @@ pub struct MessageList {
     sel_bar: gtk::Box,
     headers: RefCell<Vec<MessageHeader>>,
     rows: RefCell<Vec<Vec<MessageHeader>>>,
-    built: Cell<usize>,
+    /// The rows in the list box, in order.
+    drawn: RefCell<Vec<(RowContent, gtk::ListBoxRow)>>,
+    /// How many rows there should be (more as you scroll down).
+    want: Cell<usize>,
+    filling: Cell<bool>,
     /// Swiped away (archive, delete): hidden at once, done for real once the Undo bar is gone.
     pending: RefCell<HashSet<String>>,
     selection: RefCell<HashSet<String>>,
@@ -92,7 +110,7 @@ impl MessageList {
         let sel_bar = hbox(0);
         sel_bar.add_css_class("selection-bar");
         sel_bar.set_valign(gtk::Align::End);
-        sel_bar.set_halign(gtk::Align::Center);
+        sel_bar.set_homogeneous(true);
         sel_bar.set_visible(false);
         root.add_overlay(&sel_bar);
         let me = Rc::new(Self {
@@ -109,7 +127,9 @@ impl MessageList {
             sel_bar,
             headers: RefCell::new(vec![]),
             rows: RefCell::new(vec![]),
-            built: Cell::new(0),
+            drawn: RefCell::new(vec![]),
+            want: Cell::new(STEP),
+            filling: Cell::new(false),
             pending: RefCell::new(HashSet::new()),
             selection: RefCell::new(HashSet::new()),
             has_more: Cell::new(true),
@@ -146,6 +166,18 @@ impl MessageList {
                 if let Some(m) = weak.upgrade() {
                     m.near_end();
                 }
+            }
+        });
+        // A tap (or Enter): the list box says so, not the row, whose own "activate" is the key only.
+        let weak = Rc::downgrade(&me);
+        me.rows_box.connect_row_activated(move |_, row| {
+            let Some(m) = weak.upgrade() else { return };
+            let thread = m.drawn.borrow().iter().find(|(_, r)| r == row).map(|(c, _)| c.thread.clone());
+            let Some(thread) = thread else { return };
+            if m.selection.borrow().is_empty() {
+                m.open(&thread);
+            } else {
+                m.toggle(&thread[0].key());
             }
         });
         // Snoozed messages come and go; the list follows.
@@ -202,31 +234,108 @@ impl MessageList {
         let shown: Vec<MessageHeader> = self.headers.borrow().iter().filter(|h| !gone.contains(&h.key())).cloned().collect();
         let threaded = self.cfg.threaded && prefs::load().conversations;
         let rows = if threaded { threads::group(&shown) } else { shown.into_iter().map(|h| vec![h]).collect() };
-        let keep = self.built.get().max(STEP).min(rows.len());
         self.rows.replace(rows);
-        clear_list(&self.rows_box);
-        self.built.set(0);
-        self.build_more(keep);
+        let n = self.drawn.borrow().len().max(FIRST);
+        self.draw(n);
         let empty = self.rows.borrow().is_empty();
         self.empty_holder.set_visible(empty && !self.spinner_top.is_visible());
         self.rows_box.set_visible(!empty);
         self.update_selection_bar();
     }
 
-    fn build_more(self: &Rc<Self>, n: usize) {
+    fn content(&self, thread: &[MessageHeader]) -> RowContent {
+        let p = prefs::load();
+        let sel = self.selection.borrow();
+        RowContent {
+            selected: sel.contains(&thread[0].key()),
+            selecting: !sel.is_empty(),
+            account: self.names.get().then(|| accounts::get(&thread[0].account_id)).flatten().map(|a| (a.title().to_string(), accounts::color_index(&a))),
+            time: fmt::short_time(thread[0].date),
+            swipe: (p.swipe_left, p.swipe_right),
+            thread: thread.to_vec(),
+        }
+    }
+
+    /// Brings the first `n` rows in line with the messages. Only new and changed rows are built.
+    fn draw(self: &Rc<Self>, n: usize) {
         let rows = self.rows.borrow().clone();
-        let start = self.built.get();
-        let end = (start + n).min(rows.len());
-        for thread in &rows[start..end] {
+        let n = n.min(self.want.get()).min(rows.len());
+        let mut old: HashMap<String, (RowContent, gtk::ListBoxRow)> = self.drawn.take().into_iter().map(|(c, r)| (c.thread[0].key(), (c, r))).collect();
+        let kept: Vec<(RowContent, Option<gtk::ListBoxRow>)> = rows[..n]
+            .iter()
+            .map(|thread| {
+                let c = self.content(thread);
+                let key = thread[0].key();
+                let same = old.get(&key).is_some_and(|(o, _)| *o == c);
+                (c, if same { old.remove(&key).map(|(_, r)| r) } else { None })
+            })
+            .collect();
+        for (_, r) in old.into_values() {
+            self.rows_box.remove(&r);
+            crate::ui::release::removed(&r);
+        }
+        let drawn = kept
+            .into_iter()
+            .enumerate()
+            .map(|(i, (c, r))| {
+                let r = match r {
+                    Some(r) => {
+                        if r.index() != i as i32 {
+                            self.rows_box.remove(&r);
+                            self.rows_box.insert(&r, i as i32);
+                        }
+                        r
+                    }
+                    None => {
+                        let r = self.row(&c.thread);
+                        self.rows_box.insert(&r, i as i32);
+                        r
+                    }
+                };
+                (c, r)
+            })
+            .collect();
+        self.drawn.replace(drawn);
+        self.fill();
+    }
+
+    /// The rows still missing, a few at a time between frames.
+    fn fill(self: &Rc<Self>) {
+        if self.filling.get() || self.drawn.borrow().len() >= self.want.get().min(self.rows.borrow().len()) {
+            return;
+        }
+        self.filling.set(true);
+        let weak = Rc::downgrade(self);
+        gtk::glib::timeout_add_local_full(std::time::Duration::from_millis(16), gtk::glib::Priority::LOW, move || {
+            if let Some(m) = weak.upgrade() {
+                m.filling.set(false);
+                m.add(CHUNK);
+            }
+            gtk::glib::ControlFlow::Break
+        });
+    }
+
+    /// Up to `n` more rows at the end.
+    fn add(self: &Rc<Self>, n: usize) {
+        let rows = self.rows.borrow().clone();
+        let start = self.drawn.borrow().len();
+        let end = (start + n).min(self.want.get()).min(rows.len());
+        for thread in rows.get(start..end).unwrap_or_default() {
             let r = self.row(thread);
             self.rows_box.append(&r);
+            let c = self.content(thread);
+            self.drawn.borrow_mut().push((c, r));
         }
-        self.built.set(end);
+        self.fill();
     }
 
     fn near_end(self: &Rc<Self>) {
-        if self.built.get() < self.rows.borrow().len() {
-            self.build_more(STEP);
+        let (drawn, all) = (self.drawn.borrow().len(), self.rows.borrow().len());
+        if drawn < all {
+            if drawn >= self.want.get() {
+                self.want.set(drawn + STEP);
+            }
+            self.add(3 * CHUNK);
             return;
         }
         if self.has_more.get() && !self.loading_more.get() {
@@ -342,7 +451,7 @@ impl MessageList {
                 tag.set_margin_top(4);
                 let idx = accounts::color_index(&a);
                 tag.append(&gtk::Box::builder().css_classes(["tag-dot", &format!("av{idx}")]).valign(gtk::Align::Center).build());
-                tag.append(&gtk::Label::builder().label(a.title().to_uppercase()).css_classes(["status", &format!("ink{idx}")]).ellipsize(gtk::pango::EllipsizeMode::End).build());
+                tag.append(&gtk::Label::builder().label(a.title().to_uppercase()).css_classes(["status", &format!("ink{idx}")]).ellipsize(gtk::pango::EllipsizeMode::End).xalign(0.0).hexpand(true).build());
                 col.append(&tag);
             }
         }
@@ -366,16 +475,6 @@ impl MessageList {
         stack.set_measure_overlay(&front, true);
         let row = gtk::ListBoxRow::builder().child(&stack).activatable(true).build();
         let thread_v: Vec<MessageHeader> = thread.to_vec();
-        {
-            let (me, thread, key) = (self.clone(), thread_v.clone(), h.key());
-            row.connect_activate(move |_| {
-                if !me.selection.borrow().is_empty() {
-                    me.toggle(&key);
-                } else {
-                    me.open(&thread);
-                }
-            });
-        }
         let lp = gtk::GestureLongPress::new();
         {
             let (me, key) = (self.clone(), h.key());
@@ -539,7 +638,7 @@ impl MessageList {
         let can_archive = chosen.iter().all(|h| crate::actions::can_archive(&h.account_id, &h.folder));
         let one_account = chosen.iter().map(|h| h.account_id.as_str()).collect::<HashSet<_>>().len() == 1;
         let me = self.clone();
-        bar.append(&bar_action(if any_unread { "mailctrl-mark-read-symbolic" } else { "mailctrl-mark-unread-symbolic" }, if any_unread { t("Mark as read") } else { t("Mark as unread") }, move || {
+        bar.append(&bar_action(if any_unread { "mailctrl-mark-read-symbolic" } else { "mailctrl-mark-unread-symbolic" }, if any_unread { t("Read") } else { t("Unread") }, if any_unread { t("Mark as read") } else { t("Mark as unread") }, move || {
             let sel = me.chosen();
             me.clear_selection();
             if any_unread {
@@ -550,28 +649,28 @@ impl MessageList {
             me.run(crate::actions::set_seen(sel, any_unread));
         }));
         let me = self.clone();
-        bar.append(&bar_action("mailctrl-flag-symbolic", if all_flagged { t("Unflag") } else { t("Flag") }, move || {
+        bar.append(&bar_action("mailctrl-flag-symbolic", if all_flagged { t("Unflag") } else { t("Flag") }, if all_flagged { t("Unflag") } else { t("Flag") }, move || {
             let sel = me.chosen();
             me.clear_selection();
             me.run(crate::actions::set_flagged(sel, !all_flagged));
         }));
         if can_archive {
             let me = self.clone();
-            bar.append(&bar_action("mailctrl-archive-symbolic", t("Archive"), move || {
+            bar.append(&bar_action("mailctrl-archive-symbolic", t("Archive"), t("Archive"), move || {
                 let sel = me.chosen();
                 me.clear_selection();
                 me.archive_or_delete(sel, true);
             }));
         }
         let me = self.clone();
-        bar.append(&bar_action("user-trash-symbolic", t("Delete"), move || {
+        bar.append(&bar_action("user-trash-symbolic", t("Delete"), t("Delete"), move || {
             let sel = me.chosen();
             me.clear_selection();
             me.archive_or_delete(sel, false);
         }));
         if one_account {
             let me = self.clone();
-            bar.append(&bar_action("view-more-symbolic", t("More"), move || me.more()));
+            bar.append(&bar_action("view-more-symbolic", t("More"), t("More"), move || me.more()));
         }
     }
 
@@ -658,11 +757,13 @@ fn swipe_bg(action: SwipeAction, h: &MessageHeader, align: gtk::Align) -> gtk::B
     b
 }
 
-fn bar_action(icon: &str, label_text: &str, on: impl Fn() + 'static) -> gtk::Button {
+/// `name` under the icon (short), `what` in full for the tooltip and the screen reader.
+fn bar_action(icon: &str, name: &str, what: &str, on: impl Fn() + 'static) -> gtk::Button {
     let c = vbox(2);
     c.append(&gtk::Image::from_icon_name(icon));
-    c.append(&gtk::Label::builder().label(label_text.to_uppercase()).css_classes(["status"]).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(10).build());
-    let b = gtk::Button::builder().child(&c).css_classes(["flat"]).tooltip_text(label_text).build();
+    c.append(&gtk::Label::builder().label(name.to_uppercase()).css_classes(["status"]).ellipsize(gtk::pango::EllipsizeMode::End).build());
+    let b = gtk::Button::builder().child(&c).css_classes(["flat"]).tooltip_text(what).build();
+    b.update_property(&[gtk::accessible::Property::Label(what)]);
     b.connect_clicked(move |_| on());
     b
 }

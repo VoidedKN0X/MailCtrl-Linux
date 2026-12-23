@@ -23,6 +23,10 @@ use crate::mail::{FolderInfo, MessageHeader};
 pub struct KnownRange {
     pub uid_validity: u32,
     pub uids: Vec<u32>,
+    /// The numbers of the older messages in the list, and how many messages the folder had in all when it
+    /// was last brought up to date: together they tell whether older ones were removed.
+    pub older: Vec<u32>,
+    pub exists: u32,
 }
 
 /// A message's flags as the server has them now, and its size in bytes (-1 when not asked).
@@ -45,11 +49,15 @@ pub struct FolderSync {
     pub flags: HashMap<u32, FlagState>,
     pub removed: Vec<u32>,
     pub has_more: bool,
+    /// Messages in the folder now.
+    pub exists: u32,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct FolderList {
     validity: u32,
+    #[serde(default)]
+    exists: u32,
     /// Newest first (by uid).
     headers: Vec<MessageHeader>,
 }
@@ -142,7 +150,7 @@ pub fn known(account: &str, folder: &str, limit: usize) -> Option<KnownRange> {
         if l.headers.is_empty() || l.validity == 0 {
             None
         } else {
-            Some(KnownRange { uid_validity: l.validity, uids: l.headers.iter().take(limit).map(|h| h.uid).collect() })
+            Some(KnownRange { uid_validity: l.validity, uids: l.headers.iter().take(limit).map(|h| h.uid).collect(), older: l.headers.iter().skip(limit).map(|h| h.uid).collect(), exists: l.exists })
         }
     })
 }
@@ -171,6 +179,7 @@ pub fn apply_sync(account: &str, folder: &str, s: &FolderSync) {
             }
         }
         l.validity = s.uid_validity;
+        l.exists = s.exists;
     });
 }
 

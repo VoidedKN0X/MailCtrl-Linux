@@ -112,7 +112,9 @@ list > row:not(:first-child) .msg-row { background-image: linear-gradient(var(--
 .swipe-bg { background: var(--accent-bg-color); color: var(--accent-fg-color); }
 .swipe-bg.destructive { background: var(--error-color); color: #fff; }
 .selection-bar { background: var(--card-bg-color); border-radius: 28px; padding: 4px 8px; margin: 0 12px 12px 12px; }
-.selection-bar button { min-width: 64px; }
+.selection-bar button { min-width: 0; padding: 6px 2px; }
+/* In px: the five names stay readable next to each other at large text (the icons and tooltips say it too). */
+.selection-bar .status { font-size: 9.3px; letter-spacing: 0; }
 /* The Write button (ExtendedFloatingActionButton): fully round, the accent with dark text, no shadow. */
 button.suggested-action.pill.write-fab { background: var(--accent-bg-color); color: var(--accent-fg-color); min-height: 56px; padding: 0 20px; font-weight: 600; box-shadow: none; }
 

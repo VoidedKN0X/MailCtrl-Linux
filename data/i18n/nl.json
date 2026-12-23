@@ -632,5 +632,14 @@
 "This uses an S/MIME method MailCtrl doesn't support (for example elliptic-curve encryption or AES-GCM).": "Dit gebruikt een S/MIME-methode die MailCtrl niet ondersteunt (bijvoorbeeld versleuteling met elliptische krommen of AES-GCM).",
 "The S/MIME data is damaged and can't be read.": "De S/MIME-gegevens zijn beschadigd en kunnen niet gelezen worden.",
 "Too big to open.": "Te groot om te openen.",
-"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Het certificaat van een ontvanger kan niet gebruikt worden om te versleutelen (MailCtrl versleutelt alleen voor RSA-certificaten)."
+"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Het certificaat van een ontvanger kan niet gebruikt worden om te versleutelen (MailCtrl versleutelt alleen voor RSA-certificaten).",
+"Read": "Gelezen",
+"The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched.": "De pincode kan niet hersteld worden. MailCtrl wist alles wat het op deze telefoon bewaart: je accounts en hun wachtwoorden, kopieën van berichten, concepten, berichten die nog verstuurd moeten worden, OpenPGP- en S/MIME-sleutels en de instellingen. Daarna gaat de app-vergrendeling uit. Mail op je servers blijft onaangeroerd.",
+"Continue": "Doorgaan",
+"Delete everything in MailCtrl?": "Alles in MailCtrl wissen?",
+"Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more.": "Berichten die nog verstuurd moeten worden, gaan niet meer weg. Zonder een kopie van je OpenPGP- en S/MIME-sleutels kun je mail die ermee versleuteld is niet meer lezen.",
+"Delete everything": "Alles wissen",
+"Not everything could be deleted, so the app lock stays on. Try again.": "Niet alles kon gewist worden, dus blijft de app-vergrendeling aan. Probeer opnieuw.",
+"Touch the fingerprint sensor": "Leg je vinger op de vingerafdruksensor",
+"No matching fingerprint. Nothing was deleted.": "Geen passende vingerafdruk. Er is niets verwijderd."
 }

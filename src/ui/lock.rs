@@ -66,6 +66,8 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
     root.set_valign(gtk::Align::Center);
     root.set_halign(gtk::Align::Center);
     root.set_margin_top(24);
+    root.set_margin_start(20);
+    root.set_margin_end(20);
     root.set_margin_bottom(24);
     let badge = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     badge.add_css_class("lock-badge");
@@ -77,7 +79,7 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
     root.append(&badge);
     let brand = gtk::Label::builder().label("VKNXWORKS · CTRL").css_classes(["brand"]).build();
     root.append(&brand);
-    let tl = gtk::Label::builder().label(title).css_classes(["title-2"]).build();
+    let tl = gtk::Label::builder().label(title).css_classes(["title-2"]).wrap(true).justify(gtk::Justification::Center).build();
     root.append(&tl);
     let message = gtk::Label::builder().wrap(true).justify(gtk::Justification::Center).max_width_chars(32).css_classes(["dim-label"]).build();
     root.append(&message);
@@ -240,8 +242,15 @@ pub fn lock_screen(win: &Window) {
     let p = pad(t("Unlock MailCtrl"), submit, fingerprint.clone());
     pad_cell.replace(Some(p.clone()));
     p.set_message(if crate::data::prefs::load().app_lock_fingerprint && lock::pin_required() { t("Enter your PIN. It's needed after a restart and every 72 hours.") } else { t("Enter your PIN") }, false);
-    let w = win.clone();
-    p.bottom.append(&flat(t("Forgot PIN?"), move |_| forgot(&w)));
+    if crate::data::reset::failed() {
+        p.set_message(t("Not everything could be deleted, so the app lock stays on. Try again."), true);
+    }
+    let (w, p2) = (win.clone(), Rc::downgrade(&p));
+    p.bottom.append(&flat(t("Forgot PIN?"), move |_| {
+        if let Some(p) = p2.upgrade() {
+            forgot(&w, &p)
+        }
+    }));
     if lock::lockout_remaining() > 0 {
         lockout_ticker(&p);
     }
@@ -254,30 +263,31 @@ pub fn lock_screen(win: &Window) {
     }
 }
 
-/// "Forgot PIN?": confirmed with your fingerprint when the phone has one set up (Android asks for the phone's
-/// own screen lock here; Phosh has no such prompt for apps). The app lock is turned off; drafts sealed with the
-/// old PIN are deleted, and accounts whose password was sealed with it ask for it again.
-fn forgot(win: &Window) {
-    let w = win.clone();
+/// "Forgot PIN?": the PIN can't be recovered, so everything MailCtrl keeps on the phone is deleted before
+/// the lock goes off ([crate::data::reset]). Asked twice, and confirmed with your fingerprint when the
+/// phone has one set up.
+fn forgot(win: &Window, pad: &Rc<Pad>) {
+    let (w, pad) = (win.clone(), pad.clone());
     rt::spawn_local(async move {
         let has_finger = lock::fingerprint_available().await;
-        let body = format!("{}{}", t("The PIN can't be recovered. Resetting turns the app lock off: drafts encrypted with the old PIN are deleted, and accounts whose password was sealed with it ask for their password again. Your mail stays on your servers."), if has_finger { format!("\n\n{}", t("Your fingerprint is asked for first, so only you can reset it.")) } else { String::new() });
+        let body = format!("{}{}", t("The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched."), if has_finger { format!("\n\n{}", t("Your fingerprint is asked for first, so only you can reset it.")) } else { String::new() });
         let w2 = w.clone();
-        confirm(w.widget(), t("Forgot your PIN?"), &body, t("Confirm and reset"), true, move || {
-            let w3 = w2.clone();
-            rt::spawn_local(async move {
-                if has_finger && !lock::verify_fingerprint().await {
-                    w3.toast(t("Couldn't unlock with your fingerprint. Use your PIN."));
-                    return;
-                }
-                rt::run(async {
-                    crate::data::accounts::drop_sealed().await;
-                    crate::data::drafts::drop_sealed();
-                    lock::reset().await;
-                })
-                .await;
-                lock::unlocked();
-                w3.show_main();
+        confirm(w.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
+            let (w3, pad) = (w2.clone(), pad.clone());
+            confirm(w2.widget(), t("Delete everything in MailCtrl?"), t("Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more."), t("Delete everything"), true, move || {
+                let (w4, pad) = (w3.clone(), pad.clone());
+                rt::spawn_local(async move {
+                    if has_finger {
+                        // The keys stay usable: the right PIN is still the better way out.
+                        pad.set_message(t("Touch the fingerprint sensor"), false);
+                        if !lock::verify_fingerprint().await {
+                            pad.set_message(t("No matching fingerprint. Nothing was deleted."), true);
+                            return;
+                        }
+                    }
+                    crate::data::reset::start();
+                    w4.toast(t("Something went wrong"));
+                });
             });
         });
     });

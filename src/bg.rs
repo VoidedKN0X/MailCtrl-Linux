@@ -760,7 +760,7 @@ fn restart_idle() {
 }
 
 /// One account's open connection: waits for the server to say that mail arrived, and asks for a check.
-async fn idle_loop(id: String, wake: async_channel::Sender<()>) {
+pub(crate) async fn idle_loop(id: String, wake: async_channel::Sender<()>) {
     const FIRST: u64 = 15;
     let mut backoff = FIRST;
     loop {
@@ -791,22 +791,19 @@ async fn idle_loop(id: String, wake: async_channel::Sender<()>) {
         backoff = FIRST;
         set_idle(&id, Some(IdleState::Waiting));
         let _ = wake.send(()).await;
-        let mut known = imap.selected.as_ref().map(|s| s.exists).unwrap_or(0);
         'conn: loop {
             let Ok(tag) = imap.idle_start().await else { break };
             // A sign of life every ten minutes, so the connection isn't dropped.
             let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
             loop {
+                // Also what came in between two rounds, with the answers to DONE, NOOP and IDLE.
+                if imap.take_arrived() {
+                    let _ = wake.send(()).await;
+                }
                 match tokio::time::timeout_at(deadline, imap.idle_wait()).await {
                     Err(_) => break,
                     Ok(Err(_)) => break 'conn,
-                    Ok(Ok(Some(n))) => {
-                        if n > known {
-                            let _ = wake.send(()).await;
-                        }
-                        known = n;
-                    }
-                    Ok(Ok(None)) => {}
+                    Ok(Ok(())) => {}
                 }
             }
             if imap.idle_done(&tag).await.is_err() || imap.noop().await.is_err() {

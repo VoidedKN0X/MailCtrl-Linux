@@ -387,7 +387,10 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             } else {
                 ts.set_visible_child_name("title");
             }
-            let _ = &w;
+            let bar = w.hooks().selecting.clone();
+            if let Some(f) = bar {
+                f(n > 0);
+            }
         });
     }
     {

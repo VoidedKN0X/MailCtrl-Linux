@@ -396,6 +396,12 @@ fn forget_cached(id: &str) {
     }
 }
 
+/// Tests against a real server never touch a keyring.
+#[cfg(test)]
+pub fn test_password(id: &str, pw: &str) {
+    cache_put(id, pw);
+}
+
 /// Every decrypted password leaves memory (MailCtrl locked).
 pub fn forget_secrets() {
     *PW_CACHE.lock().unwrap() = None;
@@ -473,19 +479,6 @@ pub async fn apply_sealing(seal: bool) {
             secret::kr_put("password", &a.id, "MailCtrl account password", v.into_bytes()).await;
         }
     }
-}
-
-/// "Forgot PIN?": passwords sealed with the old PIN can't be opened any more; those accounts ask again.
-pub async fn drop_sealed() {
-    for a in all() {
-        if let Some(s) = stored_secret(&a.id).await {
-            if super::lock::is_sealed(&s) {
-                secret::kr_delete("password", &a.id).await;
-                update(&a.id, |x| x.needs_password = true);
-            }
-        }
-    }
-    forget_secrets();
 }
 
 #[cfg(test)]

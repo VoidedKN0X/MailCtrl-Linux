@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use super::net::{self, Conn, Wire};
 use super::{MailError, Security, ServerConfig, auth_error};
-use crate::i18n::t;
+use crate::i18n::{f, t};
 
 pub struct Smtp {
     conn: Conn,
@@ -99,6 +99,9 @@ impl Smtp {
         };
         if r.code == 235 {
             Ok(())
+        } else if r.code / 100 == 4 {
+            // A problem for now (RFC 4954), not a wrong password.
+            Err(MailError::other(f("The server said: {text}", &[("text", &r.text)])))
         } else {
             Err(auth_error(&r.text))
         }

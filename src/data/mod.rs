@@ -12,6 +12,7 @@ pub mod guard;
 pub mod lock;
 pub mod pgpkeys;
 pub mod prefs;
+pub mod reset;
 pub mod secret;
 pub mod smimecerts;
 

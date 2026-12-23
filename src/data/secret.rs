@@ -56,6 +56,13 @@ pub async fn kr_delete(kind: &str, id: &str) {
     }
 }
 
+/// Deletes every item of this [kind]. True when the keyring answered and has none left.
+pub async fn kr_erase(kind: &str) -> bool {
+    let Some(kr) = keyring().await else { return false };
+    let _ = kr.delete(&attrs(kind, "")).await;
+    kr.search_items(&attrs(kind, "")).await.is_ok_and(|l| l.is_empty())
+}
+
 enum Found {
     Key([u8; 32]),
     None,
@@ -102,6 +109,12 @@ pub async fn init() -> bool {
     let _ = std::fs::remove_dir_all(crate::data::data_dir().join("sealed"));
     *DATA_KEY.lock().unwrap() = Some(stored);
     true
+}
+
+/// Tests against a real server never touch a keyring.
+#[cfg(test)]
+pub fn test_data_key() {
+    *DATA_KEY.lock().unwrap() = Some([7; 32]);
 }
 
 pub fn data_key() -> Option<[u8; 32]> {

@@ -23,7 +23,9 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     let scroller = scrolled(&col);
     let problems: Rc<RefCell<HashMap<String, String>>> = Rc::new(RefCell::new(HashMap::new()));
     let refreshing = Rc::new(Cell::new(false));
-    let build: Rc<dyn Fn()> = {
+    // Built while the tab is open; when something changes behind another tab, on the next visit.
+    let stale = Rc::new(Cell::new(true));
+    let now: Rc<dyn Fn()> = {
         let (w, col, problems, refreshing) = (win.clone(), col.clone(), problems.clone(), refreshing.clone());
         Rc::new(move || {
             clear(&col);
@@ -100,6 +102,16 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             col.append(&pad);
         })
     };
+    let build: Rc<dyn Fn()> = {
+        let (now, stale, sc) = (now.clone(), stale.clone(), glib::object::ObjectExt::downgrade(&scroller));
+        Rc::new(move || {
+            let open = sc.upgrade().is_some_and(|s| s.is_mapped());
+            stale.set(!open);
+            if open {
+                now();
+            }
+        })
+    };
     let refresh: Rc<dyn Fn(bool)> = {
         let (build, problems, refreshing) = (build.clone(), problems.clone(), refreshing.clone());
         Rc::new(move |force: bool| {
@@ -138,7 +150,12 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             }
         });
         let r = refresh.clone();
-        scroller.connect_map(move |_| r(false));
+        scroller.connect_map(move |_| {
+            if stale.replace(false) {
+                now();
+            }
+            r(false)
+        });
     }
     {
         let b = build.clone();
@@ -148,6 +165,5 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             }
         });
     }
-    build();
     scroller.upcast()
 }

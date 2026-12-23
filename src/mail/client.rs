@@ -367,11 +367,11 @@ async fn newest(account: &str, folder: &str, imap: &mut Imap, count: u32) -> Res
 /// renumbered the folder, it starts over with the newest [count].
 pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, count: u32) -> Result<FolderSync, MailError> {
     let r = crate::with_imap!(account_id, Lane::Sync, |_, imap| {
-        let validity = imap.select(folder, false).await?.uid_validity;
+        let validity = imap.select_now(folder, false).await?.uid_validity;
         let known = known.clone();
         let reset = async |imap: &mut Imap| -> Result<FolderSync, MailError> {
             let page = newest(account_id, folder, imap, count).await?;
-            Ok(FolderSync { uid_validity: validity, reset: true, fresh: page.headers, flags: HashMap::new(), removed: vec![], has_more: page.has_more })
+            Ok(FolderSync { uid_validity: validity, reset: true, fresh: page.headers, flags: HashMap::new(), removed: vec![], has_more: page.has_more, exists: imap.selected.as_ref().map(|s| s.exists).unwrap_or(0) })
         };
         let Some(known) = known.filter(|k| !k.uids.is_empty() && k.uid_validity == validity) else { return reset(imap).await };
         let min = *known.uids.iter().min().unwrap();
@@ -392,12 +392,20 @@ pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, cou
             imap.uid_fetch(&uid_set(&missing), LIST_ITEMS).await?.iter().filter_map(|f| header_of(account_id, folder, f)).collect()
         };
         let present: std::collections::HashSet<u32> = answers.iter().filter_map(|f| f.uid).collect();
+        let mut removed: Vec<u32> = have.iter().copied().filter(|u| !present.contains(u)).collect();
+        // Older messages are only gone when the numbers don't add up: then the server says which it has.
+        if !known.older.is_empty() && known.exists + fresh.len() as u32 != exists + removed.len() as u32 {
+            let (lo, hi) = (*known.older.iter().min().unwrap(), *known.older.iter().max().unwrap());
+            let there: std::collections::HashSet<u32> = imap.uid_search(&format!("UID {lo}:{hi}")).await?.into_iter().collect();
+            removed.extend(known.older.iter().filter(|u| !there.contains(u)));
+        }
         Ok(FolderSync {
             uid_validity: validity,
             reset: false,
+            exists,
             fresh,
             flags: answers.iter().filter(|f| f.uid.is_some_and(|u| have.contains(&u))).map(|f| (f.uid.unwrap(), flag_state(f))).collect(),
-            removed: have.iter().copied().filter(|u| !present.contains(u)).collect(),
+            removed,
             has_more: false,
         })
     })?;
@@ -430,7 +438,7 @@ pub async fn messages(account_id: &str, folder: &str, count: u32, before_uid: Op
 /// Server-side search in one folder: subject, sender, recipients and text.
 pub async fn search(account_id: &str, folder: &str, query: &str, limit: usize) -> Result<Vec<MessageHeader>, MailError> {
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, false).await?;
+        imap.select_now(folder, false).await?;
         let q = query.trim();
         let mut uids = imap.uid_search_text(&[("SUBJECT", q), ("FROM", q), ("TO", q), ("BODY", q)]).await?;
         uids.sort_unstable();
@@ -710,7 +718,7 @@ pub async fn open(account_id: &str, folder: &str, uid: u32, mark_read: bool, kno
     }
     let base2 = base.clone();
     let (body, raw) = crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, false).await?;
+        imap.select_for(folder, false, &[uid]).await?;
         if (0..=WHOLE_MAX).contains(&base2.size) {
             let f = imap.uid_fetch(&uid.to_string(), "UID FLAGS BODY.PEEK[]").await?;
             let f = f.into_iter().find(|f| f.uid == Some(uid)).ok_or_else(MailError::gone)?;
@@ -796,7 +804,7 @@ pub async fn prefetch(account_id: &str, folder: &str, headers: Vec<MessageHeader
         let uids: Vec<u32> = b.iter().map(|h| h.uid).collect();
         let fetch = async || -> Result<Vec<Fetched>, MailError> {
             crate::with_imap!(account_id, Lane::Sync, |_, imap| {
-                imap.select(folder, false).await?;
+                imap.select_for(folder, false, &uids).await?;
                 imap.uid_fetch(&uid_set(&uids), "UID BODY.PEEK[]").await
             })
         };
@@ -857,7 +865,7 @@ pub async fn download(account_id: &str, folder: &str, uid: u32, att: &Attachment
     }
     let path = att.path.clone();
     let bytes = crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, false).await?;
+        imap.select_for(folder, false, &[uid]).await?;
         let s = imap.uid_fetch(&uid.to_string(), "UID BODYSTRUCTURE").await?;
         let structure = s.into_iter().find_map(|f| f.structure).ok_or_else(MailError::gone)?;
         let part = find_section(&structure, &path).cloned().ok_or_else(|| MailError::other(t("This attachment can't be found in the message any more")))?;
@@ -889,7 +897,7 @@ pub async fn set_flag(account_id: &str, folder: &str, uids: &[u32], flag: &str, 
         return Ok(());
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, true).await?;
+        imap.select_for(folder, true, uids).await?;
         imap.uid_store(&uid_set(uids), flag, value).await
     })?;
     kept_flag(account_id, folder, uids, flag, value);
@@ -898,7 +906,7 @@ pub async fn set_flag(account_id: &str, folder: &str, uids: &[u32], flag: &str, 
 
 pub async fn mark_all_read(account_id: &str, folder: &str) -> Result<(), MailError> {
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, true).await?;
+        imap.select_now(folder, true).await?;
         let unread = imap.uid_search("UNSEEN").await?;
         if !unread.is_empty() {
             imap.uid_store(&uid_set(&unread), "\\Seen", true).await?;
@@ -918,7 +926,7 @@ pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str)
         return Ok(());
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, true).await?;
+        imap.select_for(folder, true, uids).await?;
         imap.uid_move(&uid_set(uids), target).await
     })?;
     forget_kept(account_id, folder, uids);
@@ -934,7 +942,7 @@ pub async fn delete(account_id: &str, folder: &str, uids: &[u32]) -> Result<(), 
         return move_to(account_id, folder, uids, &trash).await;
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select(folder, true).await?;
+        imap.select_for(folder, true, uids).await?;
         let set = uid_set(uids);
         imap.uid_store(&set, "\\Deleted", true).await?;
         imap.expunge(&set).await
@@ -946,7 +954,7 @@ pub async fn delete(account_id: &str, folder: &str, uids: &[u32]) -> Result<(), 
 /// Deletes everything in a folder for good (Trash or Junk).
 pub async fn empty_folder(account_id: &str, folder: &str) -> Result<(), MailError> {
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        let exists = imap.select(folder, true).await?.exists;
+        let exists = imap.select_now(folder, true).await?.exists;
         if exists > 0 {
             imap.command("STORE 1:* +FLAGS.SILENT (\\Deleted)").await?;
             imap.command("EXPUNGE").await?;

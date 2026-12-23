@@ -120,9 +120,12 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     track_tab_list(&bar, &stack);
     bar.set_halign(gtk::Align::Center);
     bar.set_valign(gtk::Align::End);
+    let holder = gtk::Box::builder().halign(gtk::Align::Center).valign(gtk::Align::End).build();
+    holder.append(&bar);
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&stack));
-    overlay.add_overlay(&bar);
+    overlay.add_overlay(&holder);
+    win.hooks().selecting = Some(Rc::new(move |on| holder.set_visible(!on)));
     // MAILCTRL_TEST_FRAMES=12 (test instances): after 12 s, scrolls the visible tab for 4 s and prints
     // the frame times (with or without blur: CTRL_BLUR=0).
     #[cfg(feature = "testhooks")]

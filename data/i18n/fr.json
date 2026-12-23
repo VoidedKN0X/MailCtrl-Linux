@@ -188,7 +188,7 @@
 "Imported": "Importé",
 "In an encrypted message the real subject travels inside the encryption; mail servers and the message list only see \"...\". Thunderbird, K-9 Mail and MailCtrl show the real subject once the message is decrypted.": "Dans un message chiffré, le vrai objet voyage dans le chiffrement ; les serveurs de messagerie et la liste des messages ne voient que « ... ». Thunderbird, K-9 Mail et MailCtrl affichent le vrai objet une fois le message déchiffré.",
 "In lists": "Dans les listes",
-"Inbox": "Boîte de réception",
+"Inbox": "Réception",
 "Inbox zero 🎉": "Boîte vide 🎉",
 "Incoming mail (IMAP)": "E-mails entrants (IMAP)",
 "Instant with an open connection": "Instantané avec une connexion ouverte",
@@ -632,5 +632,14 @@
 "This uses an S/MIME method MailCtrl doesn't support (for example elliptic-curve encryption or AES-GCM).": "Ceci utilise une méthode S/MIME que MailCtrl ne prend pas en charge (par exemple le chiffrement à courbes elliptiques ou AES-GCM).",
 "The S/MIME data is damaged and can't be read.": "Les données S/MIME sont endommagées et illisibles.",
 "Too big to open.": "Trop volumineux pour être ouvert.",
-"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Le certificat d'un destinataire ne peut pas servir au chiffrement (MailCtrl ne chiffre que pour les certificats RSA)."
+"A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).": "Le certificat d'un destinataire ne peut pas servir au chiffrement (MailCtrl ne chiffre que pour les certificats RSA).",
+"Read": "Lu",
+"The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched.": "Le code ne peut pas être récupéré. MailCtrl va supprimer tout ce qu'il conserve sur ce téléphone : vos comptes et leurs mots de passe, les copies de messages, les brouillons, les messages en attente d'envoi, les clés OpenPGP et S/MIME et ses paramètres. Ensuite, le verrouillage est désactivé. Les messages sur vos serveurs ne sont pas touchés.",
+"Continue": "Continuer",
+"Delete everything in MailCtrl?": "Tout supprimer dans MailCtrl ?",
+"Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more.": "Les messages en attente ne seront pas envoyés. Sans une copie de vos clés OpenPGP et S/MIME, les messages chiffrés pour elles ne pourront plus être lus.",
+"Delete everything": "Tout supprimer",
+"Not everything could be deleted, so the app lock stays on. Try again.": "Tout n'a pas pu être supprimé : le verrouillage reste actif. Réessayez.",
+"Touch the fingerprint sensor": "Posez votre doigt sur le capteur d'empreintes",
+"No matching fingerprint. Nothing was deleted.": "Aucune empreinte correspondante. Rien n'a été supprimé."
 }
