@@ -672,6 +672,16 @@ fn content_info(data: &[u8]) -> Option<(&[u8], Option<Tlv<'_>>)> {
 /// messageDigest and SMIMECapabilities; carries your certificate chain, so the other side can check it and
 /// encrypt to you.
 pub fn sign(content: &[u8], id: &Identity) -> Result<Vec<u8>, SmimeFailure> {
+    signed_data(content, id, false)
+}
+
+/// A signature with the message inside it, as some programs send it (MailCtrl only reads these).
+#[cfg(test)]
+pub fn sign_opaque(content: &[u8], id: &Identity) -> Vec<u8> {
+    signed_data(content, id, true).unwrap()
+}
+
+fn signed_data(content: &[u8], id: &Identity, inside: bool) -> Result<Vec<u8>, SmimeFailure> {
     if content.len() > MAX_BYTES {
         return Err(SmimeFailure::TooBig);
     }
@@ -729,7 +739,7 @@ pub fn sign(content: &[u8], id: &Identity) -> Result<Vec<u8>, SmimeFailure> {
     let signed_data = seq(&[
         &[0x02, 0x01, 0x01],
         &set(&[&digest_alg]),
-        &seq(&[&oid_tlv(OID_DATA)]),
+        &seq(&[&oid_tlv(OID_DATA), &if inside { tlv(0xA0, &tlv(0x04, content)) } else { vec![] }]),
         &certs,
         &set(&[&signer_info]),
     ]);

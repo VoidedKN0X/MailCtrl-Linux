@@ -85,18 +85,18 @@ impl PgpView {
     }
 
     /// An encrypted (or signed) part with something around it: that is only shown with the whole message, and said.
+    /// With a signature that isn't good, there's nothing to keep it apart from: all is shown, as not signed.
     fn apart_from_outside(mut self) -> Self {
-        if let (true, Some(o)) = (self.good() || self.encrypted, self.body.outside.take()) {
-            let mut all = self.whole.take().map_or_else(|| self.body.clone(), |w| *w);
-            let pre = |t: &str| format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
-            if all.html.is_some() || o.html.is_some() {
-                let part = |h: &Option<String>, t: &Option<String>| h.clone().or_else(|| t.as_deref().map(pre)).unwrap_or_default();
-                all.html = Some(format!("{}{}", part(&o.html, &o.text), part(&all.html, &all.text)));
-                all.has_remote_content = all.html.as_deref().is_some_and(crate::mail::html_doc::has_remote);
-            }
-            all.text = Some([o.text.unwrap_or_default(), all.text.unwrap_or_default()].join("\n"));
-            all.outside = None;
+        let Some(o) = self.body.outside.take() else { return self };
+        let mut all = self.whole.take().map_or_else(|| self.body.clone(), |w| *w);
+        let s = o.and(mime::Shown { text: all.text.take(), html: all.html.take(), attachments: std::mem::take(&mut all.attachments), inline_images: std::mem::take(&mut all.inline_images) });
+        all.has_remote_content = s.html.as_deref().is_some_and(crate::mail::html_doc::has_remote);
+        (all.text, all.html, all.attachments, all.inline_images, all.outside) = (s.text, s.html, s.attachments, s.inline_images, None);
+        if self.good() || self.encrypted {
             self.whole = Some(Box::new(all));
+        } else {
+            self.body = all;
+            self.part_signed = true;
         }
         self
     }
@@ -208,10 +208,19 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
         PgpPayload::Encrypted(data) => decrypt(body, &data, key, false),
         PgpPayload::InlineEncrypted(text) => {
             let Some(block) = inline_block(&text) else { return PgpView::of(body.clone()) };
-            let mut hidden = body.clone();
-            let rest = text.replace(&block, "").trim().to_string();
-            hidden.text = if rest.is_empty() { None } else { Some(rest) };
-            let mut v = decrypt(&hidden, block.as_bytes(), key, true);
+            // The text around the block, an HTML version that says more than that, and files weren't encrypted.
+            let rest = body.text.as_deref().unwrap_or(&text).replacen(&block, "\n", 1).lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n");
+            let words = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+            let html = body.html.clone().filter(|h| {
+                let said = crate::mail::html_doc::to_plain_text(h);
+                let block = said.find("-----BEGIN PGP MESSAGE-----").and_then(|i| said[i..].find("-----END PGP MESSAGE-----").map(|e| said[i..i + e + 25].to_string()));
+                words(&block.map_or(said.clone(), |b| said.replacen(&b, "", 1))) != words(&rest)
+            });
+            let mut only = body.clone();
+            let around = mime::Shown { text: (!rest.is_empty()).then_some(rest), html, attachments: std::mem::take(&mut only.attachments), inline_images: std::mem::take(&mut only.inline_images) };
+            only.outside = (around.text.is_some() || around.html.is_some() || !around.attachments.is_empty()).then(|| Box::new(around));
+            (only.text, only.html, only.has_remote_content, only.pgp) = (None, None, false, None);
+            let mut v = decrypt(&only, block.as_bytes(), key, true);
             if v.error.is_none() && v.locked.is_none() {
                 if let Some(inner) = v.inner.take() {
                     let clear = String::from_utf8_lossy(&inner).to_string();
@@ -223,13 +232,9 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                     if v.signature.is_none() {
                         v.signature = c.as_ref().map(|c| pe::verify_cleartext(c, &lookup));
                     }
-                    let mut b = body.clone();
-                    b.text = Some(body.text.as_deref().unwrap_or(&text).replacen(&block, &all, 1));
-                    b.html = None;
-                    b.has_remote_content = false;
-                    b.pgp = None;
-                    b.decrypted = true;
-                    v.body = b;
+                    only.text = Some(all);
+                    only.decrypted = true;
+                    v.body = only;
                     v = v.only_signed_text(signed);
                 }
             }
@@ -271,7 +276,7 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                 v.encrypted = true;
                 v.smime = true;
                 v.error = Some(smime_friendly(e));
-                v
+                v.apart_from_outside()
             }
         },
     }
@@ -310,7 +315,7 @@ fn decrypt(body: &MessageBody, data: &[u8], key: Option<&UnlockedKey>, inline: b
         let mut v = PgpView::of(locked);
         v.encrypted = true;
         v.error = Some(pgp_friendly(pe::PgpFailure::NoSecretKey));
-        return v;
+        return v.apart_from_outside();
     }
     let mut open: Vec<UnlockedKey> = key.cloned().into_iter().collect();
     for k in &mine {
@@ -324,7 +329,7 @@ fn decrypt(body: &MessageBody, data: &[u8], key: Option<&UnlockedKey>, inline: b
         let mut v = PgpView::of(locked);
         v.encrypted = true;
         v.locked = Some(mine[0].info.clone());
-        return v;
+        return v.apart_from_outside();
     }
     match pe::decrypt(data, &open, &lookup) {
         Ok(dec) => {
@@ -335,7 +340,9 @@ fn decrypt(body: &MessageBody, data: &[u8], key: Option<&UnlockedKey>, inline: b
                 v.inner = Some(dec.data);
                 return v;
             }
-            let (inner, signed) = mime::decrypted_body(body, &dec.data);
+            let (mut inner, signed) = mime::decrypted_body(body, &dec.data);
+            // (An S/MIME signature in there isn't taken apart, so nothing stands around it.)
+            inner.outside = body.outside.clone();
             let mut v = PgpView::of(inner);
             v.encrypted = true;
             v.inner = Some(dec.data);
@@ -354,7 +361,7 @@ fn decrypt(body: &MessageBody, data: &[u8], key: Option<&UnlockedKey>, inline: b
             let mut v = PgpView::of(locked);
             v.encrypted = true;
             v.error = Some(pgp_friendly(e));
-            v
+            v.apart_from_outside()
         }
     }
 }
@@ -383,7 +390,7 @@ fn smime_opaque(body: &MessageBody, data: &[u8], encrypted: bool) -> PgpView {
         v.encrypted = encrypted;
         v.smime = true;
         v.smime_signature = Some(sig);
-        return v;
+        return v.apart_from_outside();
     };
     let (mut shown, _) = mime::decrypted_body(body, &content);
     shown.decrypted = encrypted;

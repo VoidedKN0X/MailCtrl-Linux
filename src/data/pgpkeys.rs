@@ -34,6 +34,10 @@ fn load_all() -> Option<Vec<StoredKey>> {
     Some(v)
 }
 
+/// Held by a test that uses [only_for_test]: tests run at the same time.
+#[cfg(test)]
+pub static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 /// Keys for a test, without anything on the disk.
 #[cfg(test)]
 pub fn only_for_test(list: Vec<Key>) {

@@ -366,6 +366,17 @@ struct Collected {
     inline_bytes: usize,
 }
 
+impl Collected {
+    /// What stands around an encrypted message: everything that isn't one of its [own] parts. It is taken out.
+    fn take_around(&mut self, own: &[String]) -> Option<Box<Shown>> {
+        let files: Vec<Attachment> = std::mem::take(&mut self.attachments).into_iter().filter(|a| !own.contains(&a.path)).collect();
+        let mut images = std::mem::take(&mut self.inline_images);
+        images.retain(|cid, _| files.iter().any(|a| a.content_id.as_ref() == Some(cid)));
+        let o = Shown { text: self.text.take().filter(|t| !t.trim().is_empty()), html: self.html.take(), attachments: files, inline_images: images };
+        (o.text.is_some() || o.html.is_some() || !o.attachments.is_empty()).then(|| Box::new(o))
+    }
+}
+
 /// The character set an HTML page names itself, where the mail around it names none.
 fn meta_charset(html: &[u8]) -> Option<String> {
     let head = String::from_utf8_lossy(&html[..html.len().min(2048)]).to_ascii_lowercase();
@@ -491,6 +502,26 @@ pub struct Shown {
     pub inline_images: HashMap<String, (String, Vec<u8>)>,
 }
 
+impl Shown {
+    /// [self] with [o] below it.
+    pub fn and(mut self, o: Shown) -> Shown {
+        let part = |h: &Option<String>, t: &Option<String>| {
+            let pre = |t: &str| format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
+            h.clone().or_else(|| t.as_deref().map(pre)).unwrap_or_default()
+        };
+        if self.html.is_some() || o.html.is_some() {
+            self.html = Some(part(&self.html, &self.text) + &part(&o.html, &o.text));
+        }
+        self.text = match (self.text, o.text) {
+            (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
+            (a, b) => a.or(b),
+        };
+        self.attachments.extend(o.attachments);
+        self.inline_images.extend(o.inline_images);
+        self
+    }
+}
+
 /// The content and signature of [p], a multipart/signed at [path]. Its content is looked for inside this very part:
 /// the same boundary line may be somewhere else in the message, put there to pass off other text as signed.
 fn signed_part(p: &MessagePart<'_>, path: &str, boundary: &str) -> Option<SignedPart> {
@@ -517,7 +548,8 @@ fn signed_part(p: &MessagePart<'_>, path: &str, boundary: &str) -> Option<Signed
 
 /// PGP/MIME in a part: at the top, or inside a multipart (a mailing list may wrap it with a footer).
 enum PgpFound {
-    Encrypted(Vec<u8>),
+    /// The encrypted message, and the parts of the message that it is made of.
+    Encrypted(Vec<u8>, Vec<String>),
     Signed(SignedPart),
 }
 
@@ -534,7 +566,7 @@ fn find_pgp(p: &MessagePart<'_>, path: &str, depth: usize) -> Option<PgpFound> {
         if d.len() > MAX_PART_BYTES {
             return None;
         }
-        return Some(PgpFound::Encrypted(d.to_vec()));
+        return Some(PgpFound::Encrypted(d.to_vec(), vec![child_path(path, 0), child_path(path, 1)]));
     }
     if sub == "signed" && protocol.as_deref() == Some("application/pgp-signature") && kids.len() >= 2 {
         return signed_part(p, path, ct.attribute("boundary")?).map(PgpFound::Signed);
@@ -547,10 +579,11 @@ fn find_pgp(p: &MessagePart<'_>, path: &str, depth: usize) -> Option<PgpFound> {
     None
 }
 
+/// With which part of the message it is.
 enum SmimeFound {
-    Encrypted(Vec<u8>),
+    Encrypted(Vec<u8>, String),
     Signed(SignedPart),
-    Opaque(Vec<u8>),
+    Opaque(Vec<u8>, String),
 }
 
 fn find_smime(p: &MessagePart<'_>, path: &str, depth: usize) -> Option<SmimeFound> {
@@ -571,9 +604,9 @@ fn find_smime(p: &MessagePart<'_>, path: &str, depth: usize) -> Option<SmimeFoun
         }
         let kind = p.content_type().and_then(|c| c.attribute("smime-type").map(|s| s.to_lowercase()));
         return match crate::crypto::smime_engine::kind_of(&data) {
-            crate::crypto::smime_engine::CmsKind::SignedData => Some(SmimeFound::Opaque(data)),
-            crate::crypto::smime_engine::CmsKind::EnvelopedData | crate::crypto::smime_engine::CmsKind::AuthEnvelopedData => Some(SmimeFound::Encrypted(data)),
-            _ if kind.as_deref() == Some("enveloped-data") || kind.as_deref() == Some("authenveloped-data") => Some(SmimeFound::Encrypted(data)),
+            crate::crypto::smime_engine::CmsKind::SignedData => Some(SmimeFound::Opaque(data, path.to_string())),
+            crate::crypto::smime_engine::CmsKind::EnvelopedData | crate::crypto::smime_engine::CmsKind::AuthEnvelopedData => Some(SmimeFound::Encrypted(data, path.to_string())),
+            _ if kind.as_deref() == Some("enveloped-data") || kind.as_deref() == Some("authenveloped-data") => Some(SmimeFound::Encrypted(data, path.to_string())),
             _ => None,
         };
     }
@@ -713,15 +746,12 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
     if !h.has_attachments {
         h.has_attachments = parts.attachments.iter().any(|a| !a.is_inline);
     }
-    let pgp = payload(&root, &parts);
+    let (pgp, own) = payload(&root, &parts);
     let mut outside = None;
     if matches!(pgp, Some(PgpPayload::Encrypted(_)) | Some(PgpPayload::SmimeEncrypted(_)) | Some(PgpPayload::SmimeOpaque(_))) {
-        // Encrypted: the parts are just the version line and the encrypted blob, nothing to show yet.
-        let around = Shown { text: parts.text.take(), html: parts.html.take(), attachments: vec![], inline_images: HashMap::new() };
-        parts.attachments.clear();
-        if around.text.is_some() || around.html.is_some() {
-            outside = Some(Box::new(around));
-        }
+        // Encrypted: the parts are just the version line and the encrypted blob, nothing to show yet. What stands
+        // around it is kept apart: it wasn't encrypted, and has to be said.
+        outside = parts.take_around(&own);
     }
     let from = h.from.as_ref().map(|a| a.email.to_lowercase());
     let html = parts.html.take();
@@ -747,26 +777,25 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
     }
 }
 
-fn payload(root: &MessagePart<'_>, parts: &Collected) -> Option<PgpPayload> {
+/// What the message is, and which parts it is made of when it is encrypted (or inside a signature).
+fn payload(root: &MessagePart<'_>, parts: &Collected) -> (Option<PgpPayload>, Vec<String>) {
+    let not_own = |p| (Some(p), vec![]);
     match find_pgp(root, "", 0) {
-        Some(PgpFound::Encrypted(d)) => return Some(PgpPayload::Encrypted(d)),
-        Some(PgpFound::Signed(p)) => return Some(PgpPayload::Signed { content: p.content, signature: p.signature, inside: p.inside }),
+        Some(PgpFound::Encrypted(d, own)) => return (Some(PgpPayload::Encrypted(d)), own),
+        Some(PgpFound::Signed(p)) => return not_own(PgpPayload::Signed { content: p.content, signature: p.signature, inside: p.inside }),
         None => {}
     }
     match find_smime(root, "", 0) {
-        Some(SmimeFound::Encrypted(d)) => return Some(PgpPayload::SmimeEncrypted(d)),
-        Some(SmimeFound::Opaque(d)) => return Some(PgpPayload::SmimeOpaque(d)),
-        Some(SmimeFound::Signed(p)) => return Some(PgpPayload::SmimeSigned { content: p.content, signature: p.signature, inside: p.inside }),
+        Some(SmimeFound::Encrypted(d, path)) => return (Some(PgpPayload::SmimeEncrypted(d)), vec![path]),
+        Some(SmimeFound::Opaque(d, path)) => return (Some(PgpPayload::SmimeOpaque(d)), vec![path]),
+        Some(SmimeFound::Signed(p)) => return not_own(PgpPayload::SmimeSigned { content: p.content, signature: p.signature, inside: p.inside }),
         None => {}
     }
-    let text = parts.first_text.as_ref()?;
     // Only at the start of a line: a block quoted in a reply ("> -----BEGIN …") isn't this message's own.
-    if inline_encrypted(text) {
-        Some(PgpPayload::InlineEncrypted(text.clone()))
-    } else if inline_signed(text) {
-        Some(PgpPayload::InlineSigned { text: text.clone(), raw: parts.text_raw.clone(), charset: parts.text_charset.clone() })
-    } else {
-        None
+    match parts.first_text.as_ref() {
+        Some(text) if inline_encrypted(text) => not_own(PgpPayload::InlineEncrypted(text.clone())),
+        Some(text) if inline_signed(text) => not_own(PgpPayload::InlineSigned { text: text.clone(), raw: parts.text_raw.clone(), charset: parts.text_charset.clone() }),
+        _ => (None, vec![]),
     }
 }
 
@@ -803,11 +832,15 @@ pub fn decrypted_body(original: &MessageBody, inner: &[u8]) -> (MessageBody, Opt
     let r = m.root();
     let root = r.root_part();
     let mut parts = collect_all(root, "");
+    let mut own = None;
     let signed = match find_pgp(&root, "", 0) {
         Some(PgpFound::Signed(p)) => Some(PgpPayload::Signed { content: p.content, signature: p.signature, inside: p.inside }),
         _ => match find_smime(&root, "", 0) {
             Some(SmimeFound::Signed(p)) => Some(PgpPayload::SmimeSigned { content: p.content, signature: p.signature, inside: p.inside }),
-            Some(SmimeFound::Opaque(d)) => Some(PgpPayload::SmimeOpaque(d)),
+            Some(SmimeFound::Opaque(d, path)) => {
+                own = Some(path);
+                Some(PgpPayload::SmimeOpaque(d))
+            }
             _ => None,
         },
     };
@@ -837,6 +870,18 @@ pub fn decrypted_body(original: &MessageBody, inner: &[u8]) -> (MessageBody, Opt
     b.inline_images = parts.inline_images;
     b.pgp = None;
     b.decrypted = true;
+    if let Some(path) = own {
+        // A signature with the message inside it: what stands around that. (Files there can't be opened: only named.)
+        let mut c = collect_all(root, "");
+        if let Some(mut o) = c.take_around(&[path]) {
+            let names: Vec<String> = o.text.take().into_iter().chain(o.attachments.drain(..).map(|a| a.name)).collect();
+            o.text = (!names.is_empty()).then(|| names.join("\n"));
+            b.outside = Some(Box::new(match b.outside.take() {
+                Some(a) => a.and(*o),
+                None => *o,
+            }));
+        }
+    }
     (b, signed)
 }
 

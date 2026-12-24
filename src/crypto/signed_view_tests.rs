@@ -129,6 +129,7 @@ fn is_signed(v: &PgpView) -> bool {
 
 #[test]
 fn only_what_is_signed_stands_under_signed_by() {
+    let _one = crate::data::pgpkeys::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let gen_key = |n: &str, e: &str| pe::generate(n, e, "", KeyType::Curve25519, 0).unwrap();
     let k = Keys { bob: gen_key("Bob", "bob@example.org"), alice: gen_key("Alice", "alice@example.org"), bob_smime: se::tests::alice_identity() };
     crate::data::smimecerts::none_for_test();
@@ -179,6 +180,82 @@ fn only_what_is_signed_stands_under_signed_by() {
         }
         std::fs::write(format!("{dir}/bob-public.key"), pe::public_of(&k.bob).to_bytes()).unwrap();
         std::fs::write(format!("{dir}/alice-secret.key"), k.alice.to_bytes()).unwrap();
+    }
+    assert!(bad.is_empty(), "{} problems:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Everything around an encrypted part is left out of sight and said, whatever it is and whatever can be opened.
+#[test]
+fn what_stands_around_an_encrypted_part_is_said() {
+    let _one = crate::data::pgpkeys::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let gen_key = |n: &str, e: &str, pass: &str| pe::generate(n, e, pass, KeyType::Curve25519, 0).unwrap();
+    let k = Keys { bob: gen_key("Bob", "bob@example.org", ""), alice: gen_key("Alice", "alice@example.org", ""), bob_smime: se::tests::alice_identity() };
+    crate::data::smimecerts::none_for_test();
+    let shut = gen_key("Alice", "alice@example.org", "made-up");
+    let real = part("text/plain; charset=utf-8", REAL);
+    let evil = part("text/plain; charset=utf-8", EVIL);
+    let file = format!("Content-Type: application/pdf; name=\"{EVIL}.pdf\"\r\nContent-Disposition: attachment; filename=\"{EVIL}.pdf\"\r\n\r\n%PDF");
+    let picture = format!("Content-Type: image/png; name=\"{EVIL}.png\"\r\nContent-ID: <one>\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA");
+    let mixed = |p: &[String]| multi("mixed", "mix-1", p);
+    let p7m = |der: &[u8], t: &str| format!("Content-Type: application/pkcs7-mime; smime-type={t}; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\n{}", b64(der));
+    let mut bad = vec![];
+    for state in ["open", "locked", "no key"] {
+        let mine = if state == "locked" { shut.clone() } else { k.alice.clone() };
+        crate::data::pgpkeys::only_for_test(if state == "no key" { vec![pe::public_of(&k.bob)] } else { vec![mine.clone(), pe::public_of(&k.bob)] });
+        let k = Keys { bob: k.bob.clone(), alice: mine.clone(), bob_smime: se::tests::alice_identity() };
+        let bob = pe::unlock(&k.bob, "").unwrap();
+        let block = |sign: bool| String::from_utf8(pe::encrypt(REAL.as_bytes(), std::slice::from_ref(&mine), sign.then_some(&bob)).unwrap()).unwrap().trim_end().replace("\r\n", "\n").replace('\n', "\r\n");
+        let inline = part("text/plain", &block(false));
+        let html_block = inline.split_once("\r\n\r\n").unwrap().1.replace("\r\n", "<br>\r\n");
+        let broken = p7m(&[1, 2, 3], "enveloped-data");
+        let signed_in = p7m(&se::sign_opaque(real.as_bytes(), &k.bob_smime), "signed-data");
+        let cases: Vec<(&str, String, bool)> = vec![
+            ("inline, alone", inline.clone(), false),
+            ("inline, text around it", part("text/plain", &format!("{EVIL}\r\n{}\r\n{EVIL}", block(false))), true),
+            ("inline and signed, text around it", part("text/plain", &format!("{EVIL}\r\n{}", block(true))), true),
+            ("inline, its own HTML version", multi("alternative", "a-1", &[inline.clone(), part("text/html", &format!("<pre>{html_block}</pre>"))]), false),
+            ("inline, another HTML version", multi("alternative", "a-1", &[inline.clone(), part("text/html", &format!("<p>{EVIL}</p>"))]), true),
+            ("inline, a file", mixed(&[inline.clone(), file.clone()]), true),
+            ("MIME, alone", k.encrypted(&real, false), false),
+            ("MIME, text", mixed(&[evil.clone(), k.encrypted(&real, false)]), true),
+            ("MIME, a file", mixed(&[k.encrypted(&real, false), file.clone()]), true),
+            ("MIME, a picture", mixed(&[k.encrypted(&real, false), picture.clone()]), true),
+            ("S/MIME that can't be opened, a file", mixed(&[broken.clone(), file.clone()]), true),
+            ("S/MIME that can't be opened, text", mixed(&[broken.clone(), evil.clone()]), true),
+            ("S/MIME signed inside, alone", signed_in.clone(), false),
+            ("S/MIME signed inside, a file", mixed(&[signed_in.clone(), file.clone()]), true),
+            ("S/MIME signed inside, text", mixed(&[signed_in.clone(), evil.clone()]), true),
+            ("PGP, an S/MIME signature in it", k.encrypted(&mixed(&[real.clone(), signed_in.clone()]), false), false),
+        ];
+        for (name, mail, more) in cases {
+            let b = open(&format!("From: Bob <bob@example.org>\r\nTo: Alice <alice@example.org>\r\nMIME-Version: 1.0\r\n{mail}"));
+            let v = read(&b, None);
+            let opened = v.error.is_none() && v.locked.is_none();
+            let shown = everything(&v.body);
+            let rest = v.whole.as_ref().map(|w| everything(w));
+            if shown.contains(EVIL) {
+                bad.push(format!("{state}, {name}: shown as part of it: {shown}"));
+            }
+            if opened && !shown.contains(REAL) {
+                bad.push(format!("{state}, {name}: not shown: {shown}"));
+            }
+            if more != rest.is_some() || rest.as_ref().is_some_and(|r| !r.contains(EVIL) || opened && !r.contains(REAL)) {
+                bad.push(format!("{state}, {name}: everything: {rest:?}"));
+            }
+            if v.whole.is_some_and(|w| w.attachments.iter().any(|a| a.name.starts_with("smime") || a.name.starts_with("encrypted"))) {
+                bad.push(format!("{state}, {name}: the encrypted part as a file"));
+            }
+        }
+    }
+    // With a signature that isn't good there's nothing to keep apart: all of it is shown, as not signed.
+    let der = se::sign_opaque(real.as_bytes(), &k.bob_smime);
+    let at = der.windows(8).position(|w| w == b"The real").unwrap();
+    let mut fake = der;
+    fake[at..at + 8].copy_from_slice(b"The fake");
+    let v = read(&open(&format!("From: Bob <bob@example.org>\r\nMIME-Version: 1.0\r\n{}", mixed(&[p7m(&fake, "signed-data"), evil.clone()]))), None);
+    let shown = everything(&v.body);
+    if is_signed(&v) || !v.part_signed || v.whole.is_some() || !shown.contains(EVIL) || !shown.contains("fake words") && !shown.contains("The fake") {
+        bad.push(format!("a bad signature: {shown}"));
     }
     assert!(bad.is_empty(), "{} problems:\n{}", bad.len(), bad.join("\n"));
 }
