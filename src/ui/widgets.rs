@@ -314,22 +314,9 @@ pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk
     tv.add_top_bar(&hb);
     let s = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(content).build();
     tv.set_content(Some(&s));
-    let d = adw::Dialog::builder().child(&tv).content_width(480).build();
-    // libadwaita 1.10 keeps a sheet at the height it opened with, also when rows come after that: only the first
-    // could be seen. So it opens once it's filled, and measures itself again (a new width) when it grows later.
-    let (weak, seen) = (d.downgrade(), std::cell::Cell::new(0.0));
-    s.vadjustment().connect_changed(move |a| {
-        if a.upper() > a.page_size() + 1.0 && a.upper() != seen.replace(a.upper()) {
-            let weak = weak.clone();
-            glib::idle_add_local_once(move || {
-                if let Some(d) = weak.upgrade() {
-                    d.set_content_width(if d.content_width() == 480 { 481 } else { 480 });
-                }
-            });
-        }
-    });
-    let (d2, parent) = (d.clone(), parent.as_ref().clone());
-    glib::idle_add_local_once(move || d2.present(Some(&parent)));
+    let d = adw::Dialog::builder().child(&tv).build();
+    crate::ui::sheet::follow(&d, 480);
+    d.present(Some(parent));
     d
 }
 

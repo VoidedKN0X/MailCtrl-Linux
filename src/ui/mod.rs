@@ -16,6 +16,7 @@ pub mod pull;
 pub mod search;
 pub mod settings;
 pub mod setup;
+pub mod sheet;
 pub mod smime;
 pub mod when;
 pub mod widgets;
