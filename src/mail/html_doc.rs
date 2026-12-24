@@ -136,6 +136,10 @@ pub fn has_remote(html: &str) -> bool {
     false
 }
 
+pub fn any_remote(pages: &[String]) -> bool {
+    pages.iter().any(|h| has_remote(h))
+}
+
 /// Readable plain text of an HTML message (for quoting in a reply/forward, search and previews).
 pub fn to_plain_text(html: &str) -> String {
     doc_to_plain(&convert(html))

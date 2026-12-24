@@ -192,7 +192,7 @@ mod signed {
         let picture = |id: &str| format!("--r\r\nContent-Type: image/png; name=\"{id}.png\"\r\nContent-ID: <{id}>\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n");
         let files = |kind: &str, text: &str| {
             let b = open(&format!("MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=r\r\n\r\n--r\r\nContent-Type: {kind}\r\n\r\n{text}\r\n{}{}--r--\r\n", picture("one@x"), picture("two@x")));
-            b.files(b.html.as_deref().map(crate::mail::html_doc::convert).as_ref()).into_iter().map(|a| a.name).collect::<Vec<_>>()
+            b.files().into_iter().map(|a| a.name).collect::<Vec<_>>()
         };
         assert_eq!(files("text/html", "<p>Look: <img src=\"cid:one%40x\"></p>"), ["two@x.png"]);
         assert!(files("text/html", "<img src='cid:one@x'><img src=CID:two@x>").is_empty());
@@ -204,8 +204,8 @@ mod signed {
         let b = open(&format!("From: bob@example.org\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n--m\r\nContent-Type: text/html\r\n\r\n<p>pay me</p>\r\n--m\r\n{SIGNED}\r\n--m--\r\n"));
         let Some(PgpPayload::Signed { content, inside: Some(i), .. }) = &b.pgp else { panic!("{:?}", b.pgp) };
         assert_eq!(content, b"Content-Type: text/plain\r\n\r\nreal words");
-        assert_eq!((i.text.as_deref(), i.html.as_deref()), (Some("real words"), None));
-        assert!(b.html.unwrap().contains("pay me"), "all of it, while nobody is said to have signed it");
+        assert_eq!((i.text.as_deref(), i.html.len()), (Some("real words"), 0));
+        assert!(b.html.concat().contains("pay me"), "all of it, while nobody is said to have signed it");
         // The usual kind: the whole message is signed.
         assert!(matches!(open(&format!("From: bob@example.org\r\n{SIGNED}")).pgp, Some(PgpPayload::Signed { inside: None, .. })));
     }
@@ -244,9 +244,9 @@ pub fn check(o: &Odd, b: &super::MessageBody) -> Vec<String> {
     }
     if let Some(t) = &o.text
         && !b.text.as_ref().is_some_and(|x| x.contains(t.as_str()))
-        && !b.html.as_ref().is_some_and(|x| x.contains(t.as_str()))
+        && !b.html.concat().contains(t.as_str())
     {
-        bad.push(format!("{} ({}): no {t:?} in {:?} / {:?}", o.name, b.h().subject, b.text.as_deref().map(cut), b.html.as_deref().map(cut)));
+        bad.push(format!("{} ({}): no {t:?} in {:?} / {:?}", o.name, b.h().subject, b.text.as_deref().map(cut), b.html.iter().map(|h| cut(h)).collect::<Vec<_>>()));
     }
     if let Some(f) = &o.files {
         let have: Vec<&str> = b.attachments.iter().map(|a| a.name.as_str()).collect();

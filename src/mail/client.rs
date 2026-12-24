@@ -618,7 +618,7 @@ fn body_key(a: &str, f: &str, uid: u32) -> String {
 }
 
 fn body_size(b: &MessageBody) -> usize {
-    (b.html.as_ref().map(|s| s.len()).unwrap_or(0) + b.text.as_ref().map(|s| s.len()).unwrap_or(0) + b.inline_images.values().map(|(_, v)| v.len()).sum::<usize>() + b.pgp.as_ref().map(|p| p.size()).unwrap_or(0)).max(1)
+    (b.html.iter().map(|s| s.len()).sum::<usize>() + b.text.as_ref().map(|s| s.len()).unwrap_or(0) + b.inline_images.values().map(|(_, v)| v.len()).sum::<usize>() + b.pgp.as_ref().map(|p| p.size()).unwrap_or(0)).max(1)
 }
 
 /// Forgets every message kept in memory (when MailCtrl locks).
@@ -736,7 +736,7 @@ async fn load_big(imap: &mut Imap, h: MessageHeader, structure: &Part, header_ra
     walk(structure, "", &mut leaves);
     let mut body = mime::body_from_raw(h.clone(), header_raw);
     body.text = None;
-    body.html = None;
+    body.html.clear();
     body.attachments.clear();
     body.pgp = None;
     let mut inline_total = 0usize;
@@ -787,12 +787,12 @@ async fn load_big(imap: &mut Imap, h: MessageHeader, structure: &Part, header_ra
             body.inline_images.insert(cid.unwrap(), (t, bytes));
         }
     }
-    if body.text.as_ref().is_none_or(|t| t.is_empty()) && body.html.is_none() && body.attachments.is_empty() && h.size <= mime::TEXT_MAX as i64 {
+    if body.text.as_ref().is_none_or(|t| t.is_empty()) && body.html.is_empty() && body.attachments.is_empty() && h.size <= mime::TEXT_MAX as i64 {
         // Parts that can't be told apart (no boundary, say): what the message holds, as it is.
         let f = imap.uid_fetch(&h.uid.to_string(), "UID BODY.PEEK[TEXT]").await?;
         body.text = f.into_iter().find_map(|f| f.sections.into_iter().next()).map(|s| String::from_utf8_lossy(&s.1).to_string());
     }
-    body.has_remote_content = body.html.as_deref().is_some_and(super::html_doc::has_remote);
+    body.has_remote_content = super::html_doc::any_remote(&body.html);
     Ok(body)
 }
 

@@ -77,11 +77,11 @@ impl PgpView {
 
     /// The same for a signed text in the plain text ([signed]), next to other text, an HTML version or files.
     fn only_signed_text(mut self, signed: String) -> Self {
-        let more = self.body.html.is_some() || !self.body.attachments.is_empty() || self.body.text.as_deref().unwrap_or("").trim() != signed.trim();
+        let more = !self.body.html.is_empty() || !self.body.attachments.is_empty() || self.body.text.as_deref().unwrap_or("").trim() != signed.trim();
         if !self.good() {
             self.part_signed = more && (self.signature.is_some() || self.smime_signature.is_some());
         } else if more {
-            self.cut(mime::Shown { text: Some(signed), html: None, attachments: vec![], inline_images: HashMap::new() });
+            self.cut(mime::Shown { text: Some(signed), ..Default::default() });
         }
         self.apart_from_outside()
     }
@@ -91,8 +91,10 @@ impl PgpView {
     fn apart_from_outside(mut self) -> Self {
         let Some(o) = self.body.outside.take() else { return self };
         let mut all = self.whole.take().map_or_else(|| self.body.clone(), |w| *w);
-        let s = o.and(mime::Shown { text: all.text.take(), html: all.html.take(), attachments: std::mem::take(&mut all.attachments), inline_images: std::mem::take(&mut all.inline_images) });
-        all.has_remote_content = s.html.as_deref().is_some_and(crate::mail::html_doc::has_remote);
+        let i = mime::Shown { text: all.text.take(), html: std::mem::take(&mut all.html), attachments: std::mem::take(&mut all.attachments), inline_images: std::mem::take(&mut all.inline_images) };
+        all.apart = Some(Box::new(((*o).clone(), i.clone())));
+        let s = o.and(i);
+        all.has_remote_content = crate::mail::html_doc::any_remote(&s.html);
         (all.text, all.html, all.attachments, all.inline_images, all.outside) = (s.text, s.html, s.attachments, s.inline_images, None);
         if self.good() || self.encrypted {
             self.whole = Some(Box::new(all));
@@ -105,7 +107,7 @@ impl PgpView {
 
     fn cut(&mut self, i: mime::Shown) {
         self.whole = Some(Box::new(self.body.clone()));
-        self.body.has_remote_content = i.html.as_deref().is_some_and(crate::mail::html_doc::has_remote);
+        self.body.has_remote_content = crate::mail::html_doc::any_remote(&i.html);
         self.body.text = i.text;
         self.body.html = i.html;
         self.body.attachments = i.attachments;
@@ -180,6 +182,16 @@ fn lookup(id: u64) -> Option<pe::Key> {
 pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
     let mut v = open(body, key);
     v.part_encrypted = v.encrypted && v.whole.is_some() && (v.part_encrypted || body.outside.is_some());
+    // S/MIME has no way to see that an encrypted message was changed on its way; only a good signature shows that.
+    v.body.no_remote = v.encrypted && v.smime && !v.good();
+    let (mixed, unsure) = (v.part_encrypted, v.encrypted && v.smime);
+    if let Some(w) = &mut v.whole {
+        // Text that anyone could write next to text that was encrypted: nothing in there may go out.
+        w.no_remote = mixed || unsure;
+        if !mixed {
+            w.apart = None;
+        }
+    }
     v
 }
 
@@ -219,15 +231,15 @@ fn open(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
             // The text around the block, an HTML version that says more than that, and files weren't encrypted.
             let rest = body.text.as_deref().unwrap_or(&text).replacen(&block, "\n", 1).lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n");
             let words = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-            let html = body.html.clone().filter(|h| {
-                let said = crate::mail::html_doc::to_plain_text(h);
+            let html: Vec<String> = Some(&body.html).filter(|h| !h.is_empty()).filter(|h| {
+                let said = h.iter().map(|h| crate::mail::html_doc::to_plain_text(h)).collect::<Vec<_>>().join("\n");
                 let block = said.find("-----BEGIN PGP MESSAGE-----").and_then(|i| said[i..].find("-----END PGP MESSAGE-----").map(|e| said[i..i + e + 25].to_string()));
                 words(&block.map_or(said.clone(), |b| said.replacen(&b, "", 1))) != words(&rest)
-            });
+            }).cloned().unwrap_or_default();
             let mut only = body.clone();
             let around = mime::Shown { text: (!rest.is_empty()).then_some(rest), html, attachments: std::mem::take(&mut only.attachments), inline_images: std::mem::take(&mut only.inline_images) };
-            only.outside = (around.text.is_some() || around.html.is_some() || !around.attachments.is_empty()).then(|| Box::new(around));
-            (only.text, only.html, only.has_remote_content, only.pgp) = (None, None, false, None);
+            only.outside = (!around.is_empty()).then(|| Box::new(around));
+            (only.text, only.html, only.has_remote_content, only.pgp) = (None, vec![], false, None);
             let part = only.outside.is_some();
             let mut v = decrypt(&only, block.as_bytes(), key, true);
             if v.error.is_none() && v.locked.is_none() {
@@ -316,7 +328,7 @@ fn decrypt(body: &MessageBody, data: &[u8], key: Option<&UnlockedKey>, inline: b
     if !inline {
         locked.text = None;
     }
-    locked.html = None;
+    locked.html.clear();
     locked.attachments.clear();
     locked.inline_images.clear();
     locked.has_remote_content = false;

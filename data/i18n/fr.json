@@ -741,5 +741,10 @@
 "This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "Le trousseau de clés de ce téléphone n'a pas répondu, le code PIN n'a donc pas pu être vérifié. Réessayez.",
 "What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Ce que ce téléphone gardait pour vérifier votre code a disparu : aucun code ne peut plus être vérifié. Votre code n'est pas faux. « Code PIN oublié ? » permet de recommencer.",
 "This phone's keyring didn't answer, so the password couldn't be read.": "Le trousseau de clés de ce téléphone n'a pas répondu, le mot de passe n'a donc pas pu être lu.",
-"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "Le trousseau de clés de ce téléphone ne répond pas : rien n'a pu être conservé sur ce téléphone. MailCtrl continue de le demander."
+"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "Le trousseau de clés de ce téléphone ne répond pas : rien n'a pu être conservé sur ce téléphone. MailCtrl continue de le demander.",
+"Pictures from the internet stay blocked here: loading them could give away what was encrypted.": "Les images d'Internet restent bloquées ici : les charger pourrait révéler ce qui était chiffré.",
+"This was not encrypted:": "Ceci n'était pas chiffré :",
+"This was encrypted:": "Ceci était chiffré :",
+"Attachments: {list}": "Pièces jointes : {list}",
+"Not encrypted": "Non chiffré"
 }

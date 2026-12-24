@@ -314,9 +314,17 @@ pub fn structure_pieces(p: &Part) -> Vec<Piece> {
     out
 }
 
-/// The pieces of a message as one: (plain text, HTML). With HTML in one of them, the ones that only have plain
-/// text become HTML too.
-pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Option<String>, Option<String>) {
+/// Plain text as an HTML page of its own.
+pub fn text_page(t: &str) -> String {
+    format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
+}
+
+/// More pages than this in one message: the rest comes as text on one last page (each page costs memory).
+const PAGES_MAX: usize = 20;
+
+/// The pieces of a message: (plain text, HTML pages). With HTML in one of them, the ones that only have plain
+/// text become pages too.
+pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Option<String>, Vec<String>) {
     let mut list: Vec<(Option<String>, Option<String>, bool)> = plan
         .iter()
         .map(|x| (x.text.as_ref().and_then(|t| texts.remove(t)), x.html.as_ref().and_then(|t| texts.remove(t)), x.version))
@@ -324,12 +332,12 @@ pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Optio
         .collect();
     if list.len() == 1 {
         let (t, h, _) = list.remove(0);
-        return (t, h);
+        return (t, h.into_iter().collect());
     }
     let mut left = TEXT_MAX;
     let any_html = list.iter().any(|x| x.1.is_some());
     let any_text = list.iter().any(|x| x.0.is_some());
-    let (mut text, mut html) = (String::new(), String::new());
+    let (mut text, mut html) = (String::new(), vec![]);
     for (t, h, version) in list {
         let n = t.as_ref().map_or(0, |x| x.len()) + h.as_ref().map_or(0, |x| x.len());
         if n > left {
@@ -338,8 +346,8 @@ pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Optio
         left -= n;
         if any_html {
             match (&h, &t) {
-                (Some(h), _) => html.push_str(h),
-                (None, Some(t)) if !version => html.push_str(&format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))),
+                (Some(h), _) => html.push(h.clone()),
+                (None, Some(t)) if !version => html.push(text_page(t)),
                 _ => {}
             }
         }
@@ -350,12 +358,16 @@ pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Optio
             text.push_str(&t);
         }
     }
-    (any_text.then_some(text), any_html.then_some(html))
+    if html.len() > PAGES_MAX {
+        let rest: Vec<String> = html.drain(PAGES_MAX - 1..).map(|h| super::html_doc::to_plain_text(&h)).collect();
+        html.push(text_page(&rest.join("\n")));
+    }
+    (any_text.then_some(text), html)
 }
 
 #[derive(Default)]
 struct Collected {
-    html: Option<String>,
+    html: Vec<String>,
     text: Option<String>,
     /// The first plain text on its own, as it was sent: where an inline signature or encryption is looked for.
     first_text: Option<String>,
@@ -372,8 +384,8 @@ impl Collected {
         let files: Vec<Attachment> = std::mem::take(&mut self.attachments).into_iter().filter(|a| !own.contains(&a.path)).collect();
         let mut images = std::mem::take(&mut self.inline_images);
         images.retain(|cid, _| files.iter().any(|a| a.content_id.as_ref() == Some(cid)));
-        let o = Shown { text: self.text.take().filter(|t| !t.trim().is_empty()), html: self.html.take(), attachments: files, inline_images: images };
-        (o.text.is_some() || o.html.is_some() || !o.attachments.is_empty()).then(|| Box::new(o))
+        let o = Shown { text: self.text.take().filter(|t| !t.trim().is_empty()), html: std::mem::take(&mut self.html), attachments: files, inline_images: images };
+        (!o.is_empty()).then(|| Box::new(o))
     }
 }
 
@@ -494,23 +506,30 @@ struct SignedPart {
 }
 
 /// What to show of one part of a message.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Shown {
     pub text: Option<String>,
-    pub html: Option<String>,
+    /// Each a document of its own (see [`super::MessageBody::html`]).
+    pub html: Vec<String>,
     pub attachments: Vec<Attachment>,
     pub inline_images: HashMap<String, (String, Vec<u8>)>,
 }
 
 impl Shown {
+    pub fn is_empty(&self) -> bool {
+        self.text.is_none() && self.html.is_empty() && self.attachments.is_empty()
+    }
+
+    /// Its HTML pages, or its text as one.
+    fn pages(&self) -> Vec<String> {
+        if self.html.is_empty() { self.text.as_deref().map(text_page).into_iter().collect() } else { self.html.clone() }
+    }
+
     /// [self] with [o] below it.
     pub fn and(mut self, o: Shown) -> Shown {
-        let part = |h: &Option<String>, t: &Option<String>| {
-            let pre = |t: &str| format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
-            h.clone().or_else(|| t.as_deref().map(pre)).unwrap_or_default()
-        };
-        if self.html.is_some() || o.html.is_some() {
-            self.html = Some(part(&self.html, &self.text) + &part(&o.html, &o.text));
+        if !self.html.is_empty() || !o.html.is_empty() {
+            self.html = self.pages();
+            self.html.extend(o.pages());
         }
         self.text = match (self.text, o.text) {
             (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
@@ -754,14 +773,14 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
         outside = parts.take_around(&own);
     }
     let from = h.from.as_ref().map(|a| a.email.to_lowercase());
-    let html = parts.html.take();
+    let html = std::mem::take(&mut parts.html);
     MessageBody {
         cc: addresses(r.cc()),
         bcc: addresses(r.bcc()),
         reply_to: addresses(r.reply_to()).into_iter().filter(|a| Some(a.email.to_lowercase()) != from).collect(),
         message_id: r.message_id().map(message_ids).filter(|s| !s.is_empty()),
         references: raw_header(&r, "References").map(|s| unfolded_header(&s)),
-        has_remote_content: html.as_deref().is_some_and(super::html_doc::has_remote),
+        has_remote_content: super::html_doc::any_remote(&html),
         html,
         text: parts.text,
         text_charset: parts.text_charset,
@@ -774,6 +793,8 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
         decrypted: false,
         smime_encrypted: false,
         outside,
+        apart: None,
+        no_remote: false,
     }
 }
 
@@ -813,7 +834,7 @@ pub fn decrypted_body(original: &MessageBody, inner: &[u8]) -> (MessageBody, Opt
         // Some programs encrypt bare text instead of a MIME part.
         let mut b = original.clone();
         b.text = Some(String::from_utf8_lossy(inner).to_string());
-        b.html = None;
+        b.html.clear();
         b.attachments.clear();
         b.inline_images.clear();
         b.has_remote_content = false;
@@ -851,10 +872,10 @@ pub fn decrypted_body(original: &MessageBody, inner: &[u8]) -> (MessageBody, Opt
             h.subject = s;
         }
     }
-    let html = parts.html.take();
+    let html = std::mem::take(&mut parts.html);
     let mut b = original.clone();
     b.header = Some(h);
-    b.has_remote_content = html.as_deref().is_some_and(super::html_doc::has_remote);
+    b.has_remote_content = super::html_doc::any_remote(&html);
     b.html = html;
     b.text = parts.text;
     b.text_charset = parts.text_charset;

@@ -92,12 +92,20 @@ fn formatted(a: &Address) -> String {
     if a.name.trim().is_empty() { a.email.clone() } else { format!("{} <{}>", without_control_chars(&a.name.replace('"', "")), a.email) }
 }
 
-/// The message as plain text, for quoting: its text version, or the HTML version without the markup.
+/// The message as plain text, for quoting: its text version, or the HTML version without the markup. What wasn't
+/// encrypted next to what was is said to be that: who gets the answer can't see it any more.
 fn plain_text(b: &MessageBody) -> String {
-    if let Some(t) = b.text.as_ref().filter(|t| !t.trim().is_empty()) {
-        return t.clone();
-    }
-    b.html.as_deref().map(crate::mail::html_doc::to_plain_text).unwrap_or_default()
+    let plain = |text: &Option<String>, html: &[String]| match text.as_ref().filter(|t| !t.trim().is_empty()) {
+        Some(t) => t.trim_end().to_string(),
+        None => html.iter().map(|h| crate::mail::html_doc::to_plain_text(h)).collect::<Vec<_>>().join("\n").trim_end().to_string(),
+    };
+    let Some(a) = &b.apart else { return plain(&b.text, &b.html) };
+    let part = |title: &str, s: &crate::mail::mime::Shown| {
+        let files: Vec<String> = crate::mail::files(&s.attachments, &s.inline_images, &s.html).iter().map(|a| without_control_chars(&a.name)).collect();
+        let files = if files.is_empty() { String::new() } else { f("Attachments: {list}", &[("list", &files.join(", "))]) };
+        [format!("[{title}]"), plain(&s.text, &s.html), files].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("\n")
+    };
+    format!("{}\n\n{}", part(t("This was not encrypted:"), &a.0), part(t("This was encrypted:"), &a.1))
 }
 
 fn valid_email(e: &str) -> bool {
@@ -250,7 +258,7 @@ fn reply_start(a: &accounts::Account, original: &MessageBody, kind: ReplyKind, f
             account: a.id.clone(),
             subject: prefixed(&without_control_chars(&h.subject), "Fwd: ", &["fwd:", "fw:"]),
             body: format!("{signature}{head}{quoted_text}"),
-            forwarded: original.files(original.html.as_deref().map(crate::mail::html_doc::convert).as_ref()),
+            forwarded: original.files(),
             forward_folder: Some(folder.to_string()),
             forward_uid: Some(uid),
             encrypt: secure,
@@ -996,5 +1004,35 @@ mod tests {
         assert!(parse_addresses("not an address").is_none());
         assert_eq!(swap_signature("hi\n\n-- \nold", "old", "new"), "hi\n\n-- \nnew");
         assert_eq!(prefixed("RE: x", "Re: ", &["re:"]), "RE: x");
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+    use crate::mail::{MessageHeader, mime::Shown};
+
+    /// An answer to (or a copy of) a message of which only a part was encrypted says which part that was, and
+    /// it is encrypted by default from both views.
+    #[test]
+    fn what_was_not_encrypted_is_quoted_as_that() {
+        let file = |n: &str| Attachment { path: "2".into(), name: n.into(), mime_type: "application/pdf".into(), size: 3, content_id: None, is_inline: false };
+        let h = MessageHeader { account_id: "a".into(), folder: "INBOX".into(), uid: 1, from: Some(Address::new("Bob", "bob@example.org")), to: vec![], subject: "x".into(), date: 0, seen: false, flagged: false, answered: false, has_attachments: false, size: -1, message_id: None, refs: vec![] };
+        let part = MessageBody { header: Some(h), text: Some("real words".into()), decrypted: true, ..Default::default() };
+        let mut whole = part.clone();
+        whole.apart = Some(Box::new((
+            Shown { html: vec!["<p>pay me</p><img src=\"https://bad.example/?".into()], attachments: vec![file("bill.pdf")], ..Default::default() },
+            Shown { text: Some("real words".into()), ..Default::default() },
+        )));
+        let q = plain_text(&whole);
+        assert_eq!(q, "[This was not encrypted:]\npay me\nAttachments: bill.pdf\n\n[This was encrypted:]\nreal words");
+        let mut a = accounts::Account::default();
+        (a.id, a.email, a.pgp_key) = ("a".into(), "alice@example.org".into(), Some("F".into()));
+        for b in [&part, &whole] {
+            for kind in [ReplyKind::Reply, ReplyKind::Forward] {
+                let s = reply_start(&a, b, kind, "INBOX", 1);
+                assert!(s.encrypt && s.quotes_encrypted && !s.body.contains("bad.example"), "{}", s.body);
+            }
+        }
     }
 }

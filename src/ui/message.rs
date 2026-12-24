@@ -54,6 +54,9 @@ struct State {
     uid: u32,
     body: RefCell<Option<MessageBody>>,
     view: RefCell<Option<PgpView>>,
+    /// Pictures from the internet may load by themselves: you chose that, for all mail or for this sender.
+    auto_remote: Cell<bool>,
+    /// "Load" was tapped for this message.
     remote: Cell<bool>,
     details: Cell<bool>,
     /// Of a message that is only partly signed, all of it is shown.
@@ -87,6 +90,7 @@ pub fn page(win: &Window, account: String, folder: String, uid: u32) -> adw::Nav
         uid,
         body: RefCell::new(None),
         view: RefCell::new(None),
+        auto_remote: Cell::new(false),
         remote: Cell::new(false),
         details: Cell::new(false),
         everything: Cell::new(false),
@@ -181,7 +185,7 @@ fn load(st: &Rc<State>, buttons: [gtk::Button; 4]) {
                 }
                 crate::bg::withdraw_message(body.h());
                 // Pictures load by themselves only when you chose that: for all mail, or for this sender.
-                st2.remote.set(p.remote_content == RemoteContent::Always || (body.has_remote_content && lists::pictures_allowed(body.h().from.as_ref().map(|a| a.email.as_str()))));
+                st2.auto_remote.set(p.remote_content == RemoteContent::Always || (body.has_remote_content && lists::pictures_allowed(body.h().from.as_ref().map(|a| a.email.as_str()))));
                 LAST_OPENED.with(|l| l.replace(Some(body.clone())));
                 st2.body.replace(Some(body));
                 for b in &buttons {
@@ -250,6 +254,7 @@ fn crypt(st: &Rc<State>) {
         st2.view.replace(Some(v));
         // (After a key was opened too: what else stands in the message is only shown when asked for.)
         st2.everything.set(false);
+        st2.remote.set(false);
         remember(&st2);
         show(&st2);
         // For checking on a device: MAILCTRL_PASSPHRASE unlocks the key by itself.
@@ -505,6 +510,16 @@ pub fn link_dialog(win: &Window, url: &str, account: Option<String>) {
     d.present(Some(win.widget()));
 }
 
+fn section(title: &str) -> gtk::Label {
+    gtk::Label::builder().label(title).css_classes(["section-label"]).xalign(0.0).margin_top(8).build()
+}
+
+/// Whether pictures from the internet load in [body]. The From of a mail proves nothing, so in one that was
+/// encrypted only a tap counts, and where they could carry away what was encrypted, nothing does.
+pub fn remote_allowed(body: &MessageBody, auto: bool, tapped: bool) -> bool {
+    !body.no_remote && (tapped || auto && !body.decrypted)
+}
+
 /// When the button that had the focus goes, the focus goes to the first text and puts a text cursor in it: not here.
 /// [untouched]: only when it is on a text of which nothing is selected.
 fn no_text_cursor(c: &gtk::Box, untouched: bool) {
@@ -582,7 +597,18 @@ fn show(st: &Rc<State>) {
             crate::ui::pgp::import_dialog(&st2.win, vec![o2.key.clone()], o2.replaces, move || crypt(&st3));
         })))));
     }
-    if body.has_remote_content && !st.remote.get() {
+    let remote = remote_allowed(&body, st.auto_remote.get(), st.remote.get());
+    if body.has_remote_content && body.no_remote {
+        let row = hbox(10);
+        row.add_css_class("remote-banner");
+        let i = gtk::Image::from_icon_name("image-x-generic-symbolic");
+        i.add_css_class("dim-label");
+        row.append(&i);
+        let l = label(t("Pictures from the internet stay blocked here: loading them could give away what was encrypted."), &["caption", "dim-label"]);
+        l.set_hexpand(true);
+        row.append(&l);
+        c.append(&row);
+    } else if body.has_remote_content && !remote {
         let rb = vbox(4);
         rb.add_css_class("remote-banner");
         let row = hbox(10);
@@ -601,7 +627,7 @@ fn show(st: &Rc<State>) {
         row.append(&load_btn);
         rb.append(&row);
         // Opt-in, per sender: nothing loads by itself until you tap this for someone.
-        if let Some(email) = h.from.as_ref().map(|a| a.email.clone()).filter(|e| !e.is_empty()) {
+        if let Some(email) = h.from.as_ref().map(|a| a.email.clone()).filter(|e| !e.is_empty() && !body.decrypted) {
             let st2 = st.clone();
             let always = gtk::Button::builder().label(t("Always from this sender")).css_classes(["flat", "accent-text"]).halign(gtk::Align::End).build();
             always.connect_clicked(move |_| {
@@ -618,25 +644,37 @@ fn show(st: &Rc<State>) {
         Rc::new(move |u: String| link_dialog(&w, &u, Some(a.clone())))
     };
     let dark_mode = adw::StyleManager::default().is_dark();
-    let doc = body.html.as_deref().map(crate::mail::html_doc::convert);
-    if let Some(doc) = &doc {
-        let p = prefs::load();
-        let dark = p.dark_messages && !st.original_colours.get() && dark_mode;
-        // The page's margins (20 and 4 on either side): a wider picture would push the page off the screen.
-        let width = st.win.widget().width().clamp(300, 680) - 48;
-        let opts = crate::ui::htmlview::RenderOpts { dark, remote: st.remote.get(), inline_images: body.inline_images.clone() };
-        c.append(&crate::ui::htmlview::render(doc, &opts, width, on_link));
-    } else {
-        let text = body.text.clone().unwrap_or_default();
-        let w = crate::ui::htmlview::render_text(text.trim_end(), on_link);
-        c.append(&w);
-    }
-    let files: Vec<Attachment> = body.files(doc.as_ref());
-    if !files.is_empty() {
-        c.append(&gtk::Label::builder().label(plural(files.len() as i64, "{n} attachment", "{n} attachments", &[]).to_uppercase()).css_classes(["section-label"]).xalign(0.0).margin_top(8).build());
-        for a in files {
-            c.append(&attachment_row(st, a));
+    let p = prefs::load();
+    let dark = p.dark_messages && !st.original_colours.get() && dark_mode;
+    // The page's margins (20 and 4 on either side): a wider picture would push the page off the screen.
+    let width = st.win.widget().width().clamp(300, 680) - 48;
+    // One part of the message: each page of it is a view of its own.
+    let part = |text: Option<&str>, html: &[String], images: &std::collections::HashMap<String, (String, Vec<u8>)>, files: Vec<Attachment>| {
+        for page in html {
+            let opts = crate::ui::htmlview::RenderOpts { dark, remote, inline_images: images.clone() };
+            c.append(&crate::ui::htmlview::render(&crate::mail::html_doc::convert(page), &opts, width, on_link.clone()));
         }
+        if html.is_empty() && (text.is_some() || files.is_empty()) {
+            c.append(&crate::ui::htmlview::render_text(text.unwrap_or_default().trim_end(), on_link.clone()));
+        }
+        if !files.is_empty() {
+            c.append(&section(&plural(files.len() as i64, "{n} attachment", "{n} attachments", &[]).to_uppercase()));
+            for a in files {
+                c.append(&attachment_row(st, a));
+            }
+        }
+    };
+    match &body.apart {
+        // What wasn't encrypted and what was, each under its own title.
+        Some(a) => {
+            for (title, s) in [(t("Not encrypted"), &a.0), (t("Encrypted"), &a.1)] {
+                if !s.is_empty() {
+                    c.append(&section(&title.to_uppercase()));
+                    part(s.text.as_deref(), &s.html, &s.inline_images, crate::mail::files(&s.attachments, &s.inline_images, &s.html));
+                }
+            }
+        }
+        None => part(body.text.as_deref(), &body.html, &body.inline_images, body.files()),
     }
     let buttons = hbox(8);
     buttons.set_homogeneous(true);
@@ -827,7 +865,7 @@ fn more(st: &Rc<State>) {
     if let Some(sender) = h.from.as_ref().map(|a| a.email.trim().to_lowercase()).filter(|s| lists::picture_senders().contains(s)) {
         acts.push(("image-x-generic-symbolic", t("Stop always loading this sender's pictures"), Rc::new(move || lists::set_picture_sender(&sender, false))));
     }
-    if body.html.is_some() && prefs::load().dark_messages && adw::StyleManager::default().is_dark() {
+    if !body.html.is_empty() && prefs::load().dark_messages && adw::StyleManager::default().is_dark() {
         let st2 = st.clone();
         let orig = st.original_colours.get();
         acts.push(("mailctrl-contrast-symbolic", if orig { t("Show dark") } else { t("Show original colours") }, Rc::new(move || {

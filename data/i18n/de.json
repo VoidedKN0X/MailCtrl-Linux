@@ -741,5 +741,10 @@
 "This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher konnte die PIN nicht geprüft werden. Versuche es erneut.",
 "What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Was dieses Telefon zum Prüfen deiner PIN aufbewahrt hat, ist weg, daher kann keine PIN mehr geprüft werden. Deine PIN ist nicht falsch. Mit „PIN vergessen?“ fängst du neu an.",
 "This phone's keyring didn't answer, so the password couldn't be read.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher konnte das Passwort nicht gelesen werden.",
-"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "Der Schlüsselbund dieses Telefons antwortet nicht, daher konnte nichts auf diesem Telefon aufbewahrt werden. MailCtrl fragt weiter nach."
+"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "Der Schlüsselbund dieses Telefons antwortet nicht, daher konnte nichts auf diesem Telefon aufbewahrt werden. MailCtrl fragt weiter nach.",
+"Pictures from the internet stay blocked here: loading them could give away what was encrypted.": "Bilder aus dem Internet bleiben hier blockiert: Sie zu laden könnte verraten, was verschlüsselt war.",
+"This was not encrypted:": "Das war nicht verschlüsselt:",
+"This was encrypted:": "Das war verschlüsselt:",
+"Attachments: {list}": "Anhänge: {list}",
+"Not encrypted": "Nicht verschlüsselt"
 }

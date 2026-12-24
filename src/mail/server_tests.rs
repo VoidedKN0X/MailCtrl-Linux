@@ -419,7 +419,7 @@ fn search_and_open() {
         let h = cache::messages(&a.id, INBOX).remove(0);
         assert_eq!((h.subject.as_str(), h.has_attachments, h.from.as_ref().unwrap().name.as_str()), ("Grüße aus Köln", true, "Jörg"));
         let b = client::open(&a.id, INBOX, h.uid, true, Some(h.clone())).await.unwrap();
-        assert!(b.text.as_deref().unwrap().contains("Schöne Grüße") && b.html.as_deref().unwrap().contains("<b>Grüße</b>"));
+        assert!(b.text.as_deref().unwrap().contains("Schöne Grüße") && b.html.concat().contains("<b>Grüße</b>"));
         assert_eq!((b.attachments.len(), b.attachments[0].name.as_str()), (1, "Pläne.pdf"));
         assert_eq!(client::attachment_bytes(&a.id, INBOX, h.uid, &b.attachments[0]).await.unwrap(), b"%PDF-1.4\n");
         o.select(INBOX, false).await.unwrap();
@@ -689,7 +689,7 @@ fn send() {
         })
         .await;
         let h = cache::messages(&b.id, INBOX).into_iter().find(|h| h.subject == "Html").unwrap();
-        assert!(client::open(&b.id, INBOX, h.uid, false, Some(h)).await.unwrap().html.unwrap().ends_with("</p>\r\n.\r\n..\r\n"));
+        assert!(client::open(&b.id, INBOX, h.uid, false, Some(h)).await.unwrap().html.concat().ends_with("</p>\r\n.\r\n..\r\n"));
         // A refused recipient: nothing goes out, not to the others either, and no copy in Sent.
         let before = (oa.status(&name("Drafts")).await.unwrap().0, ob.status(&name("Drafts")).await.unwrap().0);
         let n = { oa.unselect().await; oa.status(&name("Sent")).await.unwrap().0 };

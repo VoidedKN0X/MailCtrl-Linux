@@ -741,5 +741,10 @@
 "This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "De sleutelbos van deze telefoon antwoordde niet, dus de pincode kon niet worden gecontroleerd. Probeer het opnieuw.",
 "What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Wat deze telefoon bewaarde om je pincode mee te controleren is weg, dus geen enkele pincode kan nog worden gecontroleerd. Je pincode is niet fout. Met \"Pincode vergeten?\" begin je opnieuw.",
 "This phone's keyring didn't answer, so the password couldn't be read.": "De sleutelbos van deze telefoon antwoordde niet, dus het wachtwoord kon niet worden gelezen.",
-"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "De sleutelbos van deze telefoon antwoordt niet, dus er kon niets op deze telefoon worden bewaard. MailCtrl blijft het vragen."
+"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "De sleutelbos van deze telefoon antwoordt niet, dus er kon niets op deze telefoon worden bewaard. MailCtrl blijft het vragen.",
+"Pictures from the internet stay blocked here: loading them could give away what was encrypted.": "Afbeeldingen van internet blijven hier geblokkeerd: ze laden kan prijsgeven wat versleuteld was.",
+"This was not encrypted:": "Dit was niet versleuteld:",
+"This was encrypted:": "Dit was versleuteld:",
+"Attachments: {list}": "Bijlagen: {list}",
+"Not encrypted": "Niet versleuteld"
 }

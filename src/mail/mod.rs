@@ -160,8 +160,9 @@ pub struct MessageBody {
     pub reply_to: Vec<Address>,
     pub message_id: Option<String>,
     pub references: Option<String>,
-    /// The HTML version, if the message has one.
-    pub html: Option<String>,
+    /// The HTML version, if the message has one: pages that are never put into one document. What one of them
+    /// leaves open (a tag, a quote, a style) could swallow the next, and send it along with a picture's address.
+    pub html: Vec<String>,
     /// The plain-text version, if the message has one.
     pub text: Option<String>,
     /// The plain text's character set, for checking an inline signature over its exact bytes.
@@ -183,6 +184,10 @@ pub struct MessageBody {
     pub smime_encrypted: bool,
     /// What stood around the encrypted part of the message, which isn't shown with it.
     pub outside: Option<Box<mime::Shown>>,
+    /// The whole of a message of which only a part was encrypted: what wasn't, and what was, for telling them apart.
+    pub apart: Option<Box<(mime::Shown, mime::Shown)>>,
+    /// Nothing from the internet may load, not even by a tap: it could carry away what was encrypted.
+    pub no_remote: bool,
 }
 
 impl MessageBody {
@@ -190,14 +195,23 @@ impl MessageBody {
         self.header.as_ref().expect("message header")
     }
 
-    /// What is listed under the message: every attachment, except the pictures its HTML ([doc]) really shows.
-    pub fn files(&self, doc: Option<&html_doc::Doc>) -> Vec<Attachment> {
-        let shown: std::collections::HashSet<&str> = doc.iter().flat_map(|d| &d.items).filter_map(|i| match i {
-            html_doc::Item::Image { src: html_doc::ImageSrc::Cid(id), .. } if self.inline_images.contains_key(id) => Some(id.as_str()),
-            _ => None,
-        }).collect();
-        self.attachments.iter().filter(|a| !(a.is_inline && a.content_id.as_deref().is_some_and(|c| shown.contains(c)))).cloned().collect()
+    /// What is listed under the message: every attachment, except the pictures its HTML really shows.
+    pub fn files(&self) -> Vec<Attachment> {
+        files(&self.attachments, &self.inline_images, &self.html)
     }
+}
+
+/// Every one of [attachments], except the pictures that [html] really shows.
+pub fn files(attachments: &[Attachment], images: &std::collections::HashMap<String, (String, Vec<u8>)>, html: &[String]) -> Vec<Attachment> {
+    let mut shown = std::collections::HashSet::new();
+    if attachments.iter().any(|a| a.is_inline) {
+        for i in html.iter().flat_map(|h| html_doc::convert(h).items) {
+            if let html_doc::Item::Image { src: html_doc::ImageSrc::Cid(id), .. } = i {
+                shown.insert(id);
+            }
+        }
+    }
+    attachments.iter().filter(|a| !(a.is_inline && a.content_id.as_ref().is_some_and(|c| shown.contains(c) && images.contains_key(c)))).cloned().collect()
 }
 
 /// OpenPGP or S/MIME in a received message, as found when it was opened.
