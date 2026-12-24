@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.17 (2026-12-24)
+
+Security fix, please update. Somebody who passes on or changes a signed message could add text of their own to it, and MailCtrl showed that text under "Signed by" as if the sender had signed it too. An extra part inside a signed message did this only in 1.0.16; text before or after a signed block in the message did it in 1.0.16 and older versions. Now only what the signature really covers stands under "Signed by". If there is more in the message, MailCtrl says so and shows it when you ask, without the signature. The subject and the sender's name are never covered by a signature. Nothing on your phone or server has to be changed; if a signed message asked you for something important, open it again after the update.
+
 ## v1.0.16 (2026-12-24)
 
 filters that run on your mail server (sort, mark or forward mail, and an answer while you're away), encrypted mail with elliptic-curve S/MIME certificates, and changes you make without a connection are kept and done later. What you write is kept as a draft by itself. **Fixed:** a message is never sent twice or lost when the connection drops, all text of a message is shown, many odd characters and file names are read correctly, a keyring that doesn't answer no longer costs you a password or a PIN try, "Tap to try again" works in a folder, and sheets show all their choices.
