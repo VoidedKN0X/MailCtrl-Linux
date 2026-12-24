@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.22 (2026-12-24)
+
+With the app lock on, opening the menu of a text field no longer locks the app. The search field and the fields of a new message have a name for screen readers.
+
 ## v1.0.21 (2026-12-24)
 
 Drafts keep their attachments: until now a message you left half-written, or whose sending you cancelled, lost its files. Each file is copied into MailCtrl when you add it, encrypted, and the copy is removed when the message is sent or thrown away. A recipient you hadn't finished typing is kept too.

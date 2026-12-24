@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.22" date="2026-12-24">
+      <description>
+        <p>With the app lock on, opening the menu of a text field no longer locks the app. The search field and the fields of a new message have a name for screen readers.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.22</url>
+    </release>
     <release version="1.0.21" date="2026-12-24">
       <description>
         <p>Drafts keep their attachments: until now a message you left half-written, or whose sending you cancelled, lost its files. Each file is copied into MailCtrl when you add it, encrypted, and the copy is removed when the message is sent or thrown away. A recipient you hadn't finished typing is kept too.</p>
