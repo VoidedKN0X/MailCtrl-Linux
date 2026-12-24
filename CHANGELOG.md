@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.21 (2026-12-24)
+
+Drafts keep their attachments: until now a message you left half-written, or whose sending you cancelled, lost its files. Each file is copied into MailCtrl when you add it, encrypted, and the copy is removed when the message is sent or thrown away. A recipient you hadn't finished typing is kept too.
+
 ## v1.0.20 (2026-12-24)
 
 A message with very many parts is now shown to the end: after 40 parts, or 6 MB of text, the rest was left out without a word. If something really is left out, a mark now says so. Long words and addresses break without a made-up hyphen.
