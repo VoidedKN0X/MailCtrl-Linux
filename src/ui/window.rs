@@ -51,7 +51,8 @@ impl Window {
         overlay.add_overlay(&undo_bar);
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&overlay));
-        let win = adw::ApplicationWindow::builder().application(app).title("MailCtrl").default_width(400).default_height(800).width_request(360).height_request(294).content(&toasts).build();
+        let win = adw::ApplicationWindow::builder().application(app).title("MailCtrl").default_width(400).default_height(800).width_request(360).height_request(294).build();
+        crate::ui::cover::install(&win, &toasts);
         win.connect_close_request(|w| {
             if let Some(me) = Window::current() {
                 me.save_compose();
@@ -207,7 +208,7 @@ impl Window {
     }
 
     pub fn show_lock(&self) {
-        if self.0.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("lock") {
+        if crate::ui::cover::shown(&self.0.win) {
             return;
         }
         self.save_compose();

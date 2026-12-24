@@ -11,6 +11,7 @@ use gtk::glib;
 use crate::data::lock::{self, PinResult, PIN_MAX, PIN_MIN};
 use crate::i18n::{f, t};
 use crate::rt;
+use crate::ui::cover::own;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
@@ -194,15 +195,11 @@ fn refused(r: PinResult) -> &'static str {
 
 /// The lock screen over the whole window, until the PIN or a fingerprint unlocks it.
 pub fn lock_screen(win: &Window) {
-    let page_cell: Rc<RefCell<Option<adw::NavigationPage>>> = Rc::new(RefCell::new(None));
     let done = {
-        let (w, pc) = (win.clone(), page_cell.clone());
+        let w = win.clone();
         Rc::new(move || {
             lock::unlocked();
-            let p_now = pc.borrow().clone();
-            if let Some(p) = p_now.as_ref() {
-                close_page(w.nav(), p);
-            }
+            crate::ui::cover::hide(w.widget());
             w.unlocked();
         })
     };
@@ -263,9 +260,7 @@ pub fn lock_screen(win: &Window) {
     if lock::lockout_remaining() > 0 {
         lockout_ticker(&p);
     }
-    let page = adw::NavigationPage::builder().title(t("Locked")).tag("lock").child(&scrolled(&p.root)).can_pop(false).build();
-    page_cell.replace(Some(page.clone()));
-    win.nav().push(&page);
+    crate::ui::cover::show(win.widget(), &scrolled(&p.root));
     p.root.grab_focus();
     if let Some(fp) = fingerprint {
         glib::idle_add_local_once(move || fp());
@@ -281,10 +276,10 @@ fn forgot(win: &Window, pad: &Rc<Pad>) {
         let has_finger = lock::fingerprint_available().await;
         let body = format!("{}{}", t("The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched."), if has_finger { format!("\n\n{}", t("Your fingerprint is asked for first, so only you can reset it.")) } else { String::new() });
         let w2 = w.clone();
-        confirm(w.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
-            let (w3, pad) = (w2.clone(), pad.clone());
-            confirm(w2.widget(), t("Delete everything in MailCtrl?"), t("Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more."), t("Delete everything"), true, move || {
-                let (w4, pad) = (w3.clone(), pad.clone());
+        own(|| confirm(w.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
+            let pad = pad.clone();
+            own(|| confirm(w2.widget(), t("Delete everything in MailCtrl?"), t("Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more."), t("Delete everything"), true, move || {
+                let pad = pad.clone();
                 rt::spawn_local(async move {
                     if has_finger {
                         // The keys stay usable: the right PIN is still the better way out.
@@ -295,10 +290,10 @@ fn forgot(win: &Window, pad: &Rc<Pad>) {
                         }
                     }
                     crate::data::reset::start();
-                    w4.toast(t("Something went wrong"));
+                    pad.set_message(t("Something went wrong"), true);
                 });
-            });
-        });
+            }));
+        }));
     });
 }
 

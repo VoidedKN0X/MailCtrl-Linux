@@ -9,6 +9,7 @@ pub mod htmlview;
 pub mod inbox;
 pub mod later;
 pub mod list;
+pub mod cover;
 pub mod lock;
 pub mod message;
 pub mod notifications;

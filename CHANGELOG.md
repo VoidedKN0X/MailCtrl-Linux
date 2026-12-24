@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.23 (2026-12-24)
+
+Security: while MailCtrl is locked, open menus and windows are hidden too; what you were writing is there again after your PIN. The question for a key's passphrase or a certificate file's password stays open while it's checked; after a slow check of a wrong one it could stop responding, going by the code.
+
 ## v1.0.22 (2026-12-24)
 
 With the app lock on, opening the menu of a text field no longer locks the app. The search field and the fields of a new message have a name for screen readers.

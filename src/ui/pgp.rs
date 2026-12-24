@@ -305,7 +305,7 @@ pub fn passphrase_dialog(win: &Window, info: &KeyInfo, on_ok: impl Fn(UnlockedKe
     b.append(&label(&info.primary_user_id(), &["heading"]));
     b.append(&label(&short_fingerprint(&info.fingerprint), &["data"]));
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
-    let pass = adw::PasswordEntryRow::builder().title(t("Passphrase")).activates_default(true).build();
+    let pass = adw::PasswordEntryRow::builder().title(t("Passphrase")).build();
     list.append(&pass);
     b.append(&list);
     let wrong = label("", &["error", "caption"]);
@@ -316,36 +316,42 @@ pub fn passphrase_dialog(win: &Window, info: &KeyInfo, on_ok: impl Fn(UnlockedKe
     }
     let d = adw::AlertDialog::new(Some(t("Unlock your key")), None);
     d.set_extra_child(Some(&b));
-    d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Unlock"))]);
-    d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-    d.set_default_response(Some("ok"));
+    let go = staying_buttons(&d, &b, t("Unlock"));
     let on_ok = Rc::new(on_ok);
-    let (w, fp) = (win.clone(), info.fingerprint.clone());
-    let d2 = d.clone();
-    let pass_c = pass.clone();
-    d.connect_response(None, move |_, r| {
-        let pass = &pass_c;
-        if r != "ok" {
-            return;
-        }
+    let fp = info.fingerprint.clone();
+    let (d2, pass_c) = (d.downgrade(), pass.downgrade());
+    go.connect_clicked(move |go| {
+        let Some(pass) = pass_c.upgrade() else { return };
+        go.set_sensitive(false);
         let p = pass.text().to_string();
-        let (w2, fp2, on_ok, wrong, d3, pass2) = (w.clone(), fp.clone(), on_ok.clone(), wrong.clone(), d2.clone(), pass.clone());
+        let (fp2, on_ok, wrong, d3, go) = (fp.clone(), on_ok.clone(), wrong.clone(), d2.clone(), go.clone());
         rt::spawn_local(async move {
-            match rt::run(async move { crate::crypto::service::unlock(&fp2, &p) }).await {
-                Ok(k) => on_ok(k),
+            let r = rt::run(async move { crate::crypto::service::unlock(&fp2, &p) }).await;
+            go.set_sensitive(true);
+            // Cancelled meanwhile: nothing is opened any more.
+            let Some(d) = d3.upgrade().filter(|_| go.root().is_some()) else { return };
+            match r {
+                Ok(k) => {
+                    d.force_close();
+                    on_ok(k);
+                }
                 Err(_) => {
                     wrong.set_label(t("Wrong passphrase"));
-                    pass2.set_text("");
-                    d3.present(Some(w2.widget()));
+                    pass.set_text("");
+                    pass.grab_focus();
                 }
             }
         });
     });
+    {
+        let go = go.clone();
+        pass.connect_entry_activated(move |_| go.emit_clicked());
+    }
     d.present(Some(win.widget()));
     pass.grab_focus();
     if let Ok(v) = crate::hook!("MAILCTRL_PASSPHRASE") {
         pass.set_text(&v);
-        auto_respond(&d);
+        go.emit_clicked();
     }
 }
 

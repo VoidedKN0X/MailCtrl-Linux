@@ -113,26 +113,32 @@ fn import_own(win: &Window) {
         let b = vbox(8);
         b.append(&label(t("The password the file was saved with. MailCtrl doesn't keep it."), &[]));
         let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
-        let pass = adw::PasswordEntryRow::builder().title(t("Password")).activates_default(true).build();
+        let pass = adw::PasswordEntryRow::builder().title(t("Password")).build();
         list.append(&pass);
         b.append(&list);
         let err = label("", &["error", "caption"]);
         b.append(&err);
         let d = adw::AlertDialog::new(Some(t("Open the certificate file")), None);
         d.set_extra_child(Some(&b));
-        d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Open"))]);
-        d.set_default_response(Some("ok"));
-        d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-        let (w2, d2) = (w.clone(), d.clone());
-        d.connect_response(None, move |_, r| {
-            if r != "ok" {
-                return;
-            }
-            let (bytes, p) = (bytes.clone(), pass.text().to_string());
-            let (w3, err, d3, pass2) = (w2.clone(), err.clone(), d2.clone(), pass.clone());
+        let go = staying_buttons(&d, &b, t("Open"));
+        {
+            let go = go.clone();
+            pass.connect_entry_activated(move |_| go.emit_clicked());
+        }
+        let (w2, d2, pass) = (w.clone(), d.downgrade(), pass.downgrade());
+        go.connect_clicked(move |go| {
+            let Some(pass2) = pass.upgrade() else { return };
+            go.set_sensitive(false);
+            let (bytes, p) = (bytes.clone(), pass2.text().to_string());
+            let (w3, err, d3, go) = (w2.clone(), err.clone(), d2.clone(), go.clone());
             rt::spawn_local(async move {
-                match rt::run(async move { se::read_pkcs12(&bytes, &p) }).await {
+                let r = rt::run(async move { se::read_pkcs12(&bytes, &p) }).await;
+                go.set_sensitive(true);
+                // Cancelled meanwhile: nothing is opened any more.
+                let Some(d3) = d3.upgrade().filter(|_| go.root().is_some()) else { return };
+                match r {
                     Ok(id) => {
+                        d3.force_close();
                         let Ok(info) = se::info(id.cert()) else { return w3.toast(&crate::crypto::smime_friendly(se::SmimeFailure::NotSmime)) };
                         let c = vbox(8);
                         c.append(&preview(&info));
@@ -160,7 +166,7 @@ fn import_own(win: &Window) {
                     Err(e) => {
                         err.set_label(&if e == se::SmimeFailure::BadPassword { t("Wrong password.").to_string() } else { crate::crypto::smime_friendly(e) });
                         pass2.set_text("");
-                        d3.present(Some(w3.widget()));
+                        pass2.grab_focus();
                     }
                 }
             });

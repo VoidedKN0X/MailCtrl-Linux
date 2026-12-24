@@ -291,6 +291,26 @@ pub fn empty(icon_name: &str, title: &str, body: &str) -> adw::StatusPage {
     adw::StatusPage::builder().icon_name(icon_name).title(title).description(glib::markup_escape_text(body)).vexpand(true).build()
 }
 
+/// The buttons of a dialog that checks something first. An AlertDialog closes the moment one of its own
+/// responses is tapped, and a closed dialog is soon freed (release.rs): after a slow check it came back
+/// with buttons that did nothing. These keep it open. Returns the button that goes on.
+pub fn staying_buttons(d: &adw::AlertDialog, body: &gtk::Box, action: &str) -> gtk::Button {
+    let ok = gtk::Button::builder().label(action).css_classes(["suggested-action"]).build();
+    let cancel = gtk::Button::with_label(t("Cancel"));
+    let weak = d.downgrade();
+    cancel.connect_clicked(move |_| {
+        if let Some(d) = weak.upgrade() {
+            d.close();
+        }
+    });
+    let b = vbox(10);
+    b.set_margin_top(8);
+    b.append(&ok);
+    b.append(&cancel);
+    body.append(&b);
+    ok
+}
+
 /// A confirmation dialog (ConfirmDialog in Ui.kt).
 pub fn confirm(parent: &impl IsA<gtk::Widget>, title: &str, body: &str, confirm_label: &str, danger: bool, on: impl Fn() + 'static) {
     let d = adw::AlertDialog::new(Some(title), Some(body));
