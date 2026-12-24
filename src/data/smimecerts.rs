@@ -43,9 +43,10 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
 }
 
-fn load_all() -> Vec<StoredCert> {
+/// None when the list is there but can't be read now: that's never taken for "no keys yet".
+fn load_all() -> Option<Vec<StoredCert>> {
     use base64::Engine;
-    let raw: Vec<Entry> = file().read().unwrap_or_default();
+    let raw: Vec<Entry> = file().read().ok()?;
     let mut v: Vec<StoredCert> = raw
         .into_iter()
         .filter_map(|e| {
@@ -57,10 +58,10 @@ fn load_all() -> Vec<StoredCert> {
         })
         .collect();
     v.sort_by(|a, b| (!a.own(), a.info.name.to_lowercase()).cmp(&(!b.own(), b.info.name.to_lowercase())));
-    v
+    Some(v)
 }
 
-fn save_all(list: &[StoredCert]) {
+fn save_all(list: &[StoredCert]) -> bool {
     use base64::Engine;
     let raw: Vec<Entry> = list
         .iter()
@@ -69,21 +70,27 @@ fn save_all(list: &[StoredCert]) {
             None => Entry { key: None, chain: vec![b64().encode(&c.cert)] },
         })
         .collect();
-    file().write(&raw);
+    file().write(&raw)
 }
 
 pub fn certs() -> Vec<StoredCert> {
     let mut g = CERTS.lock().unwrap();
     if g.is_none() {
-        *g = Some(load_all());
+        *g = load_all();
     }
-    g.clone().unwrap()
+    g.clone().unwrap_or_default()
 }
 
-fn set(list: Vec<StoredCert>) {
-    save_all(&list);
+/// False when nothing was changed.
+fn set(list: Vec<StoredCert>) -> bool {
+    // (What can't be read now isn't replaced, also not when the key comes back this very moment.)
+    let ok = load_all().is_some() && save_all(&list);
+    if !ok {
+        crate::events::emit(crate::events::Event::NotKept);
+    }
     *CERTS.lock().unwrap() = None;
     crate::events::emit(crate::events::Event::Keys);
+    ok
 }
 
 pub fn get(fp: &str) -> Option<StoredCert> {
@@ -109,8 +116,7 @@ pub fn import_own(id: Identity) -> Option<CertInfo> {
     let mut list = certs();
     list.retain(|c| c.info.fingerprint != info.fingerprint);
     list.push(StoredCert { info: info.clone(), cert: id.cert().to_vec(), identity: Some(id) });
-    set(list);
-    Some(info)
+    set(list).then_some(info)
 }
 
 /// Adds contacts' certificates. One that's already on the phone (yours included) is left as it is.
@@ -125,8 +131,7 @@ pub fn import_contacts(new: &[Vec<u8>]) -> Vec<CertInfo> {
         list.push(StoredCert { info: info.clone(), cert: c.clone(), identity: None });
         added.push(info);
     }
-    set(list);
-    added
+    if set(list) { added } else { vec![] }
 }
 
 pub fn delete(fp: &str) {

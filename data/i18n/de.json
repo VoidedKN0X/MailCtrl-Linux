@@ -705,5 +705,10 @@
 "You trusted {n} certificates for this account": "Du vertraust {n} Zertifikaten für dieses Konto",
 "“{name}” is in use now. This server can use only one script at a time, so that one is put out of use. It isn't deleted.": "„{name}“ wird jetzt verwendet. Dieser Server kann nur ein Skript auf einmal verwenden, deshalb wird jenes nicht mehr verwendet. Es wird nicht gelöscht.",
 "A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA and elliptic-curve certificates).": "Das Zertifikat eines Empfängers kann nicht zum Verschlüsseln verwendet werden (MailCtrl verschlüsselt für RSA-Zertifikate und solche mit elliptischen Kurven).",
-"This uses an S/MIME method MailCtrl doesn't support.": "Hier wird ein S/MIME-Verfahren verwendet, das MailCtrl nicht unterstützt."
+"This uses an S/MIME method MailCtrl doesn't support.": "Hier wird ein S/MIME-Verfahren verwendet, das MailCtrl nicht unterstützt.",
+"This phone's keyring didn't answer, so the lock is still on. Try again.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher ist die Sperre noch an. Versuche es erneut.",
+"This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher konnte die PIN nicht geprüft werden. Versuche es erneut.",
+"What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Was dieses Telefon zum Prüfen deiner PIN aufbewahrt hat, ist weg, daher kann keine PIN mehr geprüft werden. Deine PIN ist nicht falsch. Mit „PIN vergessen?“ fängst du neu an.",
+"This phone's keyring didn't answer, so the password couldn't be read.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher konnte das Passwort nicht gelesen werden.",
+"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "Der Schlüsselbund dieses Telefons antwortet nicht, daher konnte nichts auf diesem Telefon aufbewahrt werden. MailCtrl fragt weiter nach."
 }

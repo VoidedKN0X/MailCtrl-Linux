@@ -11,14 +11,17 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use rand::RngCore;
 
+use super::guard::{self, Secret};
 
 static DATA_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
-pub fn attrs(kind: &str, id: &str) -> HashMap<&'static str, String> {
+fn attrs(kind: &str, id: &str) -> HashMap<&'static str, String> {
     let mut m = HashMap::from([("application", crate::app_id().to_string()), ("kind", kind.to_string())]);
     if !id.is_empty() {
         m.insert("id", id.to_string());
@@ -26,89 +29,122 @@ pub fn attrs(kind: &str, id: &str) -> HashMap<&'static str, String> {
     m
 }
 
-/// The keyring, unlocked; None when it can't be opened within 15 s (no Secret Service, an unlock
-/// prompt nobody answers), so nothing waits on it for ever.
-async fn keyring() -> Option<oo7::Keyring> {
-    tokio::time::timeout(std::time::Duration::from_secs(15), async {
-        let kr = oo7::Keyring::new().await.ok()?;
-        let _ = kr.unlock().await;
-        Some(kr)
-    })
-    .await
-    .ok()
-    .flatten()
+/// A keyring that says nothing (a prompt nobody sees, a stuck service) is given up on after this.
+const WAIT: Duration = Duration::from_secs(15);
+
+/// The item of this [kind] (and [id], for an account's password) read, written or deleted. Ok(None): the
+/// keyring answered and has no such item, or it's done. Err: it didn't answer or refused; then nothing is
+/// known, and nothing may be deleted, replaced, made or remembered because of it.
+async fn ask(kind: &str, id: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> {
+    // Test builds: MAILCTRL_KEYRING_SILENT=<kind> gives no answer about that kind.
+    if crate::hook!("MAILCTRL_KEYRING_SILENT").as_deref() == Ok(kind) {
+        return Err(());
+    }
+    let all = async {
+        if id.is_empty() {
+            return guard::keyring(crate::app_id(), kind, what).await;
+        }
+        // guard.rs's one way to the keyring sees to it that it's unlocked (it asks for its password once);
+        // items with an id are then asked for here.
+        guard::keyring(crate::app_id(), DATA, Secret::Get).await?;
+        let kr = oo7::Keyring::new().await.map_err(|_| ())?;
+        if kr.is_locked().await.map_err(|_| ())? {
+            return Err(());
+        }
+        let a = attrs(kind, id);
+        match what {
+            Secret::Get => match kr.search_items(&a).await.map_err(|_| ())?.first() {
+                Some(i) => Ok(Some(i.secret().await.map_err(|_| ())?.to_vec())),
+                None => Ok(None),
+            },
+            Secret::Put { label, value } => kr.create_item(&label, &a, value, true).await.map(|_| None).map_err(|_| ()),
+            Secret::PutNew { label, value } => kr.create_item(&label, &a, value, false).await.map(|_| None).map_err(|_| ()),
+            Secret::Delete => kr.delete(&a).await.map(|_| None).map_err(|_| ()),
+        }
+    };
+    tokio::time::timeout(WAIT, all).await.map_err(|_| ())?
 }
 
-pub async fn kr_get(kind: &str, id: &str) -> Option<Vec<u8>> {
-    let kr = keyring().await?;
-    let items = kr.search_items(&attrs(kind, id)).await.ok()?;
-    Some(items.first()?.secret().await.ok()?.to_vec())
+/// Ok(None): the keyring answered and has none. Err: it didn't answer.
+pub async fn kr_get(kind: &str, id: &str) -> Result<Option<Vec<u8>>, ()> {
+    ask(kind, id, Secret::Get).await
 }
 
 pub async fn kr_put(kind: &str, id: &str, label: &str, value: Vec<u8>) -> bool {
-    let Some(kr) = keyring().await else { return false };
-    kr.create_item(label, &attrs(kind, id), value, true).await.is_ok()
+    ask(kind, id, Secret::Put { label: label.into(), value }).await.is_ok()
 }
 
-pub async fn kr_delete(kind: &str, id: &str) {
-    if let Some(kr) = keyring().await {
-        let _ = kr.delete(&attrs(kind, id)).await;
-    }
+pub async fn kr_delete(kind: &str, id: &str) -> bool {
+    ask(kind, id, Secret::Delete).await.is_ok()
 }
 
 /// Deletes every item of this [kind]. True when the keyring answered and has none left.
 pub async fn kr_erase(kind: &str) -> bool {
-    let Some(kr) = keyring().await else { return false };
-    let _ = kr.delete(&attrs(kind, "")).await;
-    kr.search_items(&attrs(kind, "")).await.is_ok_and(|l| l.is_empty())
+    // (Without an id, the attributes fit every item of the kind.)
+    ask(kind, "", Secret::Delete).await.is_ok() && ask(kind, "", Secret::Get).await == Ok(None)
 }
 
-enum Found {
-    Key([u8; 32]),
-    None,
-    Error,
-}
+const DATA: &str = "data-key";
 
-/// The data key as the keyring has it: Error when the keyring can't be reached, is locked, or the
-/// item can't be read (then nothing may be replaced), None only when it answered and has none.
-async fn fetch_data_key() -> Found {
-    let Ok(kr) = oo7::Keyring::new().await else { return Found::Error };
-    if kr.unlock().await.is_err() {
-        return Found::Error;
+/// The data key, made the first time: (key, whether it's new). Err: the keyring didn't answer, or has
+/// something that isn't a key; then nothing is made, as a new key would take the place of the one in use.
+async fn get_or_make(ask: impl AsyncFn(Secret) -> Result<Option<Vec<u8>>, ()>) -> Result<([u8; 32], bool), ()> {
+    let read = |v: Vec<u8>| <[u8; 32]>::try_from(v.as_slice()).map_err(|_| ());
+    if let Some(v) = ask(Secret::Get).await? {
+        return Ok((read(v)?, false));
     }
-    let Ok(items) = kr.search_items(&attrs("data-key", "")).await else { return Found::Error };
-    let Some(item) = items.first() else { return Found::None };
-    match item.secret().await {
-        Ok(s) => <[u8; 32]>::try_from(&s[..]).map(Found::Key).unwrap_or(Found::Error),
-        Err(_) => Found::Error,
-    }
-}
-
-/// Reads (or makes, the first time) the data key. Call once at start-up; until then nothing is written.
-/// When the keyring can't be read, nothing is made or deleted: the sealed files are just unreadable for now.
-pub async fn init() -> bool {
-    if DATA_KEY.lock().unwrap().is_some() {
-        return true;
-    }
-    match fetch_data_key().await {
-        Found::Key(k) => {
-            *DATA_KEY.lock().unwrap() = Some(k);
-            return true;
-        }
-        Found::Error => return false,
-        Found::None => {}
-    }
-    // No key yet: files made with an earlier one (if any) are unreadable, so they go.
     let mut k = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut k);
-    if !kr_put("data-key", "", "MailCtrl data key", k.to_vec()).await {
-        return false;
+    ask(Secret::PutNew { label: "MailCtrl data key".into(), value: k.to_vec() }).await?;
+    // Only used once it's safely in the keyring; of two made at once, both use the one that's there.
+    let back = read(ask(Secret::Get).await?.ok_or(())?)?;
+    Ok((back, back == k))
+}
+
+async fn init() -> bool {
+    let Ok((key, new)) = get_or_make(async |what| guard::keyring(crate::app_id(), DATA, what).await).await else { return false };
+    if new {
+        // Files made with an earlier key can't be read any more. They're put aside, not deleted.
+        let dir = crate::data::data_dir().join("sealed");
+        if dir.is_dir() {
+            let aside = crate::data::data_dir().join("sealed-unreadable");
+            let _ = std::fs::remove_dir_all(&aside);
+            let _ = std::fs::rename(&dir, &aside);
+        }
     }
-    // Read back, so two processes starting at once agree on one key.
-    let Found::Key(stored) = fetch_data_key().await else { return false };
-    let _ = std::fs::remove_dir_all(crate::data::data_dir().join("sealed"));
-    *DATA_KEY.lock().unwrap() = Some(stored);
+    *DATA_KEY.lock().unwrap() = Some(key);
     true
+}
+
+/// The start of MailCtrl is still waiting for the data key.
+static STARTING: AtomicBool = AtomicBool::new(true);
+static ASK: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Reads (or makes, the first time) the data key; call once at start-up. False when the keyring hasn't
+/// answered within [wait]: the sealed files are just unreadable for now. It's asked again until it answers,
+/// and then [late] is called.
+pub fn start(wait: Duration, late: impl FnOnce() + Send + 'static) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    crate::rt::rt().spawn(async move {
+        let mut pause = 5;
+        while !init().await {
+            let _ = tokio::time::timeout(Duration::from_secs(pause), ASK.notified()).await;
+            pause = (pause * 2).min(300);
+        }
+        let _ = tx.send(());
+        if !STARTING.swap(false, Ordering::SeqCst) {
+            late();
+        }
+    });
+    rx.recv_timeout(wait).is_ok() || !STARTING.swap(false, Ordering::SeqCst)
+}
+
+/// You're here, or you asked to try again: the keyring may show its own password prompt once more.
+pub fn ask_again() {
+    guard::ask_again();
+    if data_key().is_none() {
+        ASK.notify_waiters();
+    }
 }
 
 /// Tests against a real server never touch a keyring.
@@ -188,5 +224,60 @@ impl SealedJson {
         let Ok(json) = serde_json::to_vec(v) else { return false };
         let Some(sealed) = seal(&self.label, &json) else { return false };
         write_atomic(&self.path, &sealed).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod keyring_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A keyring with one place: `up` says whether it answers.
+    struct Fake {
+        item: RefCell<Option<Vec<u8>>>,
+        up: RefCell<Vec<bool>>,
+    }
+
+    impl Fake {
+        fn new(item: Option<Vec<u8>>, up: &[bool]) -> Self {
+            Self { item: RefCell::new(item), up: RefCell::new(up.to_vec()) }
+        }
+        fn ask(&self, what: Secret) -> Result<Option<Vec<u8>>, ()> {
+            let mut up = self.up.borrow_mut();
+            if !(if up.len() > 1 { up.remove(0) } else { up[0] }) {
+                return Err(());
+            }
+            let mut item = self.item.borrow_mut();
+            match what {
+                Secret::Get => return Ok(item.clone()),
+                Secret::Put { value, .. } => *item = Some(value),
+                Secret::PutNew { value, .. } => *item = Some(item.take().unwrap_or(value)),
+                Secret::Delete => *item = None,
+            }
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn a_failed_read_never_makes_a_key() {
+        crate::rt::rt().block_on(async {
+            let old = vec![9u8; 32];
+            // Silent for the read, back for whatever would come next: nothing comes next.
+            let k = Fake::new(Some(old.clone()), &[false, true]);
+            assert_eq!(get_or_make(async |w| k.ask(w)).await, Err(()));
+            assert_eq!(*k.item.borrow(), Some(old));
+            assert_eq!(get_or_make(async |w| k.ask(w)).await, Ok(([9; 32], false)));
+            // Something that isn't a key isn't replaced either.
+            let k = Fake::new(Some(b"odd".to_vec()), &[true]);
+            assert_eq!(get_or_make(async |w| k.ask(w)).await, Err(()));
+            assert_eq!(*k.item.borrow(), Some(b"odd".to_vec()));
+            // None there: one is made, once, and only used when it reads back.
+            let k = Fake::new(None, &[true]);
+            let (made, new) = get_or_make(async |w| k.ask(w)).await.unwrap();
+            assert!(new);
+            assert_eq!(get_or_make(async |w| k.ask(w)).await, Ok((made, false)));
+            let k = Fake::new(None, &[true, true, false]);
+            assert_eq!(get_or_make(async |w| k.ask(w)).await, Err(()));
+        });
     }
 }

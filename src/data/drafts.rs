@@ -122,7 +122,9 @@ pub fn save(d: &Draft) {
     } else {
         return;
     };
-    write_inner(&d.id, &text);
+    if !write_inner(&d.id, &text) {
+        crate::events::emit(crate::events::Event::NotKept);
+    }
 }
 
 pub fn delete(id: &str) {
@@ -141,16 +143,19 @@ pub fn count() -> usize {
     all().len()
 }
 
-fn rewrite(f: impl Fn(&str) -> Option<String>) {
-    let Ok(rd) = std::fs::read_dir(dir()) else { return };
+/// False when one couldn't be written, or read for want of the data key.
+fn rewrite(f: impl Fn(&str) -> Option<String>) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir()) else { return true };
+    let mut ok = secret::data_key().is_some();
     for e in rd.flatten() {
         let path = e.path();
         let Some(stored) = inner(&path) else { continue };
         let Some(id) = path.file_stem().map(|s| s.to_string_lossy().to_string()) else { continue };
         if let Some(new) = f(&stored) {
-            write_inner(&id, &new);
+            ok &= write_inner(&id, &new);
         }
     }
+    ok
 }
 
 /// The app lock was turned on: seal every draft with the PIN.
@@ -159,6 +164,7 @@ pub fn reseal_all() {
 }
 
 /// The app lock is being turned off (the vault is still open): drafts keep only the data key.
-pub fn unseal_all() {
-    rewrite(|s| if lock::is_sealed(s) { lock::open(s) } else { None });
+/// False when one may still be sealed.
+pub fn unseal_all() -> bool {
+    rewrite(|s| if lock::is_sealed(s) { lock::open(s) } else { None })
 }

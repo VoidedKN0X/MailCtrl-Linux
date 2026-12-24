@@ -565,6 +565,11 @@ pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
                 return None;
             }
             Err(MailError::Locked) => t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.").into(),
+            // The keyring said nothing: nothing was sent, and it's asked again.
+            Err(MailError::Keyring) => {
+                retry = true;
+                String::new()
+            }
             // Only when it can't have been handed over is another try certain not to send it twice.
             Err(e) if e.never_connected() => {
                 retry = true;

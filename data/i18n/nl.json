@@ -705,5 +705,10 @@
 "You trusted {n} certificates for this account": "Je vertrouwde {n} certificaten voor dit account",
 "“{name}” is in use now. This server can use only one script at a time, so that one is put out of use. It isn't deleted.": "“{name}” is nu in gebruik. Deze server kan maar één script tegelijk gebruiken, dus dat wordt buiten gebruik gesteld. Het wordt niet verwijderd.",
 "A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA and elliptic-curve certificates).": "Het certificaat van een ontvanger kan niet gebruikt worden om te versleutelen (MailCtrl versleutelt voor certificaten met RSA en elliptische krommen).",
-"This uses an S/MIME method MailCtrl doesn't support.": "Dit gebruikt een S/MIME-methode die MailCtrl niet ondersteunt."
+"This uses an S/MIME method MailCtrl doesn't support.": "Dit gebruikt een S/MIME-methode die MailCtrl niet ondersteunt.",
+"This phone's keyring didn't answer, so the lock is still on. Try again.": "De sleutelbos van deze telefoon antwoordde niet, dus de vergrendeling staat nog aan. Probeer het opnieuw.",
+"This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "De sleutelbos van deze telefoon antwoordde niet, dus de pincode kon niet worden gecontroleerd. Probeer het opnieuw.",
+"What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Wat deze telefoon bewaarde om je pincode mee te controleren is weg, dus geen enkele pincode kan nog worden gecontroleerd. Je pincode is niet fout. Met \"Pincode vergeten?\" begin je opnieuw.",
+"This phone's keyring didn't answer, so the password couldn't be read.": "De sleutelbos van deze telefoon antwoordde niet, dus het wachtwoord kon niet worden gelezen.",
+"This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking.": "De sleutelbos van deze telefoon antwoordt niet, dus er kon niets op deze telefoon worden bewaard. MailCtrl blijft het vragen."
 }

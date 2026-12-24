@@ -20,9 +20,10 @@ fn file() -> SealedJson {
     SealedJson::new("pgp_keys")
 }
 
-fn load_all() -> Vec<StoredKey> {
+/// None when the list is there but can't be read now: that's never taken for "no keys yet".
+fn load_all() -> Option<Vec<StoredKey>> {
     use base64::Engine;
-    let raw: Vec<String> = file().read().unwrap_or_default();
+    let raw: Vec<String> = file().read().ok()?;
     let mut v: Vec<StoredKey> = raw
         .iter()
         .filter_map(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
@@ -30,28 +31,34 @@ fn load_all() -> Vec<StoredKey> {
         .map(|k| StoredKey { info: pe::info(&k), key: k })
         .collect();
     v.sort_by(|a, b| (!a.info.secret, a.info.primary_user_id().to_lowercase()).cmp(&(!b.info.secret, b.info.primary_user_id().to_lowercase())));
-    v
+    Some(v)
 }
 
-fn save_all(list: &[StoredKey]) {
+fn save_all(list: &[StoredKey]) -> bool {
     use base64::Engine;
     let raw: Vec<String> = list.iter().map(|k| base64::engine::general_purpose::STANDARD.encode(k.key.to_bytes())).collect();
-    file().write(&raw);
+    file().write(&raw)
 }
 
 /// Every key, your own first.
 pub fn keys() -> Vec<StoredKey> {
     let mut g = KEYS.lock().unwrap();
     if g.is_none() {
-        *g = Some(load_all());
+        *g = load_all();
     }
-    g.clone().unwrap()
+    g.clone().unwrap_or_default()
 }
 
-fn set(list: Vec<StoredKey>) {
-    save_all(&list);
+/// False when nothing was changed.
+fn set(list: Vec<StoredKey>) -> bool {
+    // (What can't be read now isn't replaced, also not when the key comes back this very moment.)
+    let ok = load_all().is_some() && save_all(&list);
+    if !ok {
+        crate::events::emit(crate::events::Event::NotKept);
+    }
     *KEYS.lock().unwrap() = None;
     crate::events::emit(crate::events::Event::Keys);
+    ok
 }
 
 pub fn get(fp: &str) -> Option<StoredKey> {
@@ -102,8 +109,7 @@ pub fn import(new: Vec<Key>) -> Vec<KeyInfo> {
         list.push(StoredKey { info: info.clone(), key: result });
         done.push(info);
     }
-    set(list);
-    done
+    if set(list) { done } else { vec![] }
 }
 
 pub fn delete(fp: &str) {

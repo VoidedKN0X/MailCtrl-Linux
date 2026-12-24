@@ -415,8 +415,9 @@ pub fn seal_policy() -> bool {
 }
 
 /// What's stored for the account: the password, or the password sealed with the vault ("vault1:...").
-pub async fn stored_secret(id: &str) -> Option<String> {
-    secret::kr_get("password", id).await.and_then(|v| String::from_utf8(v).ok())
+/// Ok(None): there is none. Err: the keyring didn't answer.
+pub async fn stored_secret(id: &str) -> Result<Option<String>, ()> {
+    Ok(secret::kr_get("password", id).await?.and_then(|v| String::from_utf8(v).ok()))
 }
 
 /// The password, or an error when it's sealed and MailCtrl is locked, or when it has to be typed again.
@@ -427,7 +428,7 @@ pub async fn password(a: &Account) -> Result<String, crate::mail::MailError> {
     if let Some(p) = cache_get(&a.id) {
         return Ok(p);
     }
-    let Some(stored) = stored_secret(&a.id).await else { return Err(crate::mail::MailError::PasswordNeeded) };
+    let Some(stored) = stored_secret(&a.id).await.map_err(|_| crate::mail::MailError::Keyring)? else { return Err(crate::mail::MailError::PasswordNeeded) };
     let plain = if super::lock::is_sealed(&stored) { super::lock::open(&stored).ok_or(crate::mail::MailError::Locked)? } else { stored };
     cache_put(&a.id, &plain);
     Ok(plain)
@@ -454,7 +455,7 @@ pub async fn any_sealed() -> bool {
         return false;
     }
     for a in all() {
-        if let Some(s) = stored_secret(&a.id).await {
+        if let Ok(Some(s)) = stored_secret(&a.id).await {
             if super::lock::is_sealed(&s) {
                 return true;
             }
@@ -463,10 +464,19 @@ pub async fn any_sealed() -> bool {
     false
 }
 
-/// Seals or unseals every password to match the policy (needs the vault open).
-pub async fn apply_sealing(seal: bool) {
+/// Seals or unseals every password to match the policy (needs the vault open). False when the keyring
+/// didn't answer for one of them: that one is as it was.
+pub async fn apply_sealing(seal: bool) -> bool {
+    let mut ok = true;
     for a in all() {
-        let Some(s) = stored_secret(&a.id).await else { continue };
+        let s = match stored_secret(&a.id).await {
+            Ok(Some(s)) => s,
+            Ok(None) => continue,
+            Err(()) => {
+                ok = false;
+                continue;
+            }
+        };
         let sealed = super::lock::is_sealed(&s);
         let new = if seal && !sealed {
             super::lock::seal(&s)
@@ -476,9 +486,10 @@ pub async fn apply_sealing(seal: bool) {
             None
         };
         if let Some(v) = new {
-            secret::kr_put("password", &a.id, "MailCtrl account password", v.into_bytes()).await;
+            ok &= secret::kr_put("password", &a.id, "MailCtrl account password", v.into_bytes()).await;
         }
     }
+    ok
 }
 
 #[cfg(test)]

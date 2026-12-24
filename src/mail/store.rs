@@ -64,7 +64,10 @@ pub fn get(account: &str, folder: &str, uid: u32) -> Option<Vec<u8>> {
             Some(p)
         }
         None => {
-            let _ = std::fs::remove_file(&f);
+            // (Without the key nothing is known about it.)
+            if secret::data_key().is_some() {
+                let _ = std::fs::remove_file(&f);
+            }
             None
         }
     }

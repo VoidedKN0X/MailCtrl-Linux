@@ -221,6 +221,7 @@ fn problem_banner(win: &Window, account_id: &str, e: &MailError, retry: Rc<dyn F
         if needs_password {
             w.push(&crate::ui::setup::page(&w, Some(id.clone()), false));
         } else {
+            crate::data::secret::ask_again();
             retry();
         }
     });

@@ -68,8 +68,7 @@ pub fn finish() {
             return false;
         }
         test_kill("erased");
-        lock::reset().await;
-        true
+        lock::reset().await
     });
     if !ok {
         FAILED.store(true, Ordering::SeqCst);

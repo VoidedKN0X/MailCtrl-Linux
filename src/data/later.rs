@@ -229,9 +229,14 @@ fn snoozed_file() -> SealedJson {
 }
 
 pub fn snoozed() -> Vec<Snoozed> {
-    let mut v: Vec<Snoozed> = snoozed_file().read().unwrap_or_default();
+    read_snoozed().unwrap_or_default()
+}
+
+/// Err when the list can't be read now: then it isn't changed either.
+fn read_snoozed() -> Result<Vec<Snoozed>, ()> {
+    let mut v: Vec<Snoozed> = snoozed_file().read()?;
     v.sort_by_key(|s| s.until);
-    v
+    Ok(v)
 }
 
 /// The keys ([MessageHeader::key]) of messages the lists leave out right now.
@@ -241,7 +246,7 @@ pub fn hidden() -> HashSet<String> {
 
 pub fn snooze(headers: &[MessageHeader], until: i64) {
     let keys: HashSet<String> = headers.iter().map(|h| h.key()).collect();
-    let mut v = snoozed();
+    let Ok(mut v) = read_snoozed() else { return };
     v.retain(|s| !keys.contains(&s.key()));
     v.extend(headers.iter().map(|h| Snoozed {
         account_id: h.account_id.clone(),
@@ -260,14 +265,14 @@ pub fn snooze(headers: &[MessageHeader], until: i64) {
 
 /// Shows messages again now.
 pub fn wake(keys: &[String]) {
-    let mut v = snoozed();
+    let Ok(mut v) = read_snoozed() else { return };
     v.retain(|s| !keys.contains(&s.key()));
     snoozed_file().write(&v);
 }
 
 /// The messages whose time has come, taken off the list (so they show again).
 pub fn take_due(now: i64) -> Vec<Snoozed> {
-    let v = snoozed();
+    let Ok(v) = read_snoozed() else { return vec![] };
     let (due, rest): (Vec<Snoozed>, Vec<Snoozed>) = v.into_iter().partition(|s| s.until <= now);
     if !due.is_empty() {
         snoozed_file().write(&rest);
@@ -277,7 +282,7 @@ pub fn take_due(now: i64) -> Vec<Snoozed> {
 
 /// Shows these again without a notification (their account or their folder isn't what it was).
 pub fn forget_snoozed(which: impl Fn(&Snoozed) -> bool) {
-    let mut v = snoozed();
+    let Ok(mut v) = read_snoozed() else { return };
     let n = v.len();
     v.retain(|s| !which(s));
     if v.len() != n {

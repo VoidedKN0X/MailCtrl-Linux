@@ -46,7 +46,8 @@ fn boot_id() -> String {
     std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string()
 }
 
-async fn kr_get(kind: &str) -> Option<Vec<u8>> {
+/// Err: the keyring didn't answer.
+async fn kr_get(kind: &str) -> Result<Option<Vec<u8>>, ()> {
     super::secret::kr_get(kind, "").await
 }
 
@@ -55,7 +56,7 @@ async fn kr_put(kind: &str, label: &str, value: Vec<u8>) -> bool {
 }
 
 async fn kr_delete(kind: &str) {
-    super::secret::kr_delete(kind, "").await
+    super::secret::kr_delete(kind, "").await;
 }
 
 fn aes_seal(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
@@ -146,10 +147,15 @@ async fn sync_mark() {
         if m.on {
             guard::mark_save(crate::app_id(), &m);
         } else {
-            guard::mark_clear(crate::app_id());
+            let _ = guard::mark_clear(crate::app_id());
         }
     })
     .await;
+}
+
+/// Takes the lock out of the keyring; false when it didn't answer (the lock then has to stay).
+async fn clear_mark() -> bool {
+    tokio::task::spawn_blocking(|| guard::mark_clear(crate::app_id())).await.unwrap_or(false)
 }
 
 /// Call once at start (on a thread: it asks the keyring): brings the app's files and the keyring's copy in
@@ -242,6 +248,12 @@ async fn store_pin(pin: &str, key: &[u8; 32]) -> bool {
 
 /// Turns the app lock on with [pin]: passwords are sealed from now on (unless background checks are on).
 pub async fn set_up(pin: String) -> bool {
+    // A lock the keyring still knows of (its mark couldn't be read at the start) is never replaced: what is
+    // sealed with it would be lost.
+    if tokio::task::spawn_blocking(reconcile).await.unwrap_or(true) {
+        lock();
+        return false;
+    }
     let mut key = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut key);
     if !store_pin(&pin, &key).await {
@@ -270,23 +282,26 @@ pub async fn change_pin(pin: String) -> bool {
     ok
 }
 
-/// Turns the app lock off (after the PIN was checked): passwords are unsealed first.
-pub async fn disable() {
-    crate::data::accounts::apply_sealing(false).await;
-    crate::data::drafts::unseal_all();
-    kr_delete("vault").await;
-    kr_delete("vault-bio").await;
+/// Turns the app lock off (after the PIN was checked): passwords and drafts are unsealed first. False when
+/// the keyring didn't answer: the lock is then still on. The vault only goes when nothing is sealed with it.
+#[must_use]
+pub async fn disable() -> bool {
+    use crate::data::{accounts, drafts};
+    if !(accounts::apply_sealing(false).await && drafts::unseal_all() && clear_mark().await) {
+        accounts::apply_sealing(accounts::seal_policy()).await;
+        drafts::reseal_all();
+        return false;
+    }
     let mut p = crate::data::prefs::load();
     p.app_lock = false;
     p.app_lock_fingerprint = false;
     crate::data::prefs::save(&p);
+    kr_delete("vault").await;
+    kr_delete("vault-bio").await;
     drop_key();
     LOCKED.store(false, Ordering::SeqCst);
-    let _ = tokio::task::spawn_blocking(|| {
-        guard::mark_clear(crate::app_id());
-        guard::pepper_clear(crate::app_id());
-    })
-    .await;
+    let _ = tokio::task::spawn_blocking(|| guard::pepper_clear(crate::app_id())).await;
+    true
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -294,6 +309,11 @@ pub enum PinResult {
     Ok,
     Wrong,
     LockedOut,
+    /// The keyring didn't answer, so the PIN wasn't checked (and the try isn't counted).
+    NoKeyring,
+    /// The keyring answered and no longer has what the PIN is checked with: no PIN can open the lock any
+    /// more. Not a wrong PIN, and not counted.
+    KeyGone,
 }
 
 /// One PIN check at a time: a second try (say, Enter on a keyboard while the first is still being
@@ -306,37 +326,37 @@ pub async fn unlock_with_pin(pin: String) -> PinResult {
     if lockout_remaining() > 0 {
         return PinResult::LockedOut;
     }
+    let t0 = std::time::Instant::now();
+    let dbg = crate::hook!("MAILCTRL_DEBUG").ok().is_some();
+    // Somebody is at the PIN page: the keyring's own password prompt may show again.
+    super::secret::ask_again();
+    let file = match kr_get("vault").await {
+        Ok(v) => v.and_then(|b| serde_json::from_slice::<VaultFile>(&b).ok()),
+        Err(()) => return PinResult::NoKeyring,
+    };
+    let Some(file) = file else { return PinResult::KeyGone };
+    let (Ok(salt), Ok(wrapped)) = (b64().decode(&file.salt), b64().decode(&file.wrapped)) else { return PinResult::KeyGone };
+    let peppered = file.v >= WITH_PEPPER;
+    let pepper = if peppered {
+        match kr_get("lock-pepper").await {
+            Ok(v) => match v.and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok()) {
+                Some(p) => Some(p),
+                None => return PinResult::KeyGone,
+            },
+            Err(()) => return PinResult::NoKeyring,
+        }
+    } else {
+        None
+    };
+    if dbg {
+        eprintln!("vault read in {:?}", t0.elapsed());
+    }
     let mut st = load_state();
     st.failed += 1;
     let fails = st.failed;
     save_state(&st);
-    let t0 = std::time::Instant::now();
-    let dbg = crate::hook!("MAILCTRL_DEBUG").ok().is_some();
-    let Some(file) = kr_get("vault").await.and_then(|b| serde_json::from_slice::<VaultFile>(&b).ok()) else { return PinResult::Wrong };
-    if dbg {
-        eprintln!("vault read in {:?}", t0.elapsed());
-    }
-    let (Ok(salt), Ok(wrapped)) = (b64().decode(&file.salt), b64().decode(&file.wrapped)) else { return PinResult::Wrong };
-    let peppered = file.v >= WITH_PEPPER;
     let pin2 = pin.clone();
-    let k = tokio::task::spawn_blocking(move || {
-        if peppered {
-            // A PIN stored with the pepper can't be checked without it (the keyring didn't answer).
-            guard::pepper(crate::app_id(), false).map(|p| kek(&pin2, &salt, Some(&p)))
-        } else {
-            Some(kek(&pin2, &salt, None))
-        }
-    })
-    .await
-    .ok()
-    .flatten();
-    let Some(mut k) = k else {
-        // Not a wrong PIN: this try doesn't count.
-        let mut st = load_state();
-        st.failed = st.failed.saturating_sub(1);
-        save_state(&st);
-        return PinResult::Wrong;
-    };
+    let Ok(mut k) = tokio::task::spawn_blocking(move || kek(&pin2, &salt, pepper.as_ref())).await else { return PinResult::Wrong };
     if dbg {
         eprintln!("key derived after {:?}", t0.elapsed());
     }
@@ -431,14 +451,19 @@ pub async fn unlock_with_fingerprint() -> bool {
     if pin_required() || lockout_remaining() > 0 {
         return false;
     }
-    let Some(v) = kr_get("vault-bio").await else { return false };
+    let Ok(Some(v)) = kr_get("vault-bio").await else { return false };
     let Ok(key) = <[u8; 32]>::try_from(v.as_slice()) else { return false };
     *KEY.lock().unwrap() = Some(key);
     true
 }
 
-/// "Forgot PIN?": the vault and its copies go (everything else is already gone, see reset.rs).
-pub async fn reset() {
+/// "Forgot PIN?": the vault and its copies go (everything else is already gone, see reset.rs). False when
+/// the keyring didn't answer: the lock is still on, and this is done again.
+#[must_use]
+pub async fn reset() -> bool {
+    if !clear_mark().await {
+        return false;
+    }
     kr_delete("vault").await;
     kr_delete("vault-bio").await;
     drop_key();
@@ -448,11 +473,8 @@ pub async fn reset() {
     p.app_lock_fingerprint = false;
     crate::data::prefs::save(&p);
     LOCKED.store(false, Ordering::SeqCst);
-    let _ = tokio::task::spawn_blocking(|| {
-        guard::mark_clear(crate::app_id());
-        guard::pepper_clear(crate::app_id());
-    })
-    .await;
+    let _ = tokio::task::spawn_blocking(|| guard::pepper_clear(crate::app_id())).await;
+    true
 }
 
 /// The key leaves memory, overwritten first.

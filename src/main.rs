@@ -131,6 +131,29 @@ pub fn parse_mailto(url: &str) -> ComposeRequest {
     r
 }
 
+fn check_lock() {
+    if data::lock::reconcile() {
+        gtk::glib::MainContext::default().invoke(|| match ui::window::Window::current() {
+            Some(w) => w.show_lock(),
+            None => data::lock::lock(),
+        });
+    }
+}
+
+/// The keyring answered after MailCtrl had started: what it keeps can be read now.
+fn key_came() {
+    use events::Event;
+    data::cache::reload();
+    for e in [Event::Accounts, Event::Settings, Event::Later, Event::Keys] {
+        events::emit(e);
+    }
+    for a in data::accounts::all() {
+        events::emit(Event::Folders { account: a.id });
+    }
+    std::thread::spawn(check_lock);
+    gtk::glib::MainContext::default().invoke(bg::outbox_changed);
+}
+
 fn main() -> glib::ExitCode {
     #[cfg(feature = "selftest")]
     if crate::hook!("MAILCTRL_SELFTEST").ok().is_some() {
@@ -143,16 +166,7 @@ fn main() -> glib::ExitCode {
     data::reset::finish();
     // The app lock's state in the keyring and in the app's files are brought in line, off the start
     // path (it asks the keyring). A lock that was taken off by deleting a file comes back on.
-    std::thread::spawn(|| {
-        if data::lock::reconcile() {
-            gtk::glib::MainContext::default().invoke(|| {
-                match ui::window::Window::current() {
-                    Some(w) => w.show_lock(),
-                    None => data::lock::lock(),
-                }
-            });
-        }
-    });
+    std::thread::spawn(check_lock);
     glib::set_application_name("MailCtrl");
     gio::resources_register_include!("mailctrl.gresource").expect("bundled resources");
     let app = adw::Application::builder().application_id(app_id()).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
@@ -175,9 +189,9 @@ fn main() -> glib::ExitCode {
         let p = data::prefs::load();
         theme::init("/com/vknxworks/MailCtrl", &p.theme, p.wallpaper_colour, p.reduce_transparency);
         // The data key is needed to read anything kept on the phone.
-        let ok = rt::rt().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(15), data::secret::init()).await.unwrap_or(false) });
+        let ok = data::secret::start(std::time::Duration::from_secs(5), key_came);
         if !ok {
-            eprintln!("MailCtrl: the keyring couldn't be opened; lists and copies are kept in memory only");
+            eprintln!("MailCtrl: the keyring doesn't answer yet; what is kept on this phone can't be read until it does");
         }
         mail::store::set_enabled(p.keep_messages);
         // Attachment files from an earlier run are removed (decrypted ones too).

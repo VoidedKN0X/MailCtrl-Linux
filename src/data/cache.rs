@@ -77,6 +77,12 @@ fn list_path(account: &str, folder: &str) -> std::path::PathBuf {
     super::data_dir().join("sealed").join("lists").join(hash(account)).join(format!("{}.bin", hash(folder)))
 }
 
+/// What was kept can be read now (the keyring answered late): it's read again.
+pub fn reload() {
+    *LISTS.lock().unwrap() = None;
+    *FOLDERS.lock().unwrap() = None;
+}
+
 fn label(account: &str, folder: &str) -> String {
     format!("mailctrl:list\0{account}\0{folder}")
 }

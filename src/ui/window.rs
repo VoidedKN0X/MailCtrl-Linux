@@ -67,6 +67,9 @@ impl Window {
             }
         });
         win.connect_is_active_notify(|w| {
+            if w.is_active() {
+                crate::data::secret::ask_again();
+            }
             if !w.is_active() {
                 lock::left_app();
             } else if lock::needs_unlock() {
@@ -253,6 +256,9 @@ impl Window {
         crate::events::listen(move |e| {
             if matches!(e, crate::events::Event::Undo) {
                 w.update_undo();
+            }
+            if matches!(e, crate::events::Event::NotKept) {
+                w.toast_long(t("This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking."));
             }
             if matches!(e, crate::events::Event::Offline) {
                 w.toast(t("No connection. The server gets this as soon as there is one."));

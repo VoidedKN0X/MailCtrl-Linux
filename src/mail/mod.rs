@@ -274,6 +274,8 @@ pub enum MailError {
     Locked,
     /// The account's password was removed ("Forgot PIN?") and has to be typed again.
     PasswordNeeded,
+    /// The keyring didn't answer, so the password couldn't be read. It's asked again.
+    Keyring,
     /// The network or the server. [never_connected]: the server was never reached (safe to try again).
     Net { msg: String, never_connected: bool },
     /// The connection broke after the whole message was handed over, before the server said it had it: it may
@@ -291,6 +293,7 @@ impl MailError {
             MailError::Net { msg, .. } => msg.clone(),
             MailError::MaybeSent => t("The connection broke at the very end, so this message may have been sent. Ask the recipient or check your Sent folder before you send it again.").to_string(),
             MailError::Locked => t("MailCtrl is locked. Unlock it to check this account.").to_string(),
+            MailError::Keyring => t("This phone's keyring didn't answer, so the password couldn't be read.").to_string(),
             MailError::PasswordNeeded => t("The password for this account is needed again").to_string(),
         }
     }
