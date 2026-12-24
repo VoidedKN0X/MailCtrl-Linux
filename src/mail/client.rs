@@ -641,35 +641,40 @@ async fn load_big(imap: &mut Imap, h: MessageHeader, structure: &Part, header_ra
     body.attachments.clear();
     body.pgp = None;
     let mut inline_total = 0usize;
+    // The texts, in one go (a message has a few at most).
+    let plan = mime::structure_pieces(structure);
+    let mut texts: HashMap<String, String> = HashMap::new();
+    for w in &leaves {
+        if !plan.iter().any(|p| p.text.as_ref() == Some(&w.path) || p.html.as_ref() == Some(&w.path)) || w.part.size as usize > mime::TEXT_MAX * 4 / 3 {
+            continue;
+        }
+        let f = imap.uid_fetch(&h.uid.to_string(), &format!("UID BODY.PEEK[{}]", section_of(&w.path))).await?;
+        let data = f.into_iter().find_map(|f| f.sections.into_iter().next().map(|s| s.1)).unwrap_or_default();
+        let (_, text) = mime::decode_section(&data, &w.part.encoding, &w.part.ctype, w.part.param("charset"));
+        if w.part.ctype == "text/plain" && body.text_charset.is_empty() {
+            body.text_charset = w.part.param("charset").unwrap_or("utf-8").to_lowercase();
+        }
+        texts.insert(w.path.clone(), text.unwrap_or_default());
+    }
+    if !texts.is_empty() {
+        (body.text, body.html) = mime::join_pieces(&plan, texts);
+    }
     for w in leaves {
         let t = w.part.ctype.clone();
         if t == "application/pgp-signature" || t == "application/pgp-encrypted" || mime::is_signature_type(&t) {
             continue;
         }
-        let name = w.part.disp_param("filename").or(w.part.param("name")).map(String::from);
+        let name = w.part.disp_param("filename").or(w.part.param("name")).map(mime::decode_words);
         let cid = w.part.id.as_deref().map(|s| s.trim().trim_matches(|c| c == '<' || c == '>').to_string()).filter(|s| !s.is_empty());
         let attachment = mime::structure_has_attachments(&w.part);
         let section = section_of(&w.path);
-        if !attachment && (t == "text/html" && body.html.is_none() || t == "text/plain" && body.text.is_none()) {
-            let f = imap.uid_fetch(&h.uid.to_string(), &format!("UID BODY.PEEK[{section}]")).await?;
-            let data = f.into_iter().next().and_then(|f| f.sections.into_iter().next().map(|s| s.1)).unwrap_or_default();
-            let (_, text) = mime::decode_section(&data, &w.part.encoding, &t, w.part.param("charset"));
-            let text = text.unwrap_or_default();
-            if t == "text/html" {
-                body.html = Some(text);
-            } else {
-                body.text_charset = w.part.param("charset").unwrap_or("utf-8").to_lowercase();
-                body.text = Some(text);
-            }
-            continue;
-        }
         if !attachment && t.starts_with("text/") {
             continue;
         }
         let is_inline = cid.is_some() && t.starts_with("image/") && w.part.disposition.as_deref() != Some("attachment");
         body.attachments.push(Attachment {
             path: w.path.clone(),
-            name: name.unwrap_or_else(|| if t == "message/rfc822" { "message.eml".into() } else { "attachment".into() }),
+            name: name.unwrap_or_else(|| mime::unnamed(&t).into()),
             mime_type: t.clone(),
             size: w.part.size as i64,
             content_id: cid.clone(),
@@ -682,6 +687,11 @@ async fn load_big(imap: &mut Imap, h: MessageHeader, structure: &Part, header_ra
             inline_total += bytes.len();
             body.inline_images.insert(cid.unwrap(), (t, bytes));
         }
+    }
+    if body.text.as_ref().is_none_or(|t| t.is_empty()) && body.html.is_none() && body.attachments.is_empty() && h.size <= mime::TEXT_MAX as i64 {
+        // Parts that can't be told apart (no boundary, say): what the message holds, as it is.
+        let f = imap.uid_fetch(&h.uid.to_string(), "UID BODY.PEEK[TEXT]").await?;
+        body.text = f.into_iter().find_map(|f| f.sections.into_iter().next()).map(|s| String::from_utf8_lossy(&s.1).to_string());
     }
     body.has_remote_content = body.html.as_deref().is_some_and(super::html_doc::has_remote);
     Ok(body)
@@ -719,6 +729,7 @@ pub async fn open(account_id: &str, folder: &str, uid: u32, mark_read: bool, kno
     let base2 = base.clone();
     let (body, raw) = crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, false, &[uid]).await?;
+        same_numbering(account_id, folder, imap)?;
         if (0..=WHOLE_MAX).contains(&base2.size) {
             let f = imap.uid_fetch(&uid.to_string(), "UID FLAGS BODY.PEEK[]").await?;
             let f = f.into_iter().find(|f| f.uid == Some(uid)).ok_or_else(MailError::gone)?;
@@ -758,6 +769,18 @@ pub async fn open(account_id: &str, folder: &str, uid: u32, mark_read: bool, kno
     Ok(shown(&key, body, mark_read))
 }
 
+/// A message read part by part, whatever its size (the tests).
+#[cfg(test)]
+pub async fn open_in_parts(account_id: &str, folder: &str, h: &MessageHeader) -> Result<MessageBody, MailError> {
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        imap.select_for(folder, false, &[h.uid]).await?;
+        same_numbering(account_id, folder, imap)?;
+        let f = imap.uid_fetch(&h.uid.to_string(), "UID FLAGS RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER]").await?;
+        let f = f.into_iter().find(|f| f.uid == Some(h.uid)).ok_or_else(MailError::gone)?;
+        load_big(imap, h.clone(), &f.structure.clone().unwrap_or_default(), f.header.as_deref().unwrap_or_default()).await
+    })
+}
+
 /// [body] as shown: marked read at once when [mark_read], and on the server in the background.
 fn shown(key: &str, body: MessageBody, mark_read: bool) -> MessageBody {
     let h = body.h().clone();
@@ -768,7 +791,8 @@ fn shown(key: &str, body: MessageBody, mark_read: bool) -> MessageBody {
     read.header.as_mut().unwrap().seen = true;
     mem(|m| m.bodies.put(key.to_string(), read.clone(), body_size(&read)));
     crate::rt::rt().spawn(async move {
-        if set_flag(&h.account_id, &h.folder, &[h.uid], "\\Seen", true).await.is_err() {
+        // Without a connection it's kept for later, like everything else you do.
+        if crate::actions::set_seen(vec![h.clone()], true).await.is_err() {
             // Not marked on the server: the copy in memory says unread again, so the next opening retries.
             kept_flag(&h.account_id, &h.folder, &[h.uid], "\\Seen", false);
         }
@@ -866,6 +890,7 @@ pub async fn download(account_id: &str, folder: &str, uid: u32, att: &Attachment
     let path = att.path.clone();
     let bytes = crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, false, &[uid]).await?;
+        same_numbering(account_id, folder, imap)?;
         let s = imap.uid_fetch(&uid.to_string(), "UID BODYSTRUCTURE").await?;
         let structure = s.into_iter().find_map(|f| f.structure).ok_or_else(MailError::gone)?;
         let part = find_section(&structure, &path).cloned().ok_or_else(|| MailError::other(t("This attachment can't be found in the message any more")))?;
@@ -892,12 +917,28 @@ pub async fn attachment_bytes(account_id: &str, folder: &str, uid: u32, att: &At
 
 // ------------------------------------------------------------------ changes
 
+/// The folder's numbering now.
+pub async fn validity(account_id: &str, folder: &str) -> Result<u32, MailError> {
+    crate::with_imap!(account_id, Lane::User, |_, imap| { Ok(imap.select_now(folder, true).await?.uid_validity) })
+}
+
+/// The open folder still has the numbering its list was read with. If not (deleted and made again, or the mail moved to
+/// another server), the same numbers mean other messages now, and nothing may be done to those.
+fn same_numbering(account_id: &str, folder: &str, imap: &Imap) -> Result<(), MailError> {
+    let known = crate::data::cache::validity(account_id, folder);
+    match &imap.selected {
+        Some(s) if known != 0 && s.uid_validity != 0 && s.uid_validity != known => Err(MailError::gone()),
+        _ => Ok(()),
+    }
+}
+
 pub async fn set_flag(account_id: &str, folder: &str, uids: &[u32], flag: &str, value: bool) -> Result<(), MailError> {
     if uids.is_empty() {
         return Ok(());
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, true, uids).await?;
+        same_numbering(account_id, folder, imap)?;
         imap.uid_store(&uid_set(uids), flag, value).await
     })?;
     kept_flag(account_id, folder, uids, flag, value);
@@ -927,6 +968,7 @@ pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str)
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, true, uids).await?;
+        same_numbering(account_id, folder, imap)?;
         imap.uid_move(&uid_set(uids), target).await
     })?;
     forget_kept(account_id, folder, uids);
@@ -943,6 +985,7 @@ pub async fn delete(account_id: &str, folder: &str, uids: &[u32]) -> Result<(), 
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, true, uids).await?;
+        same_numbering(account_id, folder, imap)?;
         let set = uid_set(uids);
         imap.uid_store(&set, "\\Deleted", true).await?;
         imap.expunge(&set).await
@@ -1030,21 +1073,10 @@ pub fn prepare(account_id: &str, out: &OutgoingMessage) -> Result<Vec<u8>, MailE
     mime::build(&from, out).map_err(|e| MailError::other(e.0))
 }
 
-/// Sends [out] from the account. Returns false when it was sent but the copy for Sent couldn't be saved.
-pub async fn send(account_id: &str, out: &OutgoingMessage) -> Result<bool, MailError> {
-    let raw = prepare(account_id, out)?;
-    send_raw(account_id, &raw, false).await
-}
-
-/// Sends a message made by [prepare], with the date of now (its content isn't touched).
-pub async fn send_prepared(account_id: &str, raw: &[u8]) -> Result<bool, MailError> {
-    send_raw(account_id, raw, true).await
-}
-
-async fn send_raw(account_id: &str, raw: &[u8], redate: bool) -> Result<bool, MailError> {
+/// Sends a message made by [prepare], exactly as it is. [handing_over]: see [Smtp::send].
+pub async fn transmit(account_id: &str, raw: &[u8], handing_over: impl FnOnce()) -> Result<(), MailError> {
     let a = get_account(account_id)?;
-    let raw = if redate { mime::with_date_now(raw) } else { raw.to_vec() };
-    let (from, rcpt) = mime::envelope_of(&raw);
+    let (from, rcpt) = mime::envelope_of(raw);
     if rcpt.is_empty() {
         return Err(MailError::other(t("Add at least one recipient")));
     }
@@ -1053,15 +1085,60 @@ async fn send_raw(account_id: &str, raw: &[u8], redate: bool) -> Result<bool, Ma
         return Err(MailError::other(t("An address, a name, the subject or an attachment's name contains a line break or another hidden control character, so the message wasn't sent. Retype it and try again.")));
     }
     let pw = accounts::password(&a).await?;
-    let mut smtp = Smtp::connect(&a.smtp, &a.trusted_certs, &pw).await?;
-    smtp.send(&sender, &rcpt, &mime::without_bcc(&raw)).await?;
-    smtp.quit().await;
+    let mut smtp = Smtp::connect(&a.smtp, &a.trusted_certs, &pw).await.map_err(MailError::not_sent)?;
+    smtp.send(&sender, &rcpt, &mime::without_bcc(raw), handing_over).await?;
+    tokio::spawn(smtp.quit());
+    Ok(())
+}
+
+/// Puts the copy of a message that was sent in the Sent folder, once. False: this account has no Sent folder.
+pub async fn save_copy(account_id: &str, raw: &[u8]) -> Result<bool, MailError> {
+    let a = get_account(account_id)?;
     if !a.save_sent {
         return Ok(true);
     }
     let Some(sent) = a.sent_folder.clone() else { return Ok(false) };
-    let ok = crate::with_imap!(account_id, Lane::Sync, |_, imap| { imap.append(&sent, "\\Seen", &raw).await }).is_ok();
-    Ok(ok)
+    let id = mime::header_fields(raw).message_id;
+    let mut tried = false;
+    crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        // The connection broke the last time: the copy may be there already.
+        if std::mem::replace(&mut tried, true) && has_copy(imap, &sent, id.as_deref()).await? {
+            return Ok(true);
+        }
+        imap.append(&sent, "\\Seen", raw).await?;
+        Ok(true)
+    })
+}
+
+async fn has_copy(imap: &mut Imap, sent: &str, id: Option<&str>) -> Result<bool, MailError> {
+    let Some(id) = id else { return Ok(false) };
+    imap.select_now(sent, false).await?;
+    Ok(!imap.uid_search(&format!("HEADER Message-ID {}", super::imap::quote(id))).await?.is_empty())
+}
+
+/// [save_copy], for a message whose copy couldn't be saved at the time: looks whether it's there first.
+pub async fn save_copy_late(account_id: &str, raw: &[u8]) -> Result<bool, MailError> {
+    let a = get_account(account_id)?;
+    if let (true, Some(sent)) = (a.save_sent, a.sent_folder.clone()) {
+        let id = mime::header_fields(raw).message_id;
+        if crate::with_imap!(account_id, Lane::Sync, |_, imap| { has_copy(imap, &sent, id.as_deref()).await })? {
+            return Ok(true);
+        }
+    }
+    save_copy(account_id, raw).await
+}
+
+/// Sends [raw] with the date of now and saves the copy (the tests).
+#[cfg(test)]
+pub async fn send_prepared(account_id: &str, raw: &[u8]) -> Result<bool, MailError> {
+    let raw = mime::with_date_now(raw);
+    transmit(account_id, &raw, || {}).await?;
+    Ok(save_copy(account_id, &raw).await.unwrap_or(false))
+}
+
+#[cfg(test)]
+pub async fn send(account_id: &str, out: &OutgoingMessage) -> Result<bool, MailError> {
+    send_prepared(account_id, &prepare(account_id, out)?).await
 }
 
 // ------------------------------------------------------------------ speed

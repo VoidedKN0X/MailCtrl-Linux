@@ -26,6 +26,8 @@ use crate::mail::{MailError, MessageHeader, client, now_ms};
 use crate::rt;
 
 thread_local! {
+    /// When what was done without a connection is tried again, and how long the wait before that was (ms).
+    static CATCH_UP: Cell<(i64, i64)> = const { Cell::new((0, 0)) };
     static APP: RefCell<Option<adw::Application>> = const { RefCell::new(None) };
     static HOLD: RefCell<Option<gio::ApplicationHoldGuard>> = const { RefCell::new(None) };
     static CHECKING: Cell<bool> = const { Cell::new(false) };
@@ -111,7 +113,7 @@ pub fn wanted() -> bool {
 
 /// Messages to send later, or snoozed messages to bring back.
 fn waiting() -> bool {
-    later::items().is_ok_and(|v| !v.is_empty()) || !later::snoozed().is_empty()
+    later::all().is_ok_and(|v| !v.is_empty()) || !crate::data::pending::all().is_empty() || !later::snoozed().is_empty()
 }
 
 pub fn update_hold() {
@@ -193,6 +195,8 @@ pub fn start(app: &adw::Application) {
         mon.connect_network_changed(move |_, _| {
             client::close_all();
             restart_idle();
+            CATCH_UP.set((0, 0));
+            outbox_changed();
             let _ = &app2;
         });
     }
@@ -237,9 +241,39 @@ fn tick() {
         }
     }
     send_due();
+    catch_up();
     wake_snoozed();
     sync_push();
     sync_idle();
+}
+
+/// Does on the servers what was done here without a connection; tried again after a minute at first, then less often.
+fn catch_up() {
+    thread_local! {
+        static BUSY: Cell<bool> = const { Cell::new(false) };
+    }
+    let (at, wait) = CATCH_UP.get();
+    let accounts: std::collections::BTreeSet<String> = crate::data::pending::all().into_iter().map(|c| c.account).collect();
+    if accounts.is_empty() {
+        CATCH_UP.set((0, 0));
+        return;
+    }
+    if now_ms() < at || !gio::NetworkMonitor::default().is_network_available() || BUSY.replace(true) {
+        return;
+    }
+    CATCH_UP.set((now_ms() + (wait * 2).clamp(60_000, 900_000), (wait * 2).clamp(60_000, 900_000)));
+    rt::spawn_local(async move {
+        rt::run(async move {
+            if !blocked().await {
+                for a in accounts {
+                    let _ = crate::actions::catch_up(&a).await;
+                }
+            }
+        })
+        .await;
+        BUSY.set(false);
+        update_hold();
+    });
 }
 
 /// Background work can't read the passwords right now: they're sealed with the app lock and MailCtrl is locked.
@@ -466,7 +500,7 @@ fn notification_action(kind: u8, s: &str) {
 
 /// Sends the waiting messages whose time has come.
 fn send_due() {
-    let Ok(items) = later::items() else { return };
+    let Ok(items) = later::all() else { return };
     let now = now_ms();
     for item in items.into_iter().filter(|i| i.send_at <= now && i.error.is_none()) {
         if SENDING.with(|s| !s.borrow_mut().insert(item.id.clone())) {
@@ -490,8 +524,30 @@ fn send_due() {
 }
 
 /// Sends one waiting message; returns what to tell you when it failed.
-async fn send_one(id: &str) -> Option<(Account, String, String)> {
+pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
     let (item, raw) = later::begin(id)?;
+    if item.copy {
+        // Sent already: only its copy is missing. Quietly, whatever comes of it.
+        match raw {
+            Some(raw) if !blocked().await => match client::save_copy_late(&item.account_id, &raw).await {
+                Err(_) => {
+                    later::keep_for_copy(id, &raw);
+                }
+                Ok(_) => later::finish(id, true, None),
+            },
+            Some(raw) => {
+                later::keep_for_copy(id, &raw);
+            }
+            None => later::finish(id, true, None),
+        }
+        return None;
+    }
+    if item.handed && item.error.is_none() {
+        // MailCtrl ended (or the phone went off) while the server was taking it.
+        let reason = t("MailCtrl was stopped while this was being sent. Check your Sent folder before you send it again.").to_string();
+        later::finish(id, false, Some(reason.clone()));
+        return accounts::get(&item.account_id).map(|a| (a, item.draft.subject.clone(), reason));
+    }
     // A message that failed before waits for "Send now" (which clears the note).
     if item.error.is_some() {
         later::finish(id, false, item.error.clone());
@@ -499,39 +555,32 @@ async fn send_one(id: &str) -> Option<(Account, String, String)> {
     }
     let account = accounts::get(&item.account_id);
     let mut retry = false;
-    let result: Result<(), String> = match (&account, &raw) {
-        (None, _) => Err(MailError::no_account().message()),
-        (_, None) => Err(t("This message can't be read on this phone any more. It's left where it is; cancel it here to remove it.").into()),
-        _ if blocked().await => Err(t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.").into()),
-        (Some(_), Some(raw)) => match client::send_prepared(&item.account_id, raw).await {
-            Ok(_) => Ok(()),
-            Err(MailError::Locked) => Err(t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.").into()),
-            // Only when the server was never reached is another try certain not to send it twice.
+    let reason: String = match (&account, &raw) {
+        (None, _) => MailError::no_account().message(),
+        (_, None) => t("This message can't be read on this phone any more. It's left where it is; cancel it here to remove it.").into(),
+        _ if blocked().await => t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.").into(),
+        (Some(_), Some(raw)) => match crate::actions::transmit(&item, raw).await {
+            Ok(_) => {
+                crate::actions::after_sent(&item.draft).await;
+                return None;
+            }
+            Err(MailError::Locked) => t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.").into(),
+            // Only when it can't have been handed over is another try certain not to send it twice.
             Err(e) if e.never_connected() => {
                 retry = true;
-                Err(t("Waiting for a connection; it goes out as soon as the phone is online").into())
+                t("Waiting for a connection; it goes out as soon as the phone is online").into()
             }
-            Err(e) => Err(e.message()),
+            Err(e) => e.message(),
         },
     };
-    match result {
-        Ok(()) => {
-            later::finish(id, true, None);
-            crate::actions::after_sent(&item.draft).await;
-            None
-        }
-        Err(reason) if retry => {
-            // Tried again a minute later, by itself.
-            later::finish(id, false, None);
-            later::reschedule(id, now_ms() + 60_000);
-            let _ = reason;
-            None
-        }
-        Err(reason) => {
-            later::finish(id, false, Some(reason.clone()));
-            account.map(|a| (a, item.draft.subject.clone(), reason))
-        }
+    if retry {
+        // Tried again a minute later, by itself.
+        later::finish(id, false, None);
+        later::reschedule(id, now_ms() + 60_000);
+        return None;
     }
+    later::finish(id, false, Some(reason.clone()));
+    account.map(|a| (a, item.draft.subject.clone(), reason))
 }
 
 /// Messages that waited while the passwords were sealed go out once MailCtrl is unlocked.

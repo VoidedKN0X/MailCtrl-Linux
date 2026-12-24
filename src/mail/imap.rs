@@ -111,7 +111,15 @@ pub struct Imap {
 }
 
 /// The value of a quoted string as imap-proto hands it over: still with its backslashes.
+/// The text of a quoted string. A server may also send it as it is (a literal), which looks the same by now: then
+/// there's a quote or a backslash in it that no quoted string can have, and nothing to undo.
 fn unescape(s: &str) -> String {
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '"' || c == '\\' && !matches!(it.next(), Some('"' | '\\')) {
+            return s.to_string();
+        }
+    }
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -612,8 +620,13 @@ impl Imap {
     /// Without that the server answers from how the folder was at the last command, and only then says
     /// what was added and removed.
     pub async fn select_now(&mut self, mailbox: &str, write: bool) -> Result<&Selected, MailError> {
-        if self.selected.as_ref().is_some_and(|s| s.name == mailbox && (!write || s.writable)) {
+        if let Some(before) = self.selected.as_ref().filter(|s| s.name == mailbox && (!write || s.writable)).map(|s| s.exists) {
             self.noop().await?;
+            // Suddenly empty: perhaps the folder was deleted (and made again). Some servers only say that all its
+            // messages are gone, and would keep showing the old, empty one.
+            if before > 0 && self.selected.as_ref().is_some_and(|s| s.exists == 0) {
+                self.unselect().await;
+            }
         }
         self.select(mailbox, write).await
     }

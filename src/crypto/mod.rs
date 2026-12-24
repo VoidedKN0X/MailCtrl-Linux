@@ -50,10 +50,10 @@ pub fn smime_friendly(e: smime_engine::SmimeFailure) -> String {
         BadPassword => "Wrong password.",
         NoKeyInFile => "There's no private key with its certificate in this file.",
         NotForYou => "This message is encrypted to a certificate that isn't on this phone.",
-        Unsupported => "This uses an S/MIME method MailCtrl doesn't support (for example elliptic-curve encryption or AES-GCM).",
+        Unsupported => "This uses an S/MIME method MailCtrl doesn't support.",
         Broken => "The S/MIME data is damaged and can't be read.",
         TooBig => "Too big to open.",
-        CantEncryptTo => "A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA certificates only).",
+        CantEncryptTo => "A recipient's certificate can't be used to encrypt (MailCtrl encrypts to RSA and elliptic-curve certificates).",
     })
     .to_string()
 }

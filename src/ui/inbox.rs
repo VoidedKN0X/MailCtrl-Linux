@@ -497,6 +497,8 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
             });
         })
     };
+    let write = write_button(win, Some(a.clone()));
+    write.set_margin_bottom(24);
     {
         let r = refresh.clone();
         list.on_refresh(move || r(true));
@@ -511,8 +513,10 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
                 show();
             });
         });
-        let (ts, l) = (title_stack.clone(), list.clone());
+        let (ts, l, wr) = (title_stack.clone(), list.clone(), write.clone());
         list.on_selection(move |n| {
+            // The actions for what is selected are in the same place.
+            wr.set_visible(n == 0);
             if let Some(old) = ts.child_by_name("sel") {
                 ts.remove(&old);
             }
@@ -566,8 +570,6 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
     col.append(&list.widget());
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&col));
-    let write = write_button(win, Some(a.clone()));
-    write.set_margin_bottom(24);
     overlay.add_overlay(&write);
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&h.hb);

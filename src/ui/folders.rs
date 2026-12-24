@@ -146,6 +146,8 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         let r = refresh.clone();
         crate::ui::pull::on_pull(&scroller, move || r(true));
         let r = refresh.clone();
+        crate::ui::widgets::on_keys(&scroller, "F5|<Control>r", move || r(true));
+        let r = refresh.clone();
         scroller.connect_map(move |_| {
             if stale.replace(false) {
                 now();

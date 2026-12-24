@@ -31,6 +31,14 @@ pub struct OutboxItem {
     /// Why it couldn't be sent (it then waits for "Send now" or "Cancel").
     #[serde(default)]
     pub error: Option<String>,
+    /// It was being handed over to the mail server: if MailCtrl ends here, it may have been sent.
+    #[serde(default)]
+    pub handed: bool,
+    /// It was sent; only the copy for the Sent folder still has to be saved. Not shown.
+    #[serde(default)]
+    pub copy: bool,
+    #[serde(default)]
+    pub tries: u32,
 }
 
 static SENDING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -47,8 +55,13 @@ fn msg_file(id: &str) -> std::path::PathBuf {
 
 const MSG_LABEL: &str = "mailctrl:outbox-message";
 
-/// The waiting messages, soonest first. Err when the saved list can't be read on this phone right now.
+/// The messages waiting to be sent, soonest first. Err when the saved list can't be read on this phone right now.
 pub fn items() -> Result<Vec<OutboxItem>, ()> {
+    all().map(|v| v.into_iter().filter(|i| !i.copy).collect())
+}
+
+/// [items], and the sent messages whose copy still has to be saved.
+pub fn all() -> Result<Vec<OutboxItem>, ()> {
     let mut v: Vec<OutboxItem> = index().read()?;
     v.sort_by_key(|i| i.send_at);
     Ok(v)
@@ -77,11 +90,56 @@ pub fn add(item: OutboxItem, raw: &[u8]) -> bool {
     }) && items().is_ok_and(|v| v.iter().any(|x| x.id == id))
 }
 
+/// [add], for a message that is sent right now: claimed before anything else can take it ([begin]).
+pub fn add_claimed(item: OutboxItem, raw: &[u8]) -> bool {
+    let id = item.id.clone();
+    if !SENDING.lock().unwrap().get_or_insert_with(HashSet::new).insert(id.clone()) {
+        return false;
+    }
+    let ok = add(item, raw);
+    if !ok {
+        SENDING.lock().unwrap().as_mut().map(|s| s.remove(&id));
+    }
+    ok
+}
+
+/// Right before the end of the message goes to the server. From here on, only the server's answer says whether
+/// it was sent.
+pub fn handing_over(id: &str) {
+    let _g = LOCK.lock().unwrap();
+    update(|v| v.iter_mut().filter(|x| x.id == id).for_each(|x| x.handed = true));
+}
+
+/// It was sent, but the copy for Sent wasn't saved: that is tried again later, with [raw] as it went out.
+pub fn keep_for_copy(id: &str, raw: &[u8]) -> bool {
+    let _g = LOCK.lock().unwrap();
+    if let Some(s) = SENDING.lock().unwrap().as_mut() {
+        s.remove(id);
+    }
+    let kept = secret::seal(MSG_LABEL, raw).is_some_and(|b| secret::write_atomic(&msg_file(id), &b).is_ok());
+    let mut more = false;
+    update(|v| {
+        if let Some(x) = v.iter_mut().find(|x| x.id == id) {
+            x.tries += 1;
+            // After about two days of trying it's given up.
+            more = kept && x.tries < 60;
+            x.copy = true;
+            x.error = None;
+            x.send_at = crate::mail::now_ms() + 60_000 * (1i64 << x.tries.min(6));
+        }
+        v.retain(|x| x.id != id || more);
+    });
+    if !more {
+        let _ = std::fs::remove_file(msg_file(id));
+    }
+    more
+}
+
 /// Claims [id] for sending: its entry and the message itself (None when the file can't be read), or None
 /// when it's gone or already being sent. Follow with [finish].
 pub fn begin(id: &str) -> Option<(OutboxItem, Option<Vec<u8>>)> {
     let _g = LOCK.lock().unwrap();
-    let item = items().ok()?.into_iter().find(|i| i.id == id)?;
+    let item = all().ok()?.into_iter().find(|i| i.id == id)?;
     let mut s = SENDING.lock().unwrap();
     if !s.get_or_insert_with(HashSet::new).insert(id.to_string()) {
         return None;
@@ -103,6 +161,7 @@ pub fn finish(id: &str, sent: bool, error: Option<String>) {
         update(|v| {
             if let Some(x) = v.iter_mut().find(|x| x.id == id) {
                 x.error = error;
+                x.handed = false;
             }
         });
     }
@@ -115,6 +174,7 @@ pub fn reschedule(id: &str, send_at: i64) {
         if let Some(x) = v.iter_mut().find(|x| x.id == id) {
             x.send_at = send_at;
             x.error = None;
+            x.handed = false;
         }
     });
 }
@@ -135,9 +195,11 @@ pub fn cancel(id: &str) -> Option<OutboxItem> {
 }
 
 pub fn forget_account(account_id: &str) {
-    let ids: Vec<String> = items().unwrap_or_default().into_iter().filter(|i| i.account_id == account_id).map(|i| i.id).collect();
+    let ids: Vec<String> = all().unwrap_or_default().into_iter().filter(|i| i.account_id == account_id).map(|i| i.id).collect();
     for id in ids {
-        let _ = cancel(&id);
+        if cancel(&id).is_none() {
+            finish(&id, true, None);
+        }
     }
 }
 
@@ -213,10 +275,14 @@ pub fn take_due(now: i64) -> Vec<Snoozed> {
     due
 }
 
-pub fn forget_snoozed_account(account_id: &str) {
+/// Shows these again without a notification (their account or their folder isn't what it was).
+pub fn forget_snoozed(which: impl Fn(&Snoozed) -> bool) {
     let mut v = snoozed();
-    v.retain(|s| s.account_id != account_id);
-    snoozed_file().write(&v);
+    let n = v.len();
+    v.retain(|s| !which(s));
+    if v.len() != n {
+        snoozed_file().write(&v);
+    }
 }
 
 // ------------------------------------------------------------------ the ready-made times

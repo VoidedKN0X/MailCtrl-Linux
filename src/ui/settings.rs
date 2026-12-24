@@ -401,6 +401,7 @@ fn import(win: &Window, col: &gtk::Box) {
                 let d = adw::AlertDialog::new(Some(t("Connections without encryption")), Some(&f("The file adds accounts whose connection to the mail server has no encryption. Only do this for a server on your own network or behind a VPN:\n\n{list}", &[("list", &list)])));
                 d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Add them"))]);
                 d.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
+                d.set_default_response(Some("cancel"));
                 let (w4, apply) = (w2.clone(), std::rc::Rc::new(apply));
                 d.connect_response(None, move |_, r| {
                     if r == "ok" {

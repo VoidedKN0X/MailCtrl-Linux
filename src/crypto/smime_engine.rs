@@ -5,15 +5,18 @@
 //! `openssl` crate's safe API) does the cryptography, the .p12 files, the certificates and the trust check.
 //!
 //! Sends: signatures with SHA-256 (RSA PKCS #1 v1.5 or ECDSA), encryption with AES-256-CBC and the key wrapped
-//! for each RSA certificate with PKCS #1 v1.5 (what Thunderbird, Outlook and Apple Mail all read).
-//! Reads: signatures with SHA-1/SHA-2 and RSA, RSA-PSS or ECDSA; encryption with AES-CBC or Triple DES, the key
-//! wrapped with RSA PKCS #1 v1.5 or RSA-OAEP. Not done: elliptic-curve encryption (key agreement) and AES-GCM
-//! (AuthEnvelopedData); those report [`SmimeFailure::Unsupported`].
+//! for each RSA certificate with PKCS #1 v1.5 (what Thunderbird, Outlook and Apple Mail all read), for each
+//! elliptic-curve one by key agreement (RFC 5753: ephemeral-static ECDH, X9.63 with SHA-2, AES-256 key wrap).
+//! Reads: signatures with SHA-1/SHA-2 and RSA, RSA-PSS or ECDSA; encryption with AES-CBC, AES-GCM
+//! (AuthEnvelopedData, RFC 5083/5084) or Triple DES, the key wrapped with RSA PKCS #1 v1.5, RSA-OAEP or ECDH.
 
 use std::fmt;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use openssl::bn::BigNumContext;
+use openssl::derive::Deriver;
+use openssl::ec::{EcKey, EcPoint, PointConversionForm};
 use openssl::hash::MessageDigest;
 use openssl::md::Md;
 use openssl::nid::Nid;
@@ -24,7 +27,7 @@ use openssl::provider::Provider;
 use openssl::rsa::Padding;
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 use openssl::stack::Stack;
-use openssl::symm::Cipher;
+use openssl::symm::{Cipher, Crypter, Mode};
 use openssl::x509::store::{X509Lookup, X509Store, X509StoreBuilder, X509StoreRef};
 use openssl::x509::{X509, X509NameRef, X509PurposeId, X509StoreContext};
 
@@ -56,7 +59,7 @@ pub enum SmimeFailure {
     Broken,
     /// Larger than MailCtrl reads.
     TooBig,
-    /// A recipient's certificate can't be encrypted to (not RSA).
+    /// A recipient's certificate can't be encrypted to (neither RSA nor elliptic-curve).
     CantEncryptTo,
 }
 
@@ -192,6 +195,28 @@ const OID_SHA384: &str = "2.16.840.1.101.3.4.2.2";
 const OID_SHA512: &str = "2.16.840.1.101.3.4.2.3";
 
 const OID_ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
+
+/// Key agreement (RFC 5753), with the X9.63 key derivation: (OID, digest OID). The curves' cofactor is 1, so the
+/// cofactor schemes (the second five) come to the same.
+const ECDH_KDF: &[(&str, &str)] = &[
+    ("1.3.133.16.840.63.0.2", OID_SHA1),
+    ("1.3.132.1.11.0", OID_SHA224),
+    ("1.3.132.1.11.1", OID_SHA256),
+    ("1.3.132.1.11.2", OID_SHA384),
+    ("1.3.132.1.11.3", OID_SHA512),
+    ("1.3.133.16.840.63.0.3", OID_SHA1),
+    ("1.3.132.1.14.0", OID_SHA224),
+    ("1.3.132.1.14.1", OID_SHA256),
+    ("1.3.132.1.14.2", OID_SHA384),
+    ("1.3.132.1.14.3", OID_SHA512),
+];
+const OID_AES256_WRAP: &str = "2.16.840.1.101.3.4.1.45";
+/// AES key wrap (RFC 3394): (OID, key bytes).
+const AES_WRAP: &[(&str, usize)] = &[("2.16.840.1.101.3.4.1.5", 16), ("2.16.840.1.101.3.4.1.25", 24), (OID_AES256_WRAP, 32)];
+
+const OID_AES128_GCM: &str = "2.16.840.1.101.3.4.1.6";
+const OID_AES192_GCM: &str = "2.16.840.1.101.3.4.1.26";
+const OID_AES256_GCM: &str = "2.16.840.1.101.3.4.1.46";
 
 const OID_AES128_CBC: &str = "2.16.840.1.101.3.4.1.2";
 const OID_AES192_CBC: &str = "2.16.840.1.101.3.4.1.22";
@@ -423,7 +448,7 @@ pub fn info(cert_der: &[u8]) -> Result<CertInfo, SmimeFailure> {
     let for_mail = eku.is_none_or(|e| e.iter().any(|o| oid_is(o, OID_EMAIL_PROTECTION) || oid_is(o, OID_ANY_EKU)));
     let rsa = oid_is(parts.spki_alg, OID_RSA);
     let ec = oid_is(parts.spki_alg, OID_EC_PUBLIC_KEY);
-    // Bits: digitalSignature 0, nonRepudiation 1, keyEncipherment 2 (in the first byte of the BIT STRING).
+    // Bits: digitalSignature 0, nonRepudiation 1, keyEncipherment 2, keyAgreement 4 (in the first byte of the BIT STRING).
     let has_bit = |bit: u8| ku.is_none_or(|k| k & (0x8000u16 >> bit) != 0);
 
     let algorithm = (|| -> Option<String> {
@@ -453,7 +478,7 @@ pub fn info(cert_der: &[u8]) -> Result<CertInfo, SmimeFailure> {
         not_before: parts.not_before,
         not_after: parts.not_after,
         can_sign: for_mail && (rsa || ec) && (has_bit(0) || has_bit(1)),
-        can_encrypt: for_mail && rsa && has_bit(2),
+        can_encrypt: for_mail && (rsa && has_bit(2) || ec && has_bit(4)),
         self_signed: parts.subject == parts.issuer,
         algorithm: algorithm.trim().to_string(),
     })
@@ -993,7 +1018,8 @@ fn alg_oid<'a>(alg: &Tlv<'a>) -> Option<&'a [u8]> {
 
 /// Encrypts [content] (a whole MIME part) to [recipients] (include your own certificate, so you can read it in
 /// Sent): DER ContentInfo with EnvelopedData, AES-256-CBC, the key wrapped for each with RSA PKCS #1 v1.5 and
-/// named by issuer and serial number. [`SmimeFailure::CantEncryptTo`] for a certificate that isn't RSA.
+/// named by issuer and serial number, or by key agreement for an elliptic-curve certificate.
+/// [`SmimeFailure::CantEncryptTo`] for a certificate with another kind of key.
 pub fn encrypt(content: &[u8], recipients: &[Vec<u8>]) -> Result<Vec<u8>, SmimeFailure> {
     if content.len() > MAX_BYTES {
         return Err(SmimeFailure::TooBig);
@@ -1018,6 +1044,10 @@ pub fn encrypt(content: &[u8], recipients: &[Vec<u8>]) -> Result<Vec<u8>, SmimeF
             seen.push(fp);
             let parts = CertParts::parse(cert).ok_or(SmimeFailure::CantEncryptTo)?;
             let key = X509::from_der(cert).and_then(|x| x.public_key()).map_err(|_| SmimeFailure::CantEncryptTo)?;
+            if key.id() == Id::EC {
+                infos.push(agree_and_wrap(&cek, &key, &parts).ok_or(SmimeFailure::CantEncryptTo)?);
+                continue;
+            }
             if key.id() != Id::RSA {
                 return Err(SmimeFailure::CantEncryptTo);
             }
@@ -1042,31 +1072,140 @@ pub fn encrypt(content: &[u8], recipients: &[Vec<u8>]) -> Result<Vec<u8>, SmimeF
             &seq(&[&oid_tlv(OID_AES256_CBC), &tlv(0x04, &iv)]),
             &tlv(0x80, &encrypted),
         ]);
-        let ed = seq(&[&[0x02, 0x01, 0x00], &set(&infos.iter().map(Vec::as_slice).collect::<Vec<_>>()), &eci]);
+        // Version 2 as soon as one of them is by key agreement.
+        let version = if infos.iter().any(|i| i[0] == 0xA1) { 2 } else { 0 };
+        let ed = seq(&[&[0x02, 0x01, version], &set(&infos.iter().map(Vec::as_slice).collect::<Vec<_>>()), &eci]);
         Ok(seq(&[&oid_tlv(OID_ENVELOPED_DATA), &tlv(0xA0, &ed)]))
     })();
     cek.fill(0);
     result
 }
 
+/// A KeyAgreeRecipientInfo for the elliptic-curve certificate [cert] with the public key [theirs]: a key made for
+/// this one message agrees with theirs on a key that wraps [cek].
+fn agree_and_wrap(cek: &[u8], theirs: &PKey<Public>, cert: &CertParts) -> Option<Vec<u8>> {
+    let ec = theirs.ec_key().ok()?;
+    let group = ec.group();
+    let once = PKey::from_ec_key(EcKey::generate(group).ok()?).ok()?;
+    let mut ctx = BigNumContext::new().ok()?;
+    let point = once.ec_key().ok()?.public_key().to_bytes(group, PointConversionForm::UNCOMPRESSED, &mut ctx).ok()?;
+    // As strong as the curve.
+    let (scheme, digest) = match group.degree() {
+        0..=256 => ("1.3.132.1.11.1", OID_SHA256),
+        257..=384 => ("1.3.132.1.11.2", OID_SHA384),
+        _ => ("1.3.132.1.11.3", OID_SHA512),
+    };
+    let wrap_alg = seq(&[&oid_tlv(OID_AES256_WRAP)]);
+    let mut z = agreed(&once, theirs)?;
+    let mut kek = x963(&z, digest_for(&oid_bytes(digest))?, &wrap_alg, None, 32)?;
+    z.fill(0);
+    let wrapped = wrap(&kek, cek);
+    kek.fill(0);
+    let mut bits = vec![0u8];
+    bits.extend(&point);
+    let originator = tlv(0xA0, &tlv(0xA1, &[seq(&[&oid_tlv(OID_EC_PUBLIC_KEY)]), tlv(0x03, &bits)].concat()));
+    let to = seq(&[&seq(&[&seq(&[cert.issuer, cert.serial]), &tlv(0x04, &wrapped?)])]);
+    Some(tlv(0xA1, &[&[0x02, 0x01, 0x03][..], &originator, &seq(&[&oid_tlv(scheme), &wrap_alg]), &to].concat()))
+}
+
+/// The secret [mine] and [theirs] agree on (ECDH).
+fn agreed(mine: &PKey<Private>, theirs: &PKey<Public>) -> Option<Vec<u8>> {
+    let mut d = Deriver::new(mine).ok()?;
+    d.set_peer(theirs).ok()?;
+    d.derive_to_vec().ok()
+}
+
+/// The X9.63 key derivation with ECC-CMS-SharedInfo (RFC 5753): [len] bytes. [wrap_alg]: the key wrap's
+/// AlgorithmIdentifier exactly as in the message; [ukm]: the sender's extra bytes, when there are any.
+fn x963(z: &[u8], md: MessageDigest, wrap_alg: &[u8], ukm: Option<&[u8]>, len: usize) -> Option<Vec<u8>> {
+    let extra = ukm.map(|u| tlv(0xA0, &tlv(0x04, u))).unwrap_or_default();
+    let shared = seq(&[wrap_alg, &extra, &tlv(0xA2, &tlv(0x04, &(len as u32 * 8).to_be_bytes()))]);
+    let mut out = Vec::new();
+    for n in 1u32.. {
+        let mut h = openssl::hash::Hasher::new(md).ok()?;
+        h.update(z).ok()?;
+        h.update(&n.to_be_bytes()).ok()?;
+        h.update(&shared).ok()?;
+        out.extend_from_slice(&h.finish().ok()?);
+        if out.len() >= len {
+            break;
+        }
+    }
+    out.truncate(len);
+    Some(out)
+}
+
+/// One AES block, encrypted or decrypted.
+fn aes_block(kek: &[u8], mode: Mode, block: &[u8; 16]) -> Option<[u8; 16]> {
+    let c = match kek.len() {
+        16 => Cipher::aes_128_ecb(),
+        24 => Cipher::aes_192_ecb(),
+        32 => Cipher::aes_256_ecb(),
+        _ => return None,
+    };
+    let mut x = Crypter::new(c, mode, kek, None).ok()?;
+    x.pad(false);
+    let mut out = [0u8; 32];
+    let n = x.update(block, &mut out).ok()?;
+    let n = n + x.finalize(&mut out[n..]).ok()?;
+    (n == 16).then(|| out[..16].try_into().unwrap())
+}
+
+const WRAP_CHECK: [u8; 8] = [0xA6; 8];
+
+/// AES key wrap (RFC 3394).
+fn wrap(kek: &[u8], key: &[u8]) -> Option<Vec<u8>> {
+    if key.len() < 16 || key.len() % 8 != 0 {
+        return None;
+    }
+    let mut a = WRAP_CHECK;
+    let mut r: Vec<[u8; 8]> = key.chunks(8).map(|c| c.try_into().unwrap()).collect();
+    let n = r.len() as u64;
+    for j in 0..6u64 {
+        for (i, half) in r.iter_mut().enumerate() {
+            let b = aes_block(kek, Mode::Encrypt, &[a, *half].concat().try_into().ok()?)?;
+            a = (u64::from_be_bytes(b[..8].try_into().unwrap()) ^ (n * j + i as u64 + 1)).to_be_bytes();
+            half.copy_from_slice(&b[8..]);
+        }
+    }
+    Some([&a[..], &r.concat()].concat())
+}
+
+/// The key in [wrapped] (RFC 3394); None when it's damaged or the key isn't the right one.
+fn unwrap(kek: &[u8], wrapped: &[u8]) -> Option<Vec<u8>> {
+    if wrapped.len() < 24 || wrapped.len() % 8 != 0 || wrapped.len() > 72 {
+        return None;
+    }
+    let mut a: [u8; 8] = wrapped[..8].try_into().unwrap();
+    let mut r: Vec<[u8; 8]> = wrapped[8..].chunks(8).map(|c| c.try_into().unwrap()).collect();
+    let n = r.len() as u64;
+    for j in (0..6u64).rev() {
+        for (i, half) in r.iter_mut().enumerate().rev() {
+            let t = (u64::from_be_bytes(a) ^ (n * j + i as u64 + 1)).to_be_bytes();
+            let b = aes_block(kek, Mode::Decrypt, &[t, *half].concat().try_into().ok()?)?;
+            a = b[..8].try_into().unwrap();
+            half.copy_from_slice(&b[8..]);
+        }
+    }
+    openssl::memcmp::eq(&a, &WRAP_CHECK).then(|| r.concat())
+}
+
 // ---------------------------------------------------------------------------------------------- decrypting
 
 /// Decrypts an S/MIME encrypted message (EnvelopedData) with whichever of [ids] it's encrypted to: the inner
-/// MIME part. AES-CBC (128/192/256) or Triple DES; the key wrapped with RSA PKCS #1 v1.5 or RSA-OAEP.
-/// [`SmimeFailure::NotForYou`] when it's to none of them; [`SmimeFailure::Unsupported`] for AuthEnvelopedData
-/// (AES-GCM) and for messages only to elliptic-curve (key agreement) or other recipient kinds.
+/// MIME part. AES-CBC or AES-GCM (128/192/256) or Triple DES; the key wrapped with RSA PKCS #1 v1.5 or RSA-OAEP,
+/// or by key agreement for an elliptic-curve certificate. [`SmimeFailure::NotForYou`] when it's to none of them;
+/// [`SmimeFailure::Unsupported`] for messages only to recipients of other kinds (a password, say).
 pub fn decrypt(data: &[u8], ids: &[Identity]) -> Result<Vec<u8>, SmimeFailure> {
     if data.len() > MAX_BYTES {
         return Err(SmimeFailure::TooBig);
     }
     let (oid, ed) = content_info(data).ok_or(SmimeFailure::NotSmime)?;
-    if oid_is(oid, OID_AUTH_ENVELOPED_DATA) {
-        return Err(SmimeFailure::Unsupported);
-    }
-    if !oid_is(oid, OID_ENVELOPED_DATA) {
+    let auth = oid_is(oid, OID_AUTH_ENVELOPED_DATA);
+    if !auth && !oid_is(oid, OID_ENVELOPED_DATA) {
         return Err(SmimeFailure::NotSmime);
     }
-    let (infos, eci) = (|| {
+    let (infos, eci, seal) = (|| {
         let mut ed = ed?.seq()?;
         let _version = ed.next().filter(|t| t.is(0x02))?;
         let mut n = ed.next()?;
@@ -1077,7 +1216,17 @@ pub fn decrypt(data: &[u8], ids: &[Identity]) -> Result<Vec<u8>, SmimeFailure> {
             return None;
         }
         let eci = ed.next().filter(|t| t.is(0x30))?;
-        Some((n, eci))
+        if !auth {
+            return Some((n, eci, None));
+        }
+        // What AES-GCM checks along with the content: its signed-along attributes (as a SET), and the check value.
+        let mut m = ed.next()?;
+        let mut aad = vec![];
+        if m.is(0xA1) {
+            aad = tlv(0x31, m.content);
+            m = ed.next()?;
+        }
+        Some((n, eci, Some((aad, octets(&m, 0)?))))
     })()
     .ok_or(SmimeFailure::Broken)?;
 
@@ -1087,8 +1236,28 @@ pub fn decrypt(data: &[u8], ids: &[Identity]) -> Result<Vec<u8>, SmimeFailure> {
     let mut saw_other = false;
     let mut ris = infos.seq().ok_or(SmimeFailure::Broken)?;
     while let Some(ri) = ris.next() {
+        if ri.is(0xA1) {
+            for (key, cert) in &keys {
+                match agreed_key(&ri, key, cert) {
+                    Agreed::NotTo => {}
+                    Agreed::Other => saw_other = true,
+                    Agreed::Damaged => saw_mine = true,
+                    Agreed::Key(mut cek) => {
+                        saw_mine = true;
+                        let r = decrypt_content(&eci, &cek, seal.as_ref());
+                        cek.fill(0);
+                        match r {
+                            Ok(plain) => return Ok(plain),
+                            Err(SmimeFailure::Unsupported) => return Err(SmimeFailure::Unsupported),
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if !ri.is(0x30) {
-            saw_other = true; // [1] key agreement, [2] KEK, [3] password, [4] other
+            saw_other = true; // [2] KEK, [3] password, [4] other
             continue;
         }
         let Some((rid, alg, ek)) = (|| {
@@ -1107,7 +1276,7 @@ pub fn decrypt(data: &[u8], ids: &[Identity]) -> Result<Vec<u8>, SmimeFailure> {
             }
             saw_mine = true;
             let Some(mut cek) = unwrap_key(&alg, &ek, key)? else { continue };
-            let r = decrypt_content(&eci, &cek);
+            let r = decrypt_content(&eci, &cek, seal.as_ref());
             cek.fill(0);
             match r {
                 Ok(plain) => return Ok(plain),
@@ -1123,6 +1292,79 @@ pub fn decrypt(data: &[u8], ids: &[Identity]) -> Result<Vec<u8>, SmimeFailure> {
     } else {
         SmimeFailure::NotForYou
     })
+}
+
+/// What a KeyAgreeRecipientInfo holds for one of your certificates.
+enum Agreed {
+    NotTo,
+    /// For it, but in a way MailCtrl doesn't do.
+    Other,
+    Damaged,
+    Key(Vec<u8>),
+}
+
+fn agreed_key(ri: &Tlv, key: &PKey<Private>, cert: &CertParts) -> Agreed {
+    let parts = (|| {
+        let mut k = ri.seq()?;
+        let _version = k.next().filter(|t| t.is(0x02))?;
+        let originator = k.next().filter(|t| t.is(0xA0))?;
+        let mut n = k.next()?;
+        let mut ukm = None;
+        if n.is(0xA1) {
+            ukm = Some(octets(&n.seq()?.next()?, 0)?);
+            n = k.next()?;
+        }
+        let alg = Some(n).filter(|t| t.is(0x30))?;
+        Some((originator, ukm, alg, k.next().filter(|t| t.is(0x30))?))
+    })();
+    let Some((originator, ukm, alg, tos)) = parts else { return Agreed::NotTo };
+    let mut wrapped = None;
+    let Some(mut tos) = tos.seq() else { return Agreed::NotTo };
+    while let Some(to) = tos.next() {
+        let Some(mut t) = to.seq() else { continue };
+        let (Some(rid), Some(ek)) = (t.next(), t.next()) else { continue };
+        // Named by issuer and number, or [0] by its key ID (first in a sequence here).
+        let mine = if rid.is(0xA0) {
+            rid.seq().and_then(|mut c| octets(&c.next()?, 0)).is_some_and(|id| Some(&id) == cert.subject_key_id.as_ref())
+        } else {
+            names(&rid, cert)
+        };
+        if mine {
+            wrapped = octets(&ek, 0);
+        }
+    }
+    let Some(wrapped) = wrapped else { return Agreed::NotTo };
+    let known = (|| {
+        let mut a = alg.seq()?;
+        let scheme = a.next()?.content;
+        let wrap_alg = a.next()?;
+        let digest = ECDH_KDF.iter().find(|(o, _)| oid_is(scheme, o))?.1;
+        let wrap_oid = alg_oid(&wrap_alg)?;
+        let len = AES_WRAP.iter().find(|(o, _)| oid_is(wrap_oid, o))?.1;
+        // The sender's key made for this message ([1]), a point on your own key's curve.
+        let their = originator.seq()?.next().filter(|t| t.is(0xA1))?;
+        let mut o = their.seq()?;
+        let _alg = o.next()?;
+        let bits = o.next().filter(|t| t.is(0x03))?.content;
+        (key.id() == Id::EC).then_some((digest, wrap_alg.raw, len, bits))
+    })();
+    let Some((digest, wrap_alg, len, bits)) = known else { return Agreed::Other };
+    let r = (|| {
+        let ec = key.ec_key().ok()?;
+        let mut ctx = BigNumContext::new().ok()?;
+        // Refuses a point that isn't on the curve.
+        let point = EcPoint::from_bytes(ec.group(), bits.strip_prefix(&[0])?, &mut ctx).ok()?;
+        let theirs = EcKey::from_public_key(ec.group(), &point).ok()?;
+        theirs.check_key().ok()?;
+        let mut z = agreed(key, &PKey::from_ec_key(theirs).ok()?)?;
+        let mut kek = x963(&z, digest_for(&oid_bytes(digest))?, wrap_alg, ukm.as_deref(), len)?;
+        z.fill(0);
+        let cek = unwrap(&kek, &wrapped);
+        kek.fill(0);
+        cek
+    })();
+    let _ = openssl::error::ErrorStack::get();
+    r.map_or(Agreed::Damaged, Agreed::Key)
 }
 
 /// The content-encryption key, unwrapped with [key]; Ok(None) when that doesn't work (wrong key, damaged).
@@ -1202,7 +1444,8 @@ fn oaep_params(
     Some((md_for(&hash)?, md_for(&mgf)?, label))
 }
 
-fn decrypt_content(eci: &Tlv, cek: &[u8]) -> Result<Vec<u8>, SmimeFailure> {
+/// [seal]: for AuthEnvelopedData, what's checked along with the content, and the check value.
+fn decrypt_content(eci: &Tlv, cek: &[u8], seal: Option<&(Vec<u8>, Vec<u8>)>) -> Result<Vec<u8>, SmimeFailure> {
     let mut s = eci.seq().ok_or(SmimeFailure::Broken)?;
     let _type = s.next().ok_or(SmimeFailure::Broken)?;
     let alg = s.next().ok_or(SmimeFailure::Broken)?;
@@ -1213,6 +1456,27 @@ fn decrypt_content(eci: &Tlv, cek: &[u8]) -> Result<Vec<u8>, SmimeFailure> {
         .ok_or(SmimeFailure::Broken)?;
     let mut a = alg.seq().ok_or(SmimeFailure::Broken)?;
     let oid = a.next().filter(|t| t.is(0x06)).ok_or(SmimeFailure::Broken)?.content;
+    if let Some((aad, mac)) = seal {
+        let (cipher, key_len) = if oid_is(oid, OID_AES128_GCM) {
+            (Cipher::aes_128_gcm(), 16)
+        } else if oid_is(oid, OID_AES192_GCM) {
+            (Cipher::aes_192_gcm(), 24)
+        } else if oid_is(oid, OID_AES256_GCM) {
+            (Cipher::aes_256_gcm(), 32)
+        } else {
+            return Err(SmimeFailure::Unsupported);
+        };
+        let mut p = a.next().and_then(|t| t.seq()).ok_or(SmimeFailure::Broken)?;
+        let nonce = p.next().filter(|t| t.is(0x04)).map(|t| t.content).ok_or(SmimeFailure::Broken)?;
+        let mac_len = p.next().as_ref().and_then(small_int).unwrap_or(12);
+        // Not shorter than RFC 5084 allows: a short check value could be guessed.
+        if cek.len() != key_len || nonce.is_empty() || !(12..=16).contains(&mac_len) || mac.len() != mac_len as usize {
+            return Err(SmimeFailure::Broken);
+        }
+        let r = openssl::symm::decrypt_aead(cipher, cek, Some(nonce), aad, &encrypted, mac).map_err(|_| SmimeFailure::Broken);
+        let _ = openssl::error::ErrorStack::get();
+        return r;
+    }
     let (cipher, key_len, iv_len) = if oid_is(oid, OID_AES128_CBC) {
         (Cipher::aes_128_cbc(), 16, 16)
     } else if oid_is(oid, OID_AES192_CBC) {

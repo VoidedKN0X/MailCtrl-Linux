@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 pub mod compose;
+pub mod filters;
 pub mod fmt;
 pub mod folders;
 pub mod home;

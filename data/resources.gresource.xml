@@ -19,6 +19,7 @@
     <file alias="icons/scalable/actions/mailctrl-mark-unread-symbolic.svg">icons/scalable/actions/mailctrl-mark-unread-symbolic.svg</file>
     <file alias="icons/scalable/actions/mailctrl-schedule-symbolic.svg">icons/scalable/actions/mailctrl-schedule-symbolic.svg</file>
     <file alias="icons/scalable/actions/mailctrl-search-symbolic.svg">icons/scalable/actions/mailctrl-search-symbolic.svg</file>
+    <file alias="icons/scalable/actions/mailctrl-filter-symbolic.svg">icons/scalable/actions/mailctrl-filter-symbolic.svg</file>
     <file alias="icons/scalable/actions/mailctrl-snooze-symbolic.svg">icons/scalable/actions/mailctrl-snooze-symbolic.svg</file>
     <file alias="icons/scalable/actions/mailctrl-write-symbolic.svg">icons/scalable/actions/mailctrl-write-symbolic.svg</file>
   </gresource>

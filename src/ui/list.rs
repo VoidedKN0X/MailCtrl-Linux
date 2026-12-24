@@ -112,6 +112,8 @@ impl MessageList {
         sel_bar.set_valign(gtk::Align::End);
         sel_bar.set_homogeneous(true);
         sel_bar.set_visible(false);
+        sel_bar.connect_map(|_| crate::ui::window::bar_shown(true));
+        sel_bar.connect_unmap(|_| crate::ui::window::bar_shown(false));
         root.add_overlay(&sel_bar);
         let me = Rc::new(Self {
             win: win.clone(),
@@ -150,14 +152,16 @@ impl MessageList {
             });
         }
         let weak = Rc::downgrade(&me);
-        crate::ui::pull::on_pull(&me.scroller, move || {
+        let again = move || {
             if let Some(m) = weak.upgrade() {
                 let f_now = m.on_refresh.borrow().clone();
                 if let Some(f) = f_now {
                     f();
                 }
             }
-        });
+        };
+        crate::ui::pull::on_pull(&me.scroller, again.clone());
+        crate::ui::widgets::on_keys(&me.scroller, "F5|<Control>r", again);
         let weak = Rc::downgrade(&me);
         me.scroller.vadjustment().connect_value_changed(move |adj| {
             if adj.value() + adj.page_size() >= adj.upper() - 600.0 {

@@ -155,8 +155,18 @@ pub fn known(account: &str, folder: &str, limit: usize) -> Option<KnownRange> {
     })
 }
 
+/// The server's numbering of a folder's messages (0: not known).
+pub fn validity(account: &str, folder: &str) -> u32 {
+    with_list(account, folder, |l| l.validity)
+}
+
 /// Applies what changed on the server to a folder's list, all at once.
 pub fn apply_sync(account: &str, folder: &str, s: &FolderSync) {
+    // Another numbering: what was snoozed under the old numbers would hide other mail.
+    let before = validity(account, folder);
+    if before != 0 && before != s.uid_validity {
+        super::later::forget_snoozed(|z| z.account_id == account && z.folder == folder);
+    }
     change(account, folder, |l| {
         if s.reset {
             l.headers = s.fresh.clone();

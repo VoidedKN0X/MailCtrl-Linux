@@ -422,6 +422,9 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
             SmimeSigStatus::Bad => out.push(banner("dialog-error-symbolic", true, t("Bad signature"), Some(t("This message was changed after it was signed, or the signature is forged")), None)),
         }
     }
+    if v.partial {
+        out.push(banner("dialog-information-symbolic", false, t("Only the signed part is shown"), Some(t("There was more around it that nobody signed. Another mail program shows the whole message.")), None));
+    }
     out
 }
 
@@ -565,7 +568,8 @@ fn show(st: &Rc<State>) {
         let p = prefs::load();
         let dark = p.dark_messages && !st.original_colours.get() && dark_mode;
         let doc = crate::mail::html_doc::convert(html);
-        let width = st.win.widget().width().clamp(300, 680) - 24;
+        // The page's margins (20 and 4 on either side): a wider picture would push the page off the screen.
+        let width = st.win.widget().width().clamp(300, 680) - 48;
         let opts = crate::ui::htmlview::RenderOpts { dark, remote: st.remote.get(), inline_images: body.inline_images.clone() };
         c.append(&crate::ui::htmlview::render(&doc, &opts, width, on_link));
     } else {

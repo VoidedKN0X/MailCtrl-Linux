@@ -10,9 +10,13 @@ use std::time::Instant;
 use crate::crypto::pgp_engine::UnlockedKey;
 use crate::data::drafts::{self, Draft};
 use crate::data::later::{self, OutboxItem};
+use crate::data::pending::{self, Change, What};
+use crate::data::accounts::Account;
+use crate::data::filters::{Filters, SCRIPT};
 use crate::data::{accounts, cache, lists, prefs};
 use crate::i18n::t;
 use crate::mail::client;
+use crate::mail::sieve::Sieve;
 use crate::mail::{FolderInfo, MailError, MessageHeader, OutgoingAttachment, OutgoingMessage, now_ms};
 
 pub const INBOX: &str = "INBOX";
@@ -47,8 +51,14 @@ pub fn folders_fresh(account: &str) -> bool {
 
 /// Brings a folder's list up to date with the server, downloading only what changed.
 pub async fn refresh(account: &str, folder: &str) -> Result<(), MailError> {
+    catch_up(account).await?;
     let known = cache::known(account, folder, SYNC_WINDOW);
-    let sync = client::sync(account, folder, known, PAGE).await?;
+    let mut sync = client::sync(account, folder, known, PAGE).await?;
+    // The connection may have gone meanwhile, and something done to mail that the server doesn't know of yet.
+    let leaving = pending::leaving(account, folder);
+    if !leaving.is_empty() {
+        sync.fresh.retain(|h| !leaving.contains(&h.uid));
+    }
     cache::apply_sync(account, folder, &sync);
     stamp(format!("{account}|{folder}"));
     if crate::mail::store::enabled() || folder == INBOX {
@@ -111,6 +121,56 @@ fn groups(headers: &[MessageHeader]) -> Vec<(String, String, Vec<u32>)> {
     m
 }
 
+/// Does [what] to messages on the server (the list shows it already). Without a connection it's kept and done as
+/// soon as there is one; when the server refuses, the folder is read again so the list shows the truth.
+async fn change(account: &str, folder: &str, uids: Vec<u32>, what: What) -> Result<(), MailError> {
+    let c = Change { account: account.into(), folder: folder.into(), validity: cache::validity(account, folder), uids, what };
+    let r = match catch_up(account).await {
+        Ok(()) => apply(&c).await,
+        Err(e) => Err(e),
+    };
+    match r {
+        Err(e) if e.is_net() && pending::add(c) => {
+            crate::events::emit(crate::events::Event::Offline);
+            crate::bg::outbox_changed();
+            Ok(())
+        }
+        r => on_server(account, folder, r).await,
+    }
+}
+
+async fn apply(c: &Change) -> Result<(), MailError> {
+    match &c.what {
+        What::Flag { flag, on } => client::set_flag(&c.account, &c.folder, &c.uids, flag, *on).await,
+        What::Move { target } => client::move_to(&c.account, &c.folder, &c.uids, target).await,
+        What::Delete => client::delete(&c.account, &c.folder, &c.uids).await,
+    }
+}
+
+static CATCHING_UP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Does on the server what was kept for it. An error means it can't be reached (still).
+pub async fn catch_up(account: &str) -> Result<(), MailError> {
+    if pending::of(account).is_empty() {
+        return Ok(());
+    }
+    let _one = CATCHING_UP.lock().await;
+    for c in pending::of(account) {
+        let r = match client::validity(account, &c.folder).await {
+            Ok(v) if v == c.validity => apply(&c).await,
+            Ok(_) => Ok(()),
+            Err(e) => Err(e),
+        };
+        match r {
+            // Locked, or the password was refused: it waits as well.
+            Err(e) if !matches!(e, MailError::Other(_)) => return Err(e),
+            // Refused (the folder is gone, say): the next refresh shows the truth.
+            _ => pending::done(&c),
+        }
+    }
+    Ok(())
+}
+
 /// After a change on the server: when it's refused, the folder is read again so the list shows the truth.
 async fn on_server(account: &str, folder: &str, r: Result<(), MailError>) -> Result<(), MailError> {
     if r.is_err() {
@@ -119,11 +179,14 @@ async fn on_server(account: &str, folder: &str, r: Result<(), MailError>) -> Res
     r
 }
 
+fn flag(name: &str, on: bool) -> What {
+    What::Flag { flag: name.into(), on }
+}
+
 pub async fn set_seen(headers: Vec<MessageHeader>, seen: bool) -> Result<(), MailError> {
     for (a, f, uids) in groups(&headers) {
         cache::set_flags(&a, &f, &uids, Some(seen), None, None);
-        let r = client::set_flag(&a, &f, &uids, "\\Seen", seen).await;
-        on_server(&a, &f, r).await?;
+        change(&a, &f, uids, flag("\\Seen", seen)).await?;
     }
     Ok(())
 }
@@ -131,28 +194,30 @@ pub async fn set_seen(headers: Vec<MessageHeader>, seen: bool) -> Result<(), Mai
 pub async fn set_flagged(headers: Vec<MessageHeader>, flagged: bool) -> Result<(), MailError> {
     for (a, f, uids) in groups(&headers) {
         cache::set_flags(&a, &f, &uids, None, Some(flagged), None);
-        let r = client::set_flag(&a, &f, &uids, "\\Flagged", flagged).await;
-        on_server(&a, &f, r).await?;
+        change(&a, &f, uids, flag("\\Flagged", flagged)).await?;
     }
     Ok(())
 }
 
 pub async fn mark_answered(account: &str, folder: &str, uid: u32) {
     cache::set_flags(account, folder, &[uid], None, None, Some(true));
-    let _ = client::set_flag(account, folder, &[uid], "\\Answered", true).await;
+    let _ = change(account, folder, vec![uid], flag("\\Answered", true)).await;
 }
 
 pub async fn mark_all_read(account: &str, folder: &str) -> Result<(), MailError> {
+    let unread: Vec<u32> = cache::newest(account, folder, usize::MAX, true).iter().map(|h| h.uid).collect();
     cache::mark_folder_read(account, folder);
-    let r = client::mark_all_read(account, folder).await;
-    on_server(account, folder, r).await
+    match client::mark_all_read(account, folder).await {
+        // At least those on the phone, once there is a connection.
+        Err(e) if e.is_net() && !unread.is_empty() => change(account, folder, unread, flag("\\Seen", true)).await,
+        r => on_server(account, folder, r).await,
+    }
 }
 
 pub async fn delete(headers: Vec<MessageHeader>) -> Result<(), MailError> {
     for (a, f, uids) in groups(&headers) {
         cache::remove(&a, &f, &uids);
-        let r = client::delete(&a, &f, &uids).await;
-        on_server(&a, &f, r).await?;
+        change(&a, &f, uids, What::Delete).await?;
     }
     Ok(())
 }
@@ -170,8 +235,7 @@ pub async fn archive(headers: Vec<MessageHeader>) -> Result<(), MailError> {
     for (a, f, uids) in groups(&headers) {
         let Some(target) = accounts::get(&a).and_then(|x| x.archive_folder).filter(|t| *t != f) else { continue };
         cache::remove(&a, &f, &uids);
-        let r = client::move_to(&a, &f, &uids, &target).await;
-        on_server(&a, &f, r).await?;
+        change(&a, &f, uids, What::Move { target }).await?;
     }
     Ok(())
 }
@@ -182,8 +246,7 @@ pub async fn move_to(headers: Vec<MessageHeader>, target: String) -> Result<(), 
             continue;
         }
         cache::remove(&a, &f, &uids);
-        let r = client::move_to(&a, &f, &uids, &target).await;
-        on_server(&a, &f, r).await?;
+        change(&a, &f, uids, What::Move { target: target.clone() }).await?;
     }
     Ok(())
 }
@@ -192,15 +255,17 @@ pub async fn junk(headers: Vec<MessageHeader>) -> Result<(), MailError> {
     for (a, f, uids) in groups(&headers) {
         let Some(target) = accounts::get(&a).and_then(|x| x.junk_folder).filter(|t| *t != f) else { continue };
         cache::remove(&a, &f, &uids);
-        let r = client::move_to(&a, &f, &uids, &target).await;
-        on_server(&a, &f, r).await?;
+        change(&a, &f, uids, What::Move { target }).await?;
     }
     Ok(())
 }
 
 pub async fn empty_folder(account: &str, folder: &str) -> Result<(), MailError> {
-    cache::clear_folder(account, folder);
+    // Asked first: this can't wait for a connection (other mail may be in there by then).
     let r = client::empty_folder(account, folder).await;
+    if r.is_ok() {
+        cache::clear_folder(account, folder);
+    }
     on_server(account, folder, r).await
 }
 
@@ -239,6 +304,8 @@ pub enum SendOutcome {
     Sent { copy_saved: bool },
     /// Waiting (Send later, or the Undo seconds).
     Waiting { at: i64, undo: bool },
+    /// The connection broke at the very end: it may have gone out. It waits under "Scheduled and snoozed".
+    Maybe(String),
 }
 
 /// Sends a message (or puts it in the outbox for later). Until it's gone it stays a draft; if it fails, the
@@ -282,7 +349,7 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
     if let Some(at) = at {
         let raw = client::prepare(&draft.account_id, &out).map_err(|e| e.message())?;
         let undo = send_at.is_none();
-        let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: at, created: now, undo, error: None };
+        let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: at, created: now, undo, error: None, handed: false, copy: false, tries: 0 };
         if later::add(item, &raw) {
             drafts::delete(&draft.id);
             if undo {
@@ -297,10 +364,49 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
             return Err(t("This message can't be kept encrypted on this phone right now, so it can't be scheduled. It's still a draft.").into());
         }
     }
-    let copy_saved = client::send(&draft.account_id, &out).await.map_err(|e| e.message())?;
-    drafts::delete(&draft.id);
-    after_sent(draft).await;
-    Ok(SendOutcome::Sent { copy_saved })
+    // Kept like a message sent later while it goes out, so that it's never lost and never sent twice, whatever
+    // happens to the connection, to MailCtrl or to the phone meanwhile.
+    let raw = client::prepare(&draft.account_id, &out).map_err(|e| e.message())?;
+    let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: now, created: now, undo: true, error: None, handed: false, copy: false, tries: 0 };
+    let kept = later::add_claimed(item.clone(), &raw);
+    if kept {
+        drafts::delete(&draft.id);
+    }
+    match transmit(&item, &raw).await {
+        Ok(copy_saved) => {
+            drafts::delete(&draft.id);
+            after_sent(draft).await;
+            Ok(SendOutcome::Sent { copy_saved })
+        }
+        Err(MailError::MaybeSent) if kept => {
+            let reason = MailError::MaybeSent.message();
+            later::finish(&draft.id, false, Some(reason.clone()));
+            Ok(SendOutcome::Maybe(reason))
+        }
+        Err(e) => {
+            // Kept as a draft first (see [send]).
+            drafts::save(draft);
+            later::finish(&draft.id, true, None);
+            Err(e.message())
+        }
+    }
+}
+
+/// Sends a message of the outbox (claimed before: [later::begin], [later::add_claimed]) with the date of now, and
+/// takes it off the outbox once it's gone. Returns whether its copy is, or will be, in Sent.
+pub async fn transmit(item: &OutboxItem, raw: &[u8]) -> Result<bool, MailError> {
+    let raw = crate::mail::mime::with_date_now(raw);
+    client::transmit(&item.account_id, &raw, || later::handing_over(&item.id)).await?;
+    match client::save_copy(&item.account_id, &raw).await {
+        Err(e) if e.is_net() && later::keep_for_copy(&item.id, &raw) => {
+            crate::bg::outbox_changed();
+            Ok(true)
+        }
+        r => {
+            later::finish(&item.id, true, None);
+            Ok(r.unwrap_or(false))
+        }
+    }
 }
 
 /// After a message really went out: the message it answers is marked, and its recipients are remembered.
@@ -346,4 +452,136 @@ pub fn snooze(headers: &[MessageHeader], until: i64) {
     for (a, f, _) in groups(headers) {
         crate::events::emit(crate::events::Event::List { account: a, folder: f });
     }
+}
+
+// ------------------------------------------------------------------ filters on the server
+
+/// What the server keeps: MailCtrl's rules, and scripts made elsewhere.
+#[derive(Clone, Debug, Default)]
+pub struct OnServer {
+    pub filters: Filters,
+    /// MailCtrl's rules are in use.
+    pub active: bool,
+    /// The other scripts, and whether each is in use (itself, or along with MailCtrl's rules).
+    pub others: Vec<(String, bool)>,
+    /// MailCtrl's script was changed by something else: it's among the others then.
+    pub changed: bool,
+    /// The Sieve extensions of the server.
+    pub can: Vec<String>,
+}
+
+impl OnServer {
+    /// Another script can stay in use next to MailCtrl's rules.
+    pub fn both(&self) -> bool {
+        self.can.iter().any(|c| c == "include")
+    }
+}
+
+async fn sieve(account: &str) -> Result<(Account, Sieve), MailError> {
+    let a = accounts::get(account).ok_or_else(MailError::no_account)?;
+    let pw = accounts::password(&a).await?;
+    let s = Sieve::connect(&a, &pw).await?;
+    Ok((a, s))
+}
+
+async fn read_filters(s: &mut Sieve) -> Result<OnServer, MailError> {
+    let mut out = OnServer { can: s.extensions(), ..Default::default() };
+    let list = s.list().await?;
+    if let Some((_, active)) = list.iter().find(|(n, _)| n == SCRIPT) {
+        match Filters::read(&s.get(SCRIPT).await?) {
+            Some(f) => {
+                out.filters = f;
+                out.active = *active;
+                // Another script was put in use since: that one counts now.
+                if !active || !list.iter().any(|(n, _)| *n == out.filters.also) {
+                    out.filters.also.clear();
+                }
+            }
+            None => out.changed = true,
+        }
+    }
+    let also = out.filters.also.clone();
+    out.others = list.into_iter().filter(|(n, _)| n != SCRIPT || out.changed).map(|(n, on)| (n.clone(), on || (n == also && !also.is_empty()))).collect();
+    Ok(out)
+}
+
+pub async fn filters(account: &str) -> Result<OnServer, MailError> {
+    let (_, mut s) = sieve(account).await?;
+    let r = read_filters(&mut s).await;
+    s.logout().await;
+    r
+}
+
+/// Keeps the rules on the server and puts them in use, instead of [before] (what they were when they were read). A
+/// script of yours that was in use stays so, after the rules, when the server can do that.
+pub async fn save_filters(account: &str, before: &Filters, f: Filters) -> Result<(), MailError> {
+    let (a, mut s) = sieve(account).await?;
+    let r = async {
+        let now = read_filters(&mut s).await?;
+        if now.changed || now.filters.rules != before.rules || now.filters.away != before.away {
+            return Err(MailError::other(t("The filters were changed somewhere else in the meantime. Here they are as they are now.")));
+        }
+        write_filters(&mut s, &a, &now, f).await
+    }
+    .await;
+    s.logout().await;
+    r
+}
+
+async fn write_filters(s: &mut Sieve, a: &Account, now: &OnServer, mut f: Filters) -> Result<(), MailError> {
+    f.mine = std::iter::once(a.email.clone()).chain(a.identities.iter().map(|i| i.email.clone())).filter(|e| !e.is_empty()).collect();
+    if !now.active {
+        f.also = now.others.iter().find(|(_, on)| *on && now.both()).map(|(n, _)| n.clone()).unwrap_or_default();
+    }
+    if let Some(x) = f.needs().into_iter().find(|x| !now.can.iter().any(|c| c == x)) {
+        return Err(MailError::other(crate::i18n::f("This server can't do this (it has no “{name}”).", &[("name", &x)])));
+    }
+    s.put(SCRIPT, &f.script()).await?;
+    s.activate(SCRIPT).await
+}
+
+pub async fn filter_script(account: &str, name: &str) -> Result<String, MailError> {
+    let (_, mut s) = sieve(account).await?;
+    let r = s.get(name).await;
+    s.logout().await;
+    r
+}
+
+pub async fn save_filter_script(account: &str, name: &str, text: &str) -> Result<(), MailError> {
+    let (_, mut s) = sieve(account).await?;
+    let r = s.put(name, text).await;
+    s.logout().await;
+    r
+}
+
+/// Puts a script made elsewhere in or out of use: next to MailCtrl's rules when those are in use and the server can
+/// do that, otherwise instead of them.
+pub async fn use_filter_script(account: &str, name: &str, on: bool) -> Result<(), MailError> {
+    let (a, mut s) = sieve(account).await?;
+    let r = use_script(&mut s, &a, name, on).await;
+    s.logout().await;
+    r
+}
+
+async fn use_script(s: &mut Sieve, a: &Account, name: &str, on: bool) -> Result<(), MailError> {
+    let now = read_filters(s).await?;
+    if now.active && now.both() {
+        let mut f = now.filters.clone();
+        f.also = if on { name.into() } else { String::new() };
+        return write_filters(s, a, &now, f).await;
+    }
+    s.activate(if on { name } else { "" }).await
+}
+
+pub async fn delete_filter_script(account: &str, name: &str) -> Result<(), MailError> {
+    let (a, mut s) = sieve(account).await?;
+    let r = async {
+        if read_filters(&mut s).await?.others.iter().any(|(n, on)| n == name && *on) {
+            use_script(&mut s, &a, name, false).await?;
+        }
+        s.delete(name).await
+    }
+    .await;
+    s.logout().await;
+    r
 }

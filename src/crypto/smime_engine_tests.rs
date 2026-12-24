@@ -354,7 +354,6 @@ fn encrypts_and_decrypts() {
     assert_eq!(decrypt(&env, &[f.ec(), alice.clone()]).unwrap(), MSG);
     assert_eq!(decrypt(&env, &[f.ec()]).unwrap_err(), SmimeFailure::NotForYou);
     assert_eq!(decrypt(&env, &[]).unwrap_err(), SmimeFailure::NotForYou);
-    assert_eq!(encrypt(MSG, &[f.der_cert("ec.pem")]).unwrap_err(), SmimeFailure::CantEncryptTo);
     assert_eq!(encrypt(MSG, &[]).unwrap_err(), SmimeFailure::CantEncryptTo);
     assert_eq!(decrypt(b"nonsense", &[alice.clone()]).unwrap_err(), SmimeFailure::NotSmime);
     assert_eq!(decrypt(&f.read("detached.der"), &[alice]).unwrap_err(), SmimeFailure::NotSmime);
@@ -367,10 +366,12 @@ fn decrypts_openssl_messages() {
     for file in ["enc-aes256.der", "enc-aes128.der", "enc-aes192-ber.der", "enc-des3.der", "enc-oaep.der", "enc-oaep256.der", "enc-keyid.der"] {
         assert_eq!(decrypt(&f.read(file), &ids).unwrap_or_else(|e| panic!("{file}: {e:?}")), MSG, "{file}");
     }
-    // Only to an EC certificate (key agreement): not something MailCtrl does.
-    assert_eq!(decrypt(&f.read("enc-ec.der"), &ids).unwrap_err(), SmimeFailure::Unsupported);
+    // Only to an EC certificate (key agreement).
+    assert_eq!(decrypt(&f.read("enc-ec.der"), &ids).unwrap_err(), SmimeFailure::NotForYou);
+    assert_eq!(decrypt(&f.read("enc-ec.der"), &[f.alice(), f.ec()]).unwrap(), MSG);
     if f.path("enc-gcm.der").exists() {
-        assert_eq!(decrypt(&f.read("enc-gcm.der"), &ids).unwrap_err(), SmimeFailure::Unsupported);
+        assert_eq!(decrypt(&f.read("enc-gcm.der"), &ids).unwrap(), MSG);
+        assert_eq!(decrypt(&f.read("enc-gcm.der"), &[f.ec()]).unwrap_err(), SmimeFailure::NotForYou);
     }
 }
 
@@ -381,6 +382,75 @@ fn openssl_decrypts_ours() {
     f.write("our-env.der", &env);
     assert!(f.openssl(&["cms", "-decrypt", "-binary", "-inform", "DER", "-in", "our-env.der", "-recip", "alice.pem", "-inkey", "alice.key", "-out", "our-env.txt"]));
     assert_eq!(f.read("our-env.txt"), MSG);
+}
+
+/// The example of RFC 3394 (4.6): a 256-bit key wrapped with a 256-bit key.
+#[test]
+fn key_wrap_as_in_the_rfc() {
+    let kek = hex::decode("000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F").unwrap();
+    let key = hex::decode("00112233445566778899AABBCCDDEEFF000102030405060708090A0B0C0D0E0F").unwrap();
+    let wrapped = wrap(&kek, &key).unwrap();
+    assert_eq!(hex::encode_upper(&wrapped), "28C9F404C4B810F4CBCCB35CFB87F8263F5786E2D80ED326CBC7F0E71A99F43BFB988B9B7A02DD21");
+    assert_eq!(unwrap(&kek, &wrapped).unwrap(), key);
+    for i in 0..wrapped.len() {
+        let mut bad = wrapped.clone();
+        bad[i] ^= 1;
+        assert!(unwrap(&kek, &bad).is_none());
+    }
+}
+
+/// Elliptic-curve certificates, ours to OpenSSL and OpenSSL's to us, with every curve and content cipher.
+#[test]
+fn elliptic_curve_encryption() {
+    let f = fixture();
+    let ok = |args: &[&str]| assert!(f.openssl(args), "openssl {args:?}");
+    f.write(
+        "agree.ext",
+        b"basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyAgreement\nextendedKeyUsage=emailProtection\nsubjectAltName=email:ec@example.org\nsubjectKeyIdentifier=hash\n",
+    );
+    for (n, curve) in ["P-256", "P-384", "P-521", "brainpoolP256r1"].into_iter().enumerate() {
+        let (key, csr, pem, p12) = (format!("c{n}.key"), format!("c{n}.csr"), format!("c{n}.pem"), format!("c{n}.p12"));
+        ok(&["req", "-new", "-newkey", "ec", "-pkeyopt", &format!("ec_paramgen_curve:{curve}"), "-nodes", "-keyout", &key, "-out", &csr, "-subj", "/CN=Curve"]);
+        ok(&["x509", "-req", "-in", &csr, "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", &(20 + n).to_string(), "-days", "365", "-extfile", "agree.ext", "-out", &pem]);
+        ok(&["pkcs12", "-export", "-inkey", &key, "-in", &pem, "-passout", "pass:s3cret", "-out", &p12]);
+        let me = read_pkcs12(&f.read(&p12), "s3cret").unwrap();
+        assert!(info(me.cert()).unwrap().can_encrypt);
+        // Together with an RSA recipient.
+        let env = encrypt(MSG, &[me.cert().to_vec(), f.alice().cert().to_vec()]).unwrap();
+        assert_eq!(decrypt(&env, std::slice::from_ref(&me)).unwrap(), MSG, "{curve}");
+        assert_eq!(decrypt(&env, &[f.alice()]).unwrap(), MSG);
+        assert_eq!(decrypt(&env, &[f.ec()]).unwrap_err(), SmimeFailure::NotForYou);
+        f.write("our-ec.der", &env);
+        for (k, c) in [(key.as_str(), pem.as_str()), ("alice.key", "alice.pem")] {
+            ok(&["cms", "-decrypt", "-binary", "-inform", "DER", "-in", "our-ec.der", "-recip", c, "-inkey", k, "-out", "our-ec.txt"]);
+            assert_eq!(f.read("our-ec.txt"), MSG);
+        }
+        // Theirs: the digest, the key wrap and the content cipher each in more than one kind, by key ID too.
+        for (cipher, extra) in [
+            ("-aes-256-cbc", vec!["-keyopt", "ecdh_kdf_md:sha1"]),
+            ("-aes-128-cbc", vec!["-keyopt", "ecdh_kdf_md:sha256"]),
+            ("-aes-192-cbc", vec!["-keyopt", "ecdh_kdf_md:sha512", "-keyopt", "ecdh_cofactor_mode:1"]),
+            ("-aes-128-gcm", vec!["-keyopt", "ecdh_kdf_md:sha384"]),
+            ("-aes-256-gcm", vec!["-keyid"]),
+        ] {
+            let mut args = vec!["cms", "-encrypt", "-binary", cipher, "-in", "msg.txt", "-outform", "DER", "-out", "their-ec.der", "-recip", &pem];
+            args.extend(extra);
+            ok(&args);
+            let env = f.read("their-ec.der");
+            assert_eq!(decrypt(&env, std::slice::from_ref(&me)).unwrap_or_else(|e| panic!("{curve} {cipher}: {e:?}")), MSG);
+            assert_eq!(decrypt(&env, &[f.ec()]).unwrap_err(), SmimeFailure::NotForYou);
+            // Cut short or changed anywhere: never a panic, and with AES-GCM never another text.
+            for i in (0..env.len()).step_by(3) {
+                assert!(decrypt(&env[..i], std::slice::from_ref(&me)).is_err());
+                let mut bad = env.clone();
+                bad[i] ^= 0x41;
+                let r = decrypt(&bad, std::slice::from_ref(&me));
+                assert!(!cipher.ends_with("gcm") || r.is_err() || r == Ok(MSG.to_vec()), "{curve} {cipher} byte {i}");
+            }
+        }
+    }
+    // A certificate that says it isn't for encrypting isn't offered.
+    assert!(!info(&f.der_cert("ec.pem")).unwrap().can_encrypt);
 }
 
 #[test]

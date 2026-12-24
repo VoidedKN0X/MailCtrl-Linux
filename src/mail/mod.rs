@@ -10,7 +10,10 @@ pub mod imap;
 pub mod mime;
 pub mod net;
 #[cfg(test)]
+mod odd_mails;
+#[cfg(test)]
 mod server_tests;
+pub mod sieve;
 pub mod smtp;
 pub mod store;
 pub mod threads;
@@ -96,7 +99,7 @@ impl Address {
 }
 
 /// A message in a list: what the server tells us without downloading the message itself.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct MessageHeader {
     pub account_id: String,
     pub folder: String,
@@ -190,8 +193,9 @@ impl MessageBody {
 pub enum PgpPayload {
     /// PGP/MIME encrypted (RFC 3156): the encrypted message.
     Encrypted(Vec<u8>),
-    /// PGP/MIME signed: the first part exactly as signed, and the signature.
-    Signed { content: Vec<u8>, signature: Vec<u8> },
+    /// PGP/MIME signed: the first part exactly as signed, and the signature. [inside]: what that part shows, when
+    /// it's only a part of the message.
+    Signed { content: Vec<u8>, signature: Vec<u8>, inside: Option<Box<mime::Shown>> },
     /// An encrypted block ("-----BEGIN PGP MESSAGE-----") in the plain text.
     InlineEncrypted(String),
     /// A cleartext-signed text ("-----BEGIN PGP SIGNED MESSAGE-----"): the text, and its bytes in its own
@@ -200,7 +204,7 @@ pub enum PgpPayload {
     /// S/MIME encrypted (`smime.p7m`, enveloped-data).
     SmimeEncrypted(Vec<u8>),
     /// S/MIME signed (`multipart/signed` with `smime.p7s`).
-    SmimeSigned { content: Vec<u8>, signature: Vec<u8> },
+    SmimeSigned { content: Vec<u8>, signature: Vec<u8>, inside: Option<Box<mime::Shown>> },
     /// S/MIME opaque signed (`smime.p7m`, signed-data): the message is inside the signature.
     SmimeOpaque(Vec<u8>),
 }
@@ -209,7 +213,7 @@ impl PgpPayload {
     pub fn size(&self) -> usize {
         match self {
             PgpPayload::Encrypted(d) | PgpPayload::SmimeEncrypted(d) | PgpPayload::SmimeOpaque(d) => d.len(),
-            PgpPayload::Signed { content, signature } | PgpPayload::SmimeSigned { content, signature } => content.len() + signature.len(),
+            PgpPayload::Signed { content, signature, .. } | PgpPayload::SmimeSigned { content, signature, .. } => content.len() + signature.len(),
             PgpPayload::InlineEncrypted(s) => s.len(),
             PgpPayload::InlineSigned { text, raw, .. } => text.len() + raw.len(),
         }
@@ -272,6 +276,9 @@ pub enum MailError {
     PasswordNeeded,
     /// The network or the server. [never_connected]: the server was never reached (safe to try again).
     Net { msg: String, never_connected: bool },
+    /// The connection broke after the whole message was handed over, before the server said it had it: it may
+    /// have been sent, so it's never sent again by itself.
+    MaybeSent,
     /// Anything else, said for people.
     Other(String),
 }
@@ -282,6 +289,7 @@ impl MailError {
             MailError::Untrusted(_) => t("The server's certificate isn't trusted").to_string(),
             MailError::Auth(m) | MailError::Other(m) => m.clone(),
             MailError::Net { msg, .. } => msg.clone(),
+            MailError::MaybeSent => t("The connection broke at the very end, so this message may have been sent. Ask the recipient or check your Sent folder before you send it again.").to_string(),
             MailError::Locked => t("MailCtrl is locked. Unlock it to check this account.").to_string(),
             MailError::PasswordNeeded => t("The password for this account is needed again").to_string(),
         }
@@ -306,6 +314,13 @@ impl MailError {
     }
     pub fn never_connected(&self) -> bool {
         matches!(self, MailError::Net { never_connected: true, .. })
+    }
+    /// This error came before a message was handed over: certain not to be sent, safe to try again.
+    pub fn not_sent(self) -> Self {
+        match self {
+            MailError::Net { msg, .. } => MailError::Net { msg, never_connected: true },
+            e => e,
+        }
     }
     /// The connection itself broke (worth signing in again once).
     pub fn is_net(&self) -> bool {

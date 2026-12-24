@@ -215,6 +215,10 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
             g.add(&unified);
         }
         col.append(&g);
+        let g = group(None, None);
+        let (w, id) = (win.clone(), e.id.clone());
+        g.add(&nav_row(t("Filters"), Some(t("Rules that the server applies to new mail, and an answer while you're away")), Some("mailctrl-filter-symbolic"), move || w.push(&crate::ui::filters::page(&w, &id))));
+        col.append(&g);
         col.append(&pgp_group(&fm));
     }
     col.append(&error);
@@ -310,7 +314,7 @@ fn refresh(fm: &Rc<Form>) {
     clear(&fm.trusted_box);
     let n = fm.trusted.borrow().len();
     if n > 0 {
-        fm.trusted_box.append(&label(&f("{n} certificate(s) you trusted for this account", &[("n", &n)]), &["caption", "dim-label"]));
+        fm.trusted_box.append(&label(&crate::i18n::plural(n as i64, "You trusted {n} certificate for this account", "You trusted {n} certificates for this account", &[]), &["caption", "dim-label"]));
         let fm2 = fm.clone();
         let b = flat(t("Forget trusted certificates"), move |_| {
             fm2.trusted.borrow_mut().clear();
@@ -497,12 +501,29 @@ fn build(fm: &Form) -> Option<Account> {
     a.unified = fm.unified.is_active();
     a.identities = fm.identities.borrow().clone();
     a.color = fm.color.get();
+    // Changed on the filters page, which opens from this one.
+    if let Some(now) = accounts::get(&a.id) {
+        a.sieve_port = now.sieve_port;
+    }
     Some(a)
 }
 
 fn show_error(fm: &Form, e: &str) {
     fm.error.set_label(e);
     fm.error.set_visible(!e.is_empty());
+    if e.is_empty() {
+        return;
+    }
+    // The button that was off while signing in lost the focus, and the page moved along with it: back to where the error is.
+    fm.submit_btn.grab_focus();
+    let weak = fm.error.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(60), move || {
+        if let Some(e) = weak.upgrade()
+            && let Some(v) = e.ancestor(gtk::Viewport::static_type()).and_downcast::<gtk::Viewport>()
+        {
+            v.scroll_to(&e, None);
+        }
+    });
 }
 
 fn submit(fm: &Rc<Form>) {
@@ -625,6 +646,8 @@ fn cert_dialog(fm: &Rc<Form>, cert: crate::mail::UntrustedCert) {
     d.set_extra_child(Some(&b));
     d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Trust it"))]);
     d.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
+    // Enter doesn't trust a server.
+    d.set_default_response(Some("cancel"));
     let fm2 = fm.clone();
     d.connect_response(None, move |_, r| {
         if r == "ok" {
@@ -701,7 +724,8 @@ fn remove_account(fm: &Rc<Form>) {
         crate::bg::forget_account(&id);
         drafts::delete_for_account(&id);
         later::forget_account(&id);
-        later::forget_snoozed_account(&id);
+        later::forget_snoozed(|z| z.account_id == id);
+        crate::data::pending::forget_account(&id);
         cache::clear_account(&id);
         crate::mail::store::clear_account(&id);
         accounts::remove(&id);

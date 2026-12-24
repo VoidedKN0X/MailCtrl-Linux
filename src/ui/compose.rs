@@ -637,12 +637,21 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
             glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || send(&fm2, None, later));
         }
     }
-    if fm.start.to.trim().is_empty() {
-        let to = fm.to.clone();
-        glib::idle_add_local_once(move || {
+    // Once the page is there (before that it can't take the focus): to whom, or for an answer the text, above
+    // what is quoted.
+    let (to, body, answer, once) = (fm.to.clone(), fm.body.clone(), !fm.start.to.trim().is_empty(), Cell::new(true));
+    page.connect_shown(move |_| {
+        if !once.replace(false) {
+            return;
+        }
+        if answer {
+            let b = body.buffer();
+            b.place_cursor(&b.start_iter());
+            body.grab_focus();
+        } else {
             to.grab_focus();
-        });
-    }
+        }
+    });
     page
 }
 
@@ -867,6 +876,8 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
     let restored = fm.restored.borrow().clone();
     let fwd = fm.forwarded.borrow().clone();
     let (fwd_folder, fwd_uid) = (fm.start.forward_folder.clone(), fm.start.forward_uid);
+    // Kept as a draft until the message is in the outbox: reading the attachments can take a while.
+    drafts::save(&d);
     fm.finished.set(true);
     if at.is_none() {
         fm.win.toast(t("Sending…"));
@@ -925,6 +936,7 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
                     w.toast_long(&f("Will be sent {when}", &[("when", &fmt::short_when(at))]));
                 }
             }
+            Ok(crate::actions::SendOutcome::Maybe(reason)) => w.toast_long(&reason),
             Err(reason) => w.toast_long(&f("Not sent: {reason}. It's kept in your drafts.", &[("reason", &reason)])),
         }
     });

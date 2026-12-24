@@ -78,6 +78,36 @@ pub fn header_fields(raw: &[u8]) -> HeaderFields {
     }
 }
 
+/// Message-IDs as they stand in a header: each between < and > (also from drafts of versions that left those out,
+/// after which other programs couldn't put the answer in its conversation).
+fn message_ids(s: &str) -> String {
+    unfolded_header(s)
+        .replace('<', " <")
+        .split_whitespace()
+        .map(|w| if w.contains('@') && !w.contains(['<', '>']) { format!("<{w}>") } else { w.to_string() })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// What a file without a name is called.
+pub fn unnamed(mime_type: &str) -> &'static str {
+    match mime_type {
+        "message/rfc822" => "message.eml",
+        "text/calendar" => "invite.ics",
+        _ => "attachment",
+    }
+}
+
+/// A name with encoded words in it ("=?utf-8?B?...?="), as many programs write them.
+pub fn decode_words(s: &str) -> String {
+    if !s.contains("=?") {
+        return s.to_string();
+    }
+    let clean: String = s.chars().filter(|c| !c.is_control()).collect();
+    let out = header_fields(format!("Subject: {clean}\r\n\r\n").as_bytes()).subject;
+    if out.is_empty() { s.to_string() } else { out }
+}
+
 /// An IMAP INTERNALDATE ("17-Jul-1996 02:44:25 -0700") in epoch millis, or 0.
 pub fn internal_date(s: &str) -> i64 {
     let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -195,10 +225,140 @@ fn is_attachment(p: &MessagePart<'_>) -> bool {
     true
 }
 
+/// A message's parts as far as choosing what to show goes: the same from a message in hand and from a
+/// server's BODYSTRUCTURE.
+struct Node {
+    path: String,
+    ctype: String,
+    attachment: bool,
+    children: Vec<Node>,
+}
+
+/// One piece of a message's text: the paths of its plain and its HTML version.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Piece {
+    pub text: Option<String>,
+    pub html: Option<String>,
+    /// Plain text that is in the HTML too, in another piece.
+    pub version: bool,
+}
+
+/// How many pieces of text are shown under each other.
+const MAX_PIECES: usize = 40;
+
+fn child_path(path: &str, i: usize) -> String {
+    if path.is_empty() { format!("{}", i + 1) } else { format!("{path}.{}", i + 1) }
+}
+
+/// The text of a message, in order. Versions of the same text (multipart/alternative) are one piece; the texts
+/// before and after a picture or a file, and a mailing list's footer, are pieces of their own.
+fn pieces(n: &Node, one: bool, out: &mut Vec<Piece>) {
+    if n.ctype.starts_with("multipart/") {
+        // The parts of a multipart/related after the first belong to it (its pictures).
+        let one = one || n.ctype == "multipart/alternative" || n.ctype == "multipart/related";
+        if one {
+            // Everything in here is one piece; where a version is itself in pieces, they stay together.
+            let mut inner: Vec<Piece> = vec![];
+            for c in &n.children {
+                let mut p = vec![];
+                pieces(c, false, &mut p);
+                for (i, x) in p.into_iter().enumerate() {
+                    if i >= inner.len() {
+                        inner.push(x);
+                        continue;
+                    }
+                    let have = &mut inner[i];
+                    have.text = have.text.take().or(x.text);
+                    have.html = have.html.take().or(x.html);
+                }
+            }
+            // The HTML version is complete: plain text that has no counterpart in it isn't something more.
+            if inner.iter().any(|x| x.html.is_some()) {
+                inner.iter_mut().filter(|x| x.html.is_none()).for_each(|x| x.version = true);
+            }
+            out.extend(inner);
+            return;
+        }
+        for c in &n.children {
+            pieces(c, false, out);
+        }
+        return;
+    }
+    if n.attachment || out.len() >= MAX_PIECES {
+        return;
+    }
+    match n.ctype.as_str() {
+        "text/html" => out.push(Piece { html: Some(n.path.clone()), ..Default::default() }),
+        "text/plain" => out.push(Piece { text: Some(n.path.clone()), ..Default::default() }),
+        _ => {}
+    }
+}
+
+fn node_of(p: &MessagePart<'_>, path: &str, depth: usize) -> Node {
+    let children = if p.is_multipart() && depth < 30 { p.children().enumerate().map(|(i, c)| node_of(&c, &child_path(path, i), depth + 1)).collect() } else { vec![] };
+    let ctype = ctype_of(p);
+    // A multipart by its name only (a message/rfc822 inside is never looked into).
+    let ctype = if p.is_multipart() && !ctype.starts_with("multipart/") { "multipart/mixed".into() } else { ctype };
+    Node { path: path.to_string(), attachment: !p.is_multipart() && is_attachment(p), ctype, children }
+}
+
+fn node_of_structure(p: &Part, path: &str) -> Node {
+    let children = p.children.iter().enumerate().map(|(i, c)| node_of_structure(c, &child_path(path, i))).collect();
+    Node { path: path.to_string(), attachment: !p.is_multipart() && structure_is_attachment(p), ctype: p.ctype.clone(), children }
+}
+
+/// Which parts of a big message to download for its text.
+pub fn structure_pieces(p: &Part) -> Vec<Piece> {
+    let mut out = vec![];
+    pieces(&node_of_structure(p, ""), false, &mut out);
+    out
+}
+
+/// The pieces of a message as one: (plain text, HTML). With HTML in one of them, the ones that only have plain
+/// text become HTML too.
+pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Option<String>, Option<String>) {
+    let mut list: Vec<(Option<String>, Option<String>, bool)> = plan
+        .iter()
+        .map(|x| (x.text.as_ref().and_then(|t| texts.remove(t)), x.html.as_ref().and_then(|t| texts.remove(t)), x.version))
+        .filter(|x| x.0.is_some() || x.1.is_some())
+        .collect();
+    if list.len() == 1 {
+        let (t, h, _) = list.remove(0);
+        return (t, h);
+    }
+    let mut left = TEXT_MAX;
+    let any_html = list.iter().any(|x| x.1.is_some());
+    let any_text = list.iter().any(|x| x.0.is_some());
+    let (mut text, mut html) = (String::new(), String::new());
+    for (t, h, version) in list {
+        let n = t.as_ref().map_or(0, |x| x.len()) + h.as_ref().map_or(0, |x| x.len());
+        if n > left {
+            break;
+        }
+        left -= n;
+        if any_html {
+            match (&h, &t) {
+                (Some(h), _) => html.push_str(h),
+                (None, Some(t)) if !version => html.push_str(&format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))),
+                _ => {}
+            }
+        }
+        if let Some(t) = t {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&t);
+        }
+    }
+    (any_text.then_some(text), any_html.then_some(html))
+}
+
 #[derive(Default)]
 struct Collected {
     html: Option<String>,
     text: Option<String>,
+    /// The first plain text on its own, as it was sent: where an inline signature or encryption is looked for.
+    first_text: Option<String>,
     text_raw: Vec<u8>,
     text_charset: String,
     attachments: Vec<Attachment>,
@@ -206,9 +366,37 @@ struct Collected {
     inline_bytes: usize,
 }
 
+/// The character set an HTML page names itself, where the mail around it names none.
+fn meta_charset(html: &[u8]) -> Option<String> {
+    let head = String::from_utf8_lossy(&html[..html.len().min(2048)]).to_ascii_lowercase();
+    let i = head.find("charset=")? + 8;
+    let name: String = head[i..].trim_start_matches(['"', '\'', ' ']).chars().take_while(|c| c.is_ascii_alphanumeric() || "-_:.".contains(*c)).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// [text] of [bytes] when the character set [said] can't be right: 8-bit letters that are said to be ASCII, or a
+/// set named only inside the HTML. None: nothing to correct.
+fn better_text(bytes: &[u8], said: Option<&str>, html: bool) -> Option<String> {
+    if bytes.is_ascii() {
+        return None;
+    }
+    let ascii = said.is_some_and(|c| ["us-ascii", "ascii", "ansi_x3.4-1968"].contains(&c.trim().to_lowercase().as_str()));
+    if said.is_some() && !ascii {
+        return None;
+    }
+    if let Ok(t) = std::str::from_utf8(bytes) {
+        return Some(t.to_string());
+    }
+    let cs = html.then(|| meta_charset(bytes)).flatten().filter(|c| c != "utf-8" && c != "utf8").unwrap_or_else(|| "windows-1252".into());
+    mail_parser::decoders::charsets::Charset::from_label(cs.as_bytes()).map(|c| c.decode(bytes).to_string())
+}
+
 fn text_of(p: &MessagePart<'_>) -> String {
     if p.decoded_len() > TEXT_MAX {
         return crate::i18n::t("(This text is too long to show here.)").to_string();
+    }
+    if let Some(t) = better_text(&p.decoded(), p.content_type().and_then(|c| c.attribute("charset")), ctype_of(p) == "text/html") {
+        return t;
     }
     match p.text() {
         Some(t) => t.to_string(),
@@ -216,32 +404,57 @@ fn text_of(p: &MessagePart<'_>) -> String {
     }
 }
 
-fn collect(p: MessagePart<'_>, path: &str, out: &mut Collected, depth: usize) {
+/// Everything to show of [p], a message's root or (at [path]) one part of it.
+fn collect_all(p: MessagePart<'_>, path: &str) -> Collected {
+    let mut out = Collected::default();
+    let mut plan = vec![];
+    pieces(&node_of(&p, path, 0), false, &mut plan);
+    let mut texts = HashMap::new();
+    collect(p, path, &plan, &mut texts, &mut out, 0);
+    if !texts.is_empty() {
+        (out.text, out.html) = join_pieces(&plan, texts);
+    }
+    out
+}
+
+fn collect(p: MessagePart<'_>, path: &str, plan: &[Piece], texts: &mut HashMap<String, String>, out: &mut Collected, depth: usize) {
     if depth > 30 {
         return;
     }
     if p.is_multipart() {
         for (i, child) in p.children().enumerate() {
-            let sub = if path.is_empty() { format!("{}", i + 1) } else { format!("{path}.{}", i + 1) };
-            collect(child, &sub, out, depth + 1);
+            collect(child, &child_path(path, i), plan, texts, out, depth + 1);
         }
         return;
     }
     let t = ctype_of(&p);
+    if t.starts_with("multipart/") {
+        // A multipart in name only (no boundary, or one that never comes): what it holds is still text.
+        if !texts.contains_key(path) && out.text.is_none() {
+            out.text = Some(String::from_utf8_lossy(p.raw_body()).to_string());
+            out.text_charset = "utf-8".into();
+        }
+        return;
+    }
     let att = is_attachment(&p);
     if t == "application/pgp-signature" || t == "application/pgp-encrypted" || is_signature_type(&t) {
         return;
     }
-    if !att && t == "text/html" && out.html.is_none() {
-        out.html = Some(text_of(&p));
-    } else if !att && t == "text/plain" && out.text.is_none() {
-        out.text = Some(text_of(&p));
-        out.text_raw = p.decoded().to_vec();
-        out.text_charset = p.content_type().and_then(|c| c.attribute("charset").map(|s| s.to_lowercase())).unwrap_or_else(|| "utf-8".into());
+    if !att && (t == "text/html" || t == "text/plain") {
+        if !plan.iter().any(|x| x.text.as_deref() == Some(path) || x.html.as_deref() == Some(path)) {
+            return;
+        }
+        let text = text_of(&p);
+        if t == "text/plain" && out.first_text.is_none() {
+            out.first_text = Some(text.clone());
+            out.text_raw = p.decoded().to_vec();
+            out.text_charset = p.content_type().and_then(|c| c.attribute("charset").map(|s| s.to_lowercase())).unwrap_or_else(|| "utf-8".into());
+        }
+        texts.insert(path.to_string(), text);
     } else if !att && t.starts_with("text/") {
         // Other text versions (calendar, enriched): ignored.
     } else {
-        let name = name_of(&p).unwrap_or_else(|| if t == "message/rfc822" { "message.eml".into() } else { "attachment".into() });
+        let name = name_of(&p).unwrap_or_else(|| unnamed(&t).into());
         let cid = cid_of(&p);
         let disp = disposition_of(&p);
         let is_inline = cid.is_some() && t.starts_with("image/") && disp.as_deref() != Some("attachment");
@@ -261,13 +474,44 @@ fn collect(p: MessagePart<'_>, path: &str, out: &mut Collected, depth: usize) {
     }
 }
 
+/// A multipart/signed as found: its signed content and the signature. [inside]: when it isn't the whole message,
+/// what the signed part itself shows; everything around it isn't covered by the signature.
+struct SignedPart {
+    content: Vec<u8>,
+    signature: Vec<u8>,
+    inside: Option<Box<Shown>>,
+}
+
+/// What to show of one part of a message.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub attachments: Vec<Attachment>,
+    pub inline_images: HashMap<String, (String, Vec<u8>)>,
+}
+
+/// The content and signature of [p], a multipart/signed at [path]. Its content is looked for inside this very part:
+/// the same boundary line may be somewhere else in the message, put there to pass off other text as signed.
+fn signed_part(p: &MessagePart<'_>, path: &str, boundary: &str) -> Option<SignedPart> {
+    let content = signed_content(p.raw_body(), boundary)?;
+    let mut kids = p.children();
+    let first = kids.next()?;
+    let signature = kids.next()?.decoded().to_vec();
+    let inside = (!path.is_empty()).then(|| {
+        let c = collect_all(first, &child_path(path, 0));
+        Box::new(Shown { text: c.text, html: c.html, attachments: c.attachments, inline_images: c.inline_images })
+    });
+    Some(SignedPart { content, signature, inside })
+}
+
 /// PGP/MIME in a part: at the top, or inside a multipart (a mailing list may wrap it with a footer).
 enum PgpFound {
     Encrypted(Vec<u8>),
-    Signed { boundary: String, signature: Vec<u8> },
+    Signed(SignedPart),
 }
 
-fn find_pgp(p: &MessagePart<'_>, depth: usize) -> Option<PgpFound> {
+fn find_pgp(p: &MessagePart<'_>, path: &str, depth: usize) -> Option<PgpFound> {
     if depth > 8 || !p.is_multipart() {
         return None;
     }
@@ -283,11 +527,10 @@ fn find_pgp(p: &MessagePart<'_>, depth: usize) -> Option<PgpFound> {
         return Some(PgpFound::Encrypted(d.to_vec()));
     }
     if sub == "signed" && protocol.as_deref() == Some("application/pgp-signature") && kids.len() >= 2 {
-        let boundary = ct.attribute("boundary")?.to_string();
-        return Some(PgpFound::Signed { boundary, signature: kids[1].decoded().to_vec() });
+        return signed_part(p, path, ct.attribute("boundary")?).map(PgpFound::Signed);
     }
-    for k in kids {
-        if let Some(f) = find_pgp(&k, depth + 1) {
+    for (i, k) in kids.iter().enumerate() {
+        if let Some(f) = find_pgp(k, &child_path(path, i), depth + 1) {
             return Some(f);
         }
     }
@@ -296,11 +539,11 @@ fn find_pgp(p: &MessagePart<'_>, depth: usize) -> Option<PgpFound> {
 
 enum SmimeFound {
     Encrypted(Vec<u8>),
-    Signed { boundary: String, signature: Vec<u8> },
+    Signed(SignedPart),
     Opaque(Vec<u8>),
 }
 
-fn find_smime(p: &MessagePart<'_>, depth: usize) -> Option<SmimeFound> {
+fn find_smime(p: &MessagePart<'_>, path: &str, depth: usize) -> Option<SmimeFound> {
     if depth > 8 {
         return None;
     }
@@ -331,15 +574,14 @@ fn find_smime(p: &MessagePart<'_>, depth: usize) -> Option<SmimeFound> {
     let kids: Vec<MessagePart<'_>> = p.children().collect();
     let protocol = ct.attribute("protocol").map(|s| s.trim().to_lowercase());
     if ct.subtype().is_some_and(|s| s.eq_ignore_ascii_case("signed")) && protocol.as_deref().is_some_and(is_signature_type) && kids.len() >= 2 {
-        let boundary = ct.attribute("boundary")?.to_string();
-        return Some(SmimeFound::Signed { boundary, signature: kids[1].decoded().to_vec() });
+        return signed_part(p, path, ct.attribute("boundary")?).map(SmimeFound::Signed);
     }
     // Only the first part of a mixed multipart can be this message: a .p7m further down is an attachment.
     for (i, k) in kids.iter().enumerate() {
         if i > 0 && !k.is_multipart() {
             continue;
         }
-        if let Some(f) = find_smime(k, depth + 1) {
+        if let Some(f) = find_smime(k, &child_path(path, i), depth + 1) {
             return Some(f);
         }
     }
@@ -456,13 +698,12 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
     if h.size < 0 {
         h.size = raw.len() as i64;
     }
-    let mut parts = Collected::default();
     let root = r.root_part();
-    collect(root, "", &mut parts, 0);
+    let mut parts = collect_all(root, "");
     if !h.has_attachments {
         h.has_attachments = parts.attachments.iter().any(|a| !a.is_inline);
     }
-    let pgp = payload(&root, raw, &parts);
+    let pgp = payload(&root, &parts);
     if matches!(pgp, Some(PgpPayload::Encrypted(_)) | Some(PgpPayload::SmimeEncrypted(_)) | Some(PgpPayload::SmimeOpaque(_))) {
         // Encrypted: the parts are just the version line and the encrypted blob, nothing to show yet.
         parts.attachments.clear();
@@ -475,7 +716,7 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
         cc: addresses(r.cc()),
         bcc: addresses(r.bcc()),
         reply_to: addresses(r.reply_to()).into_iter().filter(|a| Some(a.email.to_lowercase()) != from).collect(),
-        message_id: r.message_id().map(|s| s.to_string()),
+        message_id: r.message_id().map(message_ids).filter(|s| !s.is_empty()),
         references: raw_header(&r, "References").map(|s| unfolded_header(&s)),
         has_remote_content: html.as_deref().is_some_and(super::html_doc::has_remote),
         html,
@@ -492,27 +733,19 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
     }
 }
 
-fn payload(root: &MessagePart<'_>, raw: &[u8], parts: &Collected) -> Option<PgpPayload> {
-    match find_pgp(root, 0) {
+fn payload(root: &MessagePart<'_>, parts: &Collected) -> Option<PgpPayload> {
+    match find_pgp(root, "", 0) {
         Some(PgpFound::Encrypted(d)) => return Some(PgpPayload::Encrypted(d)),
-        Some(PgpFound::Signed { boundary, signature }) => {
-            if let Some(content) = signed_content(raw, &boundary) {
-                return Some(PgpPayload::Signed { content, signature });
-            }
-        }
+        Some(PgpFound::Signed(p)) => return Some(PgpPayload::Signed { content: p.content, signature: p.signature, inside: p.inside }),
         None => {}
     }
-    match find_smime(root, 0) {
+    match find_smime(root, "", 0) {
         Some(SmimeFound::Encrypted(d)) => return Some(PgpPayload::SmimeEncrypted(d)),
         Some(SmimeFound::Opaque(d)) => return Some(PgpPayload::SmimeOpaque(d)),
-        Some(SmimeFound::Signed { boundary, signature }) => {
-            if let Some(content) = signed_content(raw, &boundary) {
-                return Some(PgpPayload::SmimeSigned { content, signature });
-            }
-        }
+        Some(SmimeFound::Signed(p)) => return Some(PgpPayload::SmimeSigned { content: p.content, signature: p.signature, inside: p.inside }),
         None => {}
     }
-    let text = parts.text.as_ref()?;
+    let text = parts.first_text.as_ref()?;
     // Only at the start of a line: a block quoted in a reply ("> -----BEGIN …") isn't this message's own.
     if inline_encrypted(text) {
         Some(PgpPayload::InlineEncrypted(text.clone()))
@@ -555,12 +788,11 @@ pub fn decrypted_body(original: &MessageBody, inner: &[u8]) -> (MessageBody, Opt
     };
     let r = m.root();
     let root = r.root_part();
-    let mut parts = Collected::default();
-    collect(root, "", &mut parts, 0);
-    let signed = match find_pgp(&root, 0) {
-        Some(PgpFound::Signed { boundary, signature }) => signed_content(inner, &boundary).map(|content| PgpPayload::Signed { content, signature }),
-        _ => match find_smime(&root, 0) {
-            Some(SmimeFound::Signed { boundary, signature }) => signed_content(inner, &boundary).map(|content| PgpPayload::SmimeSigned { content, signature }),
+    let mut parts = collect_all(root, "");
+    let signed = match find_pgp(&root, "", 0) {
+        Some(PgpFound::Signed(p)) => Some(PgpPayload::Signed { content: p.content, signature: p.signature, inside: p.inside }),
+        _ => match find_smime(&root, "", 0) {
+            Some(SmimeFound::Signed(p)) => Some(PgpPayload::SmimeSigned { content: p.content, signature: p.signature, inside: p.inside }),
             Some(SmimeFound::Opaque(d)) => Some(PgpPayload::SmimeOpaque(d)),
             _ => None,
         },
@@ -579,10 +811,15 @@ pub fn decrypted_body(original: &MessageBody, inner: &[u8]) -> (MessageBody, Opt
     b.html = html;
     b.text = parts.text;
     b.text_charset = parts.text_charset;
-    b.attachments = parts.attachments.into_iter().map(|mut a| {
+    let mark = |mut a: Attachment| {
         a.path = format!("{PGP_PATH}{}", a.path);
         a
-    }).collect();
+    };
+    b.attachments = parts.attachments.into_iter().map(mark).collect();
+    let mut signed = signed;
+    if let Some(PgpPayload::Signed { inside: Some(i), .. } | PgpPayload::SmimeSigned { inside: Some(i), .. }) = signed.as_mut() {
+        i.attachments = std::mem::take(&mut i.attachments).into_iter().map(mark).collect();
+    }
     b.inline_images = parts.inline_images;
     b.pgp = None;
     b.decrypted = true;
@@ -622,7 +859,7 @@ pub fn decode_section(data: &[u8], encoding: &str, ctype: &str, charset: Option<
     let Some(m) = p.parse(&buf) else { return (data.to_vec(), None) };
     let part = m.root().root_part();
     let bytes = part.decoded().to_vec();
-    let text = if ctype.starts_with("text/") { part.text().map(|t| t.to_string()) } else { None };
+    let text = if ctype.starts_with("text/") { better_text(&bytes, charset, ctype == "text/html").or_else(|| part.text().map(|t| t.to_string())) } else { None };
     (bytes, text)
 }
 
@@ -858,10 +1095,10 @@ pub fn build(from: &Address, out: &OutgoingMessage) -> Result<Vec<u8>, BuildErro
     h.push_str(&format!("Message-ID: {id}\r\n"));
     let subject = if hide_subject { HIDDEN_SUBJECT.to_string() } else { out.subject.clone() };
     h.push_str(&format!("Subject: {}\r\n", encode_word(&subject)));
-    if let Some(r) = out.in_reply_to.as_deref().map(unfolded_header).filter(|s| !s.trim().is_empty()) {
+    if let Some(r) = out.in_reply_to.as_deref().map(message_ids).filter(|s| !s.trim().is_empty()) {
         h.push_str(&format!("In-Reply-To: {}\r\n", r.trim()));
     }
-    if let Some(r) = out.references.as_deref().map(unfolded_header).filter(|s| !s.trim().is_empty()) {
+    if let Some(r) = out.references.as_deref().map(message_ids).filter(|s| !s.trim().is_empty()) {
         h.push_str(&format!("References: {}\r\n", fold(r.trim(), 12)));
     }
     if let Some(a) = &out.autocrypt {
@@ -1055,6 +1292,20 @@ mod tests {
         let (dec, text) = decode_section(q.as_bytes(), "quoted-printable", "text/plain", Some("utf-8"));
         assert!(!dec.is_empty());
         assert_eq!(text.unwrap().replace("\r\n", "\n"), s);
+    }
+
+    #[test]
+    fn an_answer_names_the_message_it_answers() {
+        let raw = b"From: Bob <bob@example.org>\r\nMessage-ID: <two@example.org>\r\nReferences: <one@example.org>\r\n <x@example.org><y@example.org>\r\nSubject: s\r\n\r\nbody\r\n";
+        let b = body_from_raw(MessageHeader::default(), raw);
+        assert_eq!(b.message_id.as_deref(), Some("<two@example.org>"));
+        // As kept by drafts of earlier versions too: without < and >.
+        for id in ["<two@example.org>", "two@example.org"] {
+            let out = OutgoingMessage { in_reply_to: Some(id.into()), references: Some(format!("{} {id}", b.references.clone().unwrap())), ..Default::default() };
+            let sent = String::from_utf8(build(&Address::new("", "alice@example.org"), &out).unwrap_or_else(|_| panic!())).unwrap();
+            assert!(sent.contains("\r\nIn-Reply-To: <two@example.org>\r\n"), "{sent}");
+            assert!(sent.replace("\r\n ", " ").contains("References: <one@example.org> <x@example.org> <y@example.org> <two@example.org>\r\n"), "{sent}");
+        }
     }
 
     #[test]

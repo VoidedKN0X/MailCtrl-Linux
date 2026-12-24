@@ -127,8 +127,26 @@ impl Smtp {
         self.reply().await
     }
 
-    /// Sends [data] (CRLF line ends) from [from] to [to]. A refusal is reported with what the server said.
-    pub async fn send(&mut self, from: &str, to: &[String], data: &[u8]) -> Result<(), MailError> {
+    /// Sends [data] (CRLF line ends) from [from] to [to]. A refusal is reported with what the server said. A
+    /// message only counts once the line that ends it is there: a connection that breaks before that is safe to
+    /// try again ([MailError::never_connected]), one that breaks after it is [MailError::MaybeSent].
+    /// [handing_over] is called right before that line goes out.
+    pub async fn send(&mut self, from: &str, to: &[String], data: &[u8], handing_over: impl FnOnce()) -> Result<(), MailError> {
+        self.send_text(from, to, data).await.map_err(MailError::not_sent)?;
+        handing_over();
+        let r = async {
+            self.conn.send(b".\r\n").await?;
+            self.reply().await
+        }
+        .await
+        .map_err(|e| if e.is_net() { MailError::MaybeSent } else { e })?;
+        if r.code / 100 != 2 {
+            return Err(MailError::other(r.text));
+        }
+        Ok(())
+    }
+
+    async fn send_text(&mut self, from: &str, to: &[String], data: &[u8]) -> Result<(), MailError> {
         let size = if self.has("SIZE") { format!(" SIZE={}", data.len()) } else { String::new() };
         let r = self.cmd(&format!("MAIL FROM:<{from}>{size}")).await?;
         if r.code != 250 {
@@ -156,14 +174,8 @@ impl Smtp {
         if !out.ends_with(b"\r\n") {
             out.extend_from_slice(b"\r\n");
         }
-        out.extend_from_slice(b".\r\n");
         self.conn.timeout = Duration::from_secs(120);
-        self.conn.send(&out).await?;
-        let r = self.reply().await?;
-        if r.code != 250 {
-            return Err(MailError::other(r.text));
-        }
-        Ok(())
+        self.conn.send(&out).await
     }
 
     pub async fn quit(mut self) {

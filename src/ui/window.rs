@@ -80,6 +80,12 @@ impl Window {
         let this = Self(Rc::new(Inner { win, nav, toasts, undo_bar, hooks: RefCell::new(Hooks::default()), pending: RefCell::new(None) }));
         CURRENT.with(|c| c.replace(Some(this.clone())));
         this.watch_undo();
+        // A message still showing when you go back to the tabs moves above their bar.
+        this.0.nav.connect_visible_page_notify(|_| {
+            if let Some(w) = Window::current() {
+                w.lift_toasts();
+            }
+        });
         this
     }
 
@@ -108,8 +114,9 @@ impl Window {
     fn lift_toasts(&self) {
         let home = self.0.nav.visible_page().and_then(|p| p.tag()).is_some_and(|t| t == "home");
         // On the Inbox the Write button floats above the bar: the message goes above that too.
-        let fab = home && FAB_SHOWN.with(|f| f.get());
-        for (class, on) in [("above-bar", home && !fab), ("above-fab", fab)] {
+        let (fab, bar) = (FAB_SHOWN.get(), BAR_SHOWN.get());
+        // In a folder the Write button is as low as a bar; what you can do with selected messages is there too.
+        for (class, on) in [("above-bar", !(home && fab) && (home || fab || bar)), ("above-fab", home && fab)] {
             if on {
                 self.0.toasts.add_css_class(class);
             } else {
@@ -247,6 +254,9 @@ impl Window {
             if matches!(e, crate::events::Event::Undo) {
                 w.update_undo();
             }
+            if matches!(e, crate::events::Event::Offline) {
+                w.toast(t("No connection. The server gets this as soon as there is one."));
+            }
             true
         });
     }
@@ -298,9 +308,26 @@ impl Window {
 thread_local! {
     /// The floating Write button is on screen.
     static FAB_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static BAR_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The floating Write button came on screen or left it (messages keep clear of it).
 pub fn fab_shown(on: bool) {
-    FAB_SHOWN.with(|f| f.set(on));
+    FAB_SHOWN.set(on);
+    lift();
+}
+
+/// The same for the bar with what can be done with the selected messages.
+pub fn bar_shown(on: bool) {
+    BAR_SHOWN.set(on);
+    lift();
+}
+
+/// Also for a message that shows already.
+fn lift() {
+    glib::idle_add_local_once(|| {
+        if let Some(w) = Window::current() {
+            w.lift_toasts();
+        }
+    });
 }

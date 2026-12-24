@@ -315,7 +315,21 @@ pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk
     let s = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(content).build();
     tv.set_content(Some(&s));
     let d = adw::Dialog::builder().child(&tv).content_width(480).build();
-    d.present(Some(parent));
+    // libadwaita 1.10 keeps a sheet at the height it opened with, also when rows come after that: only the first
+    // could be seen. So it opens once it's filled, and measures itself again (a new width) when it grows later.
+    let (weak, seen) = (d.downgrade(), std::cell::Cell::new(0.0));
+    s.vadjustment().connect_changed(move |a| {
+        if a.upper() > a.page_size() + 1.0 && a.upper() != seen.replace(a.upper()) {
+            let weak = weak.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(d) = weak.upgrade() {
+                    d.set_content_width(if d.content_width() == 480 { 481 } else { 480 });
+                }
+            });
+        }
+    });
+    let (d2, parent) = (d.clone(), parent.as_ref().clone());
+    glib::idle_add_local_once(move || d2.present(Some(&parent)));
     d
 }
 
@@ -329,6 +343,23 @@ pub fn copy(text: &str) {
     if let Some(d) = gtk::gdk::Display::default() {
         d.clipboard().set_text(text);
     }
+}
+
+/// Keys (GTK's notation, with | between several) that do [f] while [w] is on the screen.
+pub fn on_keys(w: &impl IsA<gtk::Widget>, keys: &str, f: impl Fn() + 'static) {
+    let c = gtk::ShortcutController::new();
+    c.set_scope(gtk::ShortcutScope::Global);
+    c.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string(keys),
+        Some(gtk::CallbackAction::new(move |w, _| {
+            if !w.is_mapped() {
+                return glib::Propagation::Proceed;
+            }
+            f();
+            glib::Propagation::Stop
+        })),
+    ));
+    w.add_controller(c);
 }
 
 /// For checking flows on a device: MAILCTRL_AUTO=ok answers the next dialog with "ok" after 3 seconds.

@@ -110,6 +110,11 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         stack.add_titled_with_icon(&tv, Some(name), title, icon);
         headers.push(hb);
     }
+    // With a keyboard: write and search.
+    let w = win.clone();
+    crate::ui::widgets::on_keys(&stack, "<Control>n", move || crate::ui::compose::open(&w, crate::ui::compose::Mode::New { account: None, to: None }));
+    let st = stack.clone();
+    crate::ui::widgets::on_keys(&stack, "<Control>f", move || st.set_visible_child_name("search"));
     let bar = tab_bar(&stack, &tabs);
     // The bar floats over the page with the mail blurred behind it (blurbar.rs).
     // What the bar blurs gets the page colour, so nothing sharp shows through the blur.

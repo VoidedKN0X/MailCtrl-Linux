@@ -21,6 +21,8 @@ pub enum Event {
     Keys,
     /// The open-connection (IDLE) or ntfy states changed.
     Push,
+    /// Something you did to mail waits for a connection.
+    Offline,
     /// A message is held for the Undo seconds (or not any more).
     Undo,
 }

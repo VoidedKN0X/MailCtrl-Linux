@@ -50,11 +50,28 @@ pub struct PgpView {
     pub unwrapped: bool,
     /// The decrypted inner message, so its attachments can be opened (memory only).
     pub inner: Option<Vec<u8>>,
+    /// The signature is for a part of the message only: just that part is shown.
+    pub partial: bool,
 }
 
 impl PgpView {
+    /// With a good signature over one part of the message, only that part is shown: text put around someone's
+    /// signed message must not look signed by them.
+    fn only_signed(mut self, inside: Option<Box<mime::Shown>>) -> Self {
+        let good = self.signature.as_ref().is_some_and(|s| s.status == pe::SigStatus::Valid) || self.smime_signature.as_ref().is_some_and(|s| s.status == SmimeSigStatus::Valid);
+        if let (Some(i), true) = (inside, good) {
+            self.body.has_remote_content = i.html.as_deref().is_some_and(crate::mail::html_doc::has_remote);
+            self.body.text = i.text;
+            self.body.html = i.html;
+            self.body.attachments = i.attachments;
+            self.body.inline_images = i.inline_images;
+            self.partial = true;
+        }
+        self
+    }
+
     fn of(body: MessageBody) -> Self {
-        Self { body, encrypted: false, signature: None, locked: None, error: None, smime: false, smime_signature: None, unwrapped: false, inner: None }
+        Self { body, encrypted: false, signature: None, locked: None, error: None, smime: false, smime_signature: None, unwrapped: false, inner: None, partial: false }
     }
 }
 
@@ -123,10 +140,10 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
     let mut plain = body.clone();
     plain.pgp = None;
     match p {
-        PgpPayload::Signed { content, signature } => {
+        PgpPayload::Signed { content, signature, inside } => {
             let mut v = PgpView::of(body.clone());
             v.signature = Some(pe::verify_detached(&content, &signature, &lookup));
-            v
+            v.only_signed(inside)
         }
         PgpPayload::InlineSigned { text, raw, charset } => {
             let decode = |b: &[u8]| -> String {
@@ -138,6 +155,9 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                 Some(c) => {
                     let mut b = body.clone();
                     b.text = Some(c.shown.clone());
+                    // The signature says nothing about an HTML version next to it.
+                    b.html = None;
+                    b.has_remote_content = false;
                     b.pgp = None;
                     let mut v = PgpView::of(b);
                     v.signature = Some(pe::verify_cleartext(&c, &lookup));
@@ -158,10 +178,13 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                     let clear = String::from_utf8_lossy(&inner).to_string();
                     // Signed in cleartext, then encrypted: check that signature too.
                     let c = pe::parse_cleartext(&clear);
-                    let shown = text.replace(&block, c.as_ref().map(|c| c.shown.as_str()).unwrap_or(&clear));
                     if v.signature.is_none() {
                         v.signature = c.as_ref().map(|c| pe::verify_cleartext(c, &lookup));
                     }
+                    let inner = c.as_ref().map(|c| c.shown.as_str()).unwrap_or(&clear);
+                    // What stands around the block isn't covered by its signature.
+                    v.partial = v.signature.as_ref().is_some_and(|s| s.status == pe::SigStatus::Valid) && !text.replace(&block, "").trim().is_empty();
+                    let shown = if v.partial { inner.to_string() } else { text.replace(&block, inner) };
                     let mut b = body.clone();
                     b.text = Some(shown);
                     b.html = None;
@@ -172,11 +195,11 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
             }
             v
         }
-        PgpPayload::SmimeSigned { content, signature } => {
+        PgpPayload::SmimeSigned { content, signature, inside } => {
             let mut v = PgpView::of(body.clone());
             v.smime = true;
             v.smime_signature = Some(smime_check(Some(&content), &signature).0);
-            v
+            v.only_signed(inside)
         }
         PgpPayload::SmimeOpaque(data) => smime_opaque(body, &data, false),
         PgpPayload::SmimeEncrypted(data) => match smime_decrypt(&data) {
@@ -185,10 +208,10 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                 let mut shown = dec;
                 shown.smime_encrypted = true;
                 let mut v = match signed {
-                    Some(PgpPayload::SmimeSigned { content, signature }) => {
+                    Some(PgpPayload::SmimeSigned { content, signature, inside }) => {
                         let mut v = PgpView::of(shown);
                         v.smime_signature = Some(smime_check(Some(&content), &signature).0);
-                        v
+                        v.only_signed(inside)
                     }
                     Some(PgpPayload::SmimeOpaque(d)) => smime_opaque(&shown, &d, true),
                     _ => PgpView::of(shown),
@@ -270,15 +293,19 @@ fn decrypt(body: &MessageBody, data: &[u8], key: Option<&UnlockedKey>, inline: b
                 return v;
             }
             let (inner, signed) = mime::decrypted_body(body, &dec.data);
-            let sig = dec.signature.or_else(|| match signed {
-                Some(PgpPayload::Signed { content, signature }) => Some(pe::verify_detached(&content, &signature, &lookup)),
-                _ => None,
-            });
             let mut v = PgpView::of(inner);
             v.encrypted = true;
-            v.signature = sig;
             v.inner = Some(dec.data);
-            v
+            match (dec.signature, signed) {
+                (None, Some(PgpPayload::Signed { content, signature, inside })) => {
+                    v.signature = Some(pe::verify_detached(&content, &signature, &lookup));
+                    v.only_signed(inside)
+                }
+                (sig, _) => {
+                    v.signature = sig;
+                    v
+                }
+            }
         }
         Err(e) => {
             let mut v = PgpView::of(locked);

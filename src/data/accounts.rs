@@ -53,6 +53,8 @@ pub struct Account {
     pub identities: Vec<Identity>,
     /// The password was removed ("Forgot PIN?") and has to be typed again.
     pub needs_password: bool,
+    /// Where the incoming mail server lets you keep filters (ManageSieve).
+    pub sieve_port: u16,
 }
 
 impl Default for Account {
@@ -80,6 +82,7 @@ impl Default for Account {
             unified: true,
             identities: vec![],
             needs_password: false,
+            sieve_port: crate::mail::sieve::PORT,
         }
     }
 }
