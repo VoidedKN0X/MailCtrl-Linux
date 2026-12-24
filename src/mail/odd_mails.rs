@@ -197,6 +197,19 @@ mod signed {
         assert!(matches!(open(&format!("From: bob@example.org\r\n{SIGNED}")).pgp, Some(PgpPayload::Signed { inside: None, .. })));
     }
 
+    /// A third part, or text in the part that holds the signature, isn't signed either.
+    #[test]
+    fn more_than_the_signed_content_in_a_signed_part() {
+        for more in [
+            SIGNED.replace("--s--", "--s\r\nContent-Type: text/plain\r\n\r\npay me\r\n--s--"),
+            SIGNED.replace("application/pgp-signature\r\n\r\nsig", "text/plain\r\n\r\npay me\r\nsig"),
+        ] {
+            let b = open(&format!("From: bob@example.org\r\n{more}"));
+            let Some(PgpPayload::Signed { inside, .. }) = &b.pgp else { panic!("{:?}", b.pgp) };
+            assert!(!b.text.as_deref().unwrap_or("").contains("pay me") || inside.as_ref().is_some_and(|i| i.text.as_deref() == Some("real words")), "shown as signed: {:?}", b.text);
+        }
+    }
+
     /// The boundary line of the signed part is also in another part, with the words that were really signed.
     #[test]
     fn signed_content_comes_from_the_signed_part_itself() {

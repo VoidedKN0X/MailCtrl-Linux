@@ -497,8 +497,12 @@ fn signed_part(p: &MessagePart<'_>, path: &str, boundary: &str) -> Option<Signed
     let content = signed_content(p.raw_body(), boundary)?;
     let mut kids = p.children();
     let first = kids.next()?;
-    let signature = kids.next()?.decoded().to_vec();
-    let inside = (!path.is_empty()).then(|| {
+    let sig = kids.next()?;
+    let sig_type = ctype_of(&sig);
+    let signature = sig.decoded().to_vec();
+    // The whole message is signed only when it is nothing but the signed content and its signature.
+    let more = kids.next().is_some() || (sig_type != "application/pgp-signature" && !is_signature_type(&sig_type));
+    let inside = (!path.is_empty() || more).then(|| {
         let c = collect_all(first, &child_path(path, 0));
         Box::new(Shown { text: c.text, html: c.html, attachments: c.attachments, inline_images: c.inline_images })
     });

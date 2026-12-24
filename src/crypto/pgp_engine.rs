@@ -270,8 +270,10 @@ pub struct Decrypted {
 
 /// A cleartext-signed text ("-----BEGIN PGP SIGNED MESSAGE-----"), as it reads and as it was signed.
 pub struct Cleartext {
-    /// The text with the armor lines taken out, for showing.
+    /// The signed text itself: all that may be shown as signed.
     pub shown: String,
+    /// The whole text with the armor lines taken out, when there is more than what was signed.
+    pub around: Option<String>,
     /// What was signed: the signed lines, trailing spaces removed, joined with CRLF.
     pub signed: Vec<u8>,
     pub signature: Vec<u8>,
@@ -1442,13 +1444,16 @@ pub fn parse_cleartext_raw(raw: &[u8], decode: &dyn Fn(&[u8]) -> String) -> Opti
     let after = join_bytes(&lines[sig_end + 1..], b"\n");
     let kept: Vec<&[u8]> =
         [&before[..], &middle[..], &after[..]].into_iter().filter(|s| !is_blank(s)).collect();
-    let mut shown = join_bytes(&kept, b"\n");
-    while shown.last() == Some(&b'\n') {
-        shown.pop();
-    }
-    let lead = shown.iter().take_while(|c| **c == b'\n').count();
-    shown.drain(..lead);
-    Some(Cleartext { shown: decode(&shown), signed, signature })
+    let text = |mut t: Vec<u8>| {
+        while t.last() == Some(&b'\n') {
+            t.pop();
+        }
+        let lead = t.iter().take_while(|c| **c == b'\n').count();
+        t.drain(..lead);
+        decode(&t)
+    };
+    let around = (!is_blank(&before) || !is_blank(&after)).then(|| text(join_bytes(&kept, b"\n")));
+    Some(Cleartext { shown: text(middle.clone()), around, signed, signature })
 }
 
 pub fn verify_cleartext(c: &Cleartext, certs: &dyn Fn(u64) -> Option<Key>) -> SigCheck {

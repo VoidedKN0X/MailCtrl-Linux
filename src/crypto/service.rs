@@ -154,13 +154,17 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
             match c {
                 Some(c) => {
                     let mut b = body.clone();
-                    b.text = Some(c.shown.clone());
+                    let sig = pe::verify_cleartext(&c, &lookup);
+                    // Text put around someone's signed text must not look signed by them.
+                    let partial = sig.status == pe::SigStatus::Valid && c.around.is_some();
+                    b.text = if partial { Some(c.shown) } else { c.around.or(Some(c.shown)) };
                     // The signature says nothing about an HTML version next to it.
                     b.html = None;
                     b.has_remote_content = false;
                     b.pgp = None;
                     let mut v = PgpView::of(b);
-                    v.signature = Some(pe::verify_cleartext(&c, &lookup));
+                    v.signature = Some(sig);
+                    v.partial = partial;
                     v
                 }
                 None => PgpView::of(body.clone()),
@@ -178,12 +182,16 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                     let clear = String::from_utf8_lossy(&inner).to_string();
                     // Signed in cleartext, then encrypted: check that signature too.
                     let c = pe::parse_cleartext(&clear);
+                    // Text around the signed text in there is only covered by a signature over all of it.
+                    let only_inner = v.signature.is_none() && c.as_ref().is_some_and(|c| c.around.is_some());
                     if v.signature.is_none() {
                         v.signature = c.as_ref().map(|c| pe::verify_cleartext(c, &lookup));
                     }
-                    let inner = c.as_ref().map(|c| c.shown.as_str()).unwrap_or(&clear);
+                    let valid = v.signature.as_ref().is_some_and(|s| s.status == pe::SigStatus::Valid);
+                    let cut = valid && only_inner;
+                    let inner = c.as_ref().map(|c| c.around.as_deref().filter(|_| !cut).unwrap_or(&c.shown)).unwrap_or(&clear);
                     // What stands around the block isn't covered by its signature.
-                    v.partial = v.signature.as_ref().is_some_and(|s| s.status == pe::SigStatus::Valid) && !text.replace(&block, "").trim().is_empty();
+                    v.partial = valid && (cut || !text.replace(&block, "").trim().is_empty());
                     let shown = if v.partial { inner.to_string() } else { text.replace(&block, inner) };
                     let mut b = body.clone();
                     b.text = Some(shown);

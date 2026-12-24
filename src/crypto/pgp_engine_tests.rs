@@ -219,8 +219,10 @@ fn cleartext_parsing() {
     let text = "Some text before\n-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nHello,\n- - a dash line\ntrailing   \n\nBye\n-----BEGIN PGP SIGNATURE-----\n\nAAAA\n-----END PGP SIGNATURE-----\nafter\n";
     let c = parse_cleartext(text).unwrap();
     assert_eq!(b"Hello,\r\n- a dash line\r\ntrailing\r\n\r\nBye".to_vec(), c.signed);
-    assert!(c.shown.starts_with("Some text before\nHello,\n- a dash line"));
-    assert!(c.shown.ends_with("Bye\nafter"));
+    let all = c.around.as_deref().unwrap();
+    assert!(all.starts_with("Some text before\nHello,\n- a dash line") && all.ends_with("Bye\nafter"));
+    // What wasn't signed is told apart from what was.
+    assert!(c.shown.starts_with("Hello,\n- a dash line") && c.shown.ends_with("Bye"), "{}", c.shown);
     assert!(!c.shown.contains("BEGIN PGP"));
     assert!(String::from_utf8(c.signature).unwrap().starts_with("-----BEGIN PGP SIGNATURE-----"));
     assert!(parse_cleartext("no armor here").is_none());
