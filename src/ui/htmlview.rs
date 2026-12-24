@@ -157,9 +157,8 @@ impl Tags {
             Align::Center => gtk::Justification::Center,
             Align::Right => gtk::Justification::Right,
         });
-        if s.pre {
-            tag.set_wrap_mode(gtk::WrapMode::Char);
-        }
+        // A word that is too long for the screen breaks without a hyphen: it would look like part of an address.
+        tag.set_insert_hyphens(false);
         if let Some(url) = &s.link {
             tag.set_foreground_rgba(Some(&accent(self.dark)));
             self.links.borrow_mut().insert(name.clone(), url.clone());
@@ -334,6 +333,9 @@ pub fn render_text(text: &str, on_link: Rc<dyn Fn(String)>) -> gtk::Widget {
     }
     let mut e = buf.end_iter();
     buf.insert(&mut e, &text[last..]);
+    let all = gtk::TextTag::builder().insert_hyphens(false).build();
+    buf.tag_table().add(&all);
+    buf.apply_tag(&all, &buf.start_iter(), &buf.end_iter());
     relayout(&tv);
     tv.upcast()
 }
