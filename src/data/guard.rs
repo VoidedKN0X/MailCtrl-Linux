@@ -234,8 +234,66 @@ pub struct Mark {
     pub on: bool,
     /// Wrong PINs in a row.
     pub failed: u32,
-    /// Milliseconds of wrong-PIN wait that were left when this was written.
+    /// Milliseconds of wrong-PIN wait left now.
     pub wait_ms: i64,
+}
+
+/// [Mark] as it is in the keyring: with the moment it was written, so a wait goes on while the app is
+/// closed and one that has run out doesn't begin again at the next start. (Releases from before this
+/// wrote no moment, and skip it when they read this one.)
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct StoredMark {
+    on: bool,
+    failed: u32,
+    /// Left at [at].
+    wait_ms: i64,
+    /// Milliseconds since the phone started, sleep included. Not the time of day: that can be changed.
+    at: i64,
+    /// Which start of the phone [at] counts from.
+    boot: String,
+}
+
+/// Milliseconds since the phone started (sleep included), and which start that was. When either
+/// can't be read there is no moment: (0, "").
+fn boot_clock() -> (i64, String) {
+    moment(std::fs::read_to_string("/proc/uptime").ok(), std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok())
+}
+
+fn moment(uptime: Option<String>, boot: Option<String>) -> (i64, String) {
+    let at = uptime.and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok()).map(|s| (s * 1000.0) as i64).filter(|at| *at > 0);
+    match (at, boot.map(|b| b.trim().to_string()).filter(|b| !b.is_empty())) {
+        (Some(at), Some(boot)) => (at, boot),
+        _ => (0, String::new()),
+    }
+}
+
+/// What is left of the wait, and whether the mark has to be written again. How long the phone was off
+/// can't be known, so after a restart of the phone (and for a mark without a moment) the wait is
+/// served once more in full, from now on; written again, it isn't once more at every start of the app.
+fn wait_left(s: &StoredMark, now: i64, boot: &str) -> (i64, bool) {
+    if s.wait_ms <= 0 {
+        return (0, false);
+    }
+    if boot.is_empty() || s.boot != boot || s.at <= 0 || now < s.at {
+        return (s.wait_ms, true);
+    }
+    let left = (s.wait_ms - (now - s.at)).max(0);
+    (left, left == 0)
+}
+
+/// For an app with its own way to the keyring: the bytes to store for `m`.
+pub fn mark_bytes(m: &Mark) -> Vec<u8> {
+    let (at, boot) = boot_clock();
+    serde_json::to_vec(&StoredMark { on: m.on, failed: m.failed, wait_ms: m.wait_ms, at, boot }).unwrap_or_default()
+}
+
+/// And what they say now. True: store it again ([mark_bytes]).
+pub fn mark_from(bytes: &[u8]) -> Option<(Mark, bool)> {
+    let s: StoredMark = serde_json::from_slice(bytes).ok()?;
+    let (now, boot) = boot_clock();
+    let (wait_ms, rewrite) = wait_left(&s, now, &boot);
+    Some((Mark { on: s.on, failed: s.failed, wait_ms }, rewrite))
 }
 
 const MARK: &str = "lock-mark";
@@ -244,11 +302,15 @@ const PEPPER: &str = "lock-pepper";
 /// Ok(None): the keyring has no mark for this app (no lock was ever set with this version).
 /// Err: the keyring didn't answer; go by the app's own files.
 pub fn mark_load(app_id: &str) -> Result<Option<Mark>, ()> {
-    Ok(kr_get(app_id, MARK)?.and_then(|b| serde_json::from_slice(&b).ok()))
+    let Some((m, rewrite)) = kr_get(app_id, MARK)?.and_then(|b| mark_from(&b)) else { return Ok(None) };
+    if rewrite {
+        mark_save(app_id, &m);
+    }
+    Ok(Some(m))
 }
 
 pub fn mark_save(app_id: &str, m: &Mark) -> bool {
-    kr_put(app_id, MARK, "App lock state", serde_json::to_vec(m).unwrap_or_default())
+    kr_put(app_id, MARK, "App lock state", mark_bytes(m))
 }
 
 /// The lock was turned off (with the PIN, or by "Forgot PIN?"). Call it before the app's own files
@@ -430,5 +492,72 @@ mod tests {
         let j = serde_json::to_vec(&m).unwrap();
         assert_eq!(serde_json::from_slice::<Mark>(&j).unwrap(), m);
         assert_eq!(serde_json::from_slice::<Mark>(b"{}").unwrap(), Mark::default());
+    }
+
+    fn stored(wait_ms: i64, at: i64, boot: &str) -> StoredMark {
+        StoredMark { on: true, failed: 5, wait_ms, at, boot: boot.into() }
+    }
+
+    #[test]
+    fn a_wait_goes_on_while_the_app_is_closed() {
+        let s = stored(30_000, 100_000, "a");
+        assert_eq!(wait_left(&s, 100_000, "a"), (30_000, false));
+        assert_eq!(wait_left(&s, 112_000, "a"), (18_000, false));
+        // Closing and opening again and again makes it neither shorter nor longer.
+        for t in (100_000..130_000).step_by(1_000) {
+            assert_eq!(wait_left(&s, t, "a").0, 130_000 - t);
+        }
+    }
+
+    #[test]
+    fn a_wait_that_ran_out_does_not_begin_again() {
+        let s = stored(30_000, 100_000, "a");
+        assert_eq!(wait_left(&s, 130_000, "a"), (0, true));
+        assert_eq!(wait_left(&s, 9_000_000, "a"), (0, true));
+        // Written again as over: also not after a restart of the phone.
+        assert_eq!(wait_left(&stored(0, 9_000_000, "a"), 5_000, "b"), (0, false));
+    }
+
+    #[test]
+    fn a_restart_of_the_phone_does_not_shorten_a_wait() {
+        let s = stored(30_000, 100_000, "a");
+        // Another start of the phone, whatever its clock says: in full, once.
+        for now in [0, 50_000, 100_000, 9_000_000] {
+            assert_eq!(wait_left(&s, now, "b"), (30_000, true));
+        }
+        let again = stored(30_000, 4_000, "b");
+        assert_eq!(wait_left(&again, 14_000, "b"), (20_000, false));
+        assert_eq!(wait_left(&again, 34_000, "b"), (0, true));
+        // A clock that ran back, or a start that can't be told apart.
+        assert_eq!(wait_left(&s, 99_999, "a"), (30_000, true));
+        assert_eq!(wait_left(&stored(30_000, 0, ""), 90_000, ""), (30_000, true));
+    }
+
+    #[test]
+    fn a_moment_that_could_not_be_read_ends_no_wait() {
+        let s = |t: &str| Some(t.to_string());
+        assert_eq!(moment(s("1234.56 99.0\n"), s("a-b-c\n")), (1_234_560, "a-b-c".into()));
+        for (up, boot) in [(None, s("a")), (s(""), s("a")), (s("x y"), s("a")), (s("0.00 0.00"), s("a")), (s("12.0 1.0"), None), (s("12.0 1.0"), s("\n"))] {
+            assert_eq!(moment(up, boot), (0, String::new()));
+        }
+        // Written without a moment: in full at the next start, also next to a real start of the phone.
+        assert_eq!(wait_left(&stored(30_000, 0, ""), 9_000_000, "a"), (30_000, true));
+        assert_eq!(wait_left(&stored(30_000, 0, "a"), 9_000_000, "a"), (30_000, true));
+        // Not readable now.
+        assert_eq!(wait_left(&stored(30_000, 100_000, "a"), 0, ""), (30_000, true));
+    }
+
+    #[test]
+    fn marks_of_other_releases() {
+        // From before the moment was kept: the wait once in full.
+        let (m, rewrite) = mark_from(br#"{"on":true,"failed":5,"wait_ms":30000}"#).unwrap();
+        assert_eq!((m, rewrite), (Mark { on: true, failed: 5, wait_ms: 30_000 }, true));
+        assert_eq!(mark_from(br#"{"on":true,"failed":2,"wait_ms":0}"#).unwrap(), (Mark { on: true, failed: 2, wait_ms: 0 }, false));
+        // An older release reads what this one writes.
+        let m = Mark { on: true, failed: 6, wait_ms: 60_000 };
+        assert_eq!(serde_json::from_slice::<Mark>(&mark_bytes(&m)).unwrap(), m);
+        let (back, rewrite) = mark_from(&mark_bytes(&m)).unwrap();
+        assert!(back.on && back.failed == 6 && !rewrite && (55_000..=60_000).contains(&back.wait_ms), "{back:?}");
+        assert!(mark_from(b"not json").is_none());
     }
 }
