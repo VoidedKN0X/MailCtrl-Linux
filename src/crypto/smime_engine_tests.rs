@@ -12,6 +12,7 @@ struct Fixture {
     dir: PathBuf,
 }
 
+/// One folder for all tests, which run at the same time: every test writes files of its own.
 impl Fixture {
     fn path(&self, name: &str) -> PathBuf {
         self.dir.join(name)
@@ -302,11 +303,11 @@ fn signs_and_verifies() {
 fn openssl_checks_our_signatures() {
     let f = fixture();
     for (name, id) in [("alice", f.alice()), ("ec", f.ec())] {
-        let sig = f.write(&format!("our-{name}.der"), &sign(MSG, &id).unwrap());
+        let sig = f.write(&format!("signed-{name}.der"), &sign(MSG, &id).unwrap());
         let sig = sig.to_str().unwrap();
         assert!(f.openssl(&["cms", "-verify", "-binary", "-inform", "DER", "-in", sig, "-content", "msg.txt", "-CAfile", "ca.pem", "-purpose", "smimesign", "-out", "/dev/null"]), "{name}");
         // And it's DER all the way: OpenSSL's re-encoding is identical.
-        let der = f.read(&format!("our-{name}.der"));
+        let der = f.read(&format!("signed-{name}.der"));
         let parsed = f.openssl(&["cms", "-cmsout", "-inform", "DER", "-in", sig, "-outform", "DER", "-out", &format!("re-{name}.der")]);
         assert!(parsed);
         assert_eq!(f.read(&format!("re-{name}.der")), der, "{name}: DER");
@@ -422,13 +423,7 @@ fn elliptic_curve_encryption() {
         assert_eq!(decrypt(&env, &[f.ec()]).unwrap_err(), SmimeFailure::NotForYou);
         f.write("our-ec.der", &env);
         for (k, c) in [(key.as_str(), pem.as_str()), ("alice.key", "alice.pem")] {
-            let args = ["cms", "-decrypt", "-binary", "-inform", "DER", "-in", "our-ec.der", "-recip", c, "-inkey", k, "-out", "our-ec.txt"];
-            if !f.openssl(&args) {
-                // What is needed to look into it elsewhere: the message (made up, like its keys) and whether it's always so.
-                let again = (0..20).filter(|_| f.openssl(&args)).count();
-                let same = f.read("our-ec.der") == env;
-                panic!("{curve}, {c}: openssl can't read ours; again: {again} of 20; the file is as written: {same}\n{}", hex::encode(&env));
-            }
+            ok(&["cms", "-decrypt", "-binary", "-inform", "DER", "-in", "our-ec.der", "-recip", c, "-inkey", k, "-out", "our-ec.txt"]);
             assert_eq!(f.read("our-ec.txt"), MSG);
         }
         // Theirs: the digest, the key wrap and the content cipher each in more than one kind, by key ID too.
