@@ -127,8 +127,10 @@ pub fn messages(account: &str, folder: &str) -> Vec<MessageHeader> {
     with_list(account, folder, |l| l.headers.clone())
 }
 
-pub fn unread(account: &str, folder: &str) -> usize {
-    with_list(account, folder, |l| l.headers.iter().filter(|h| !h.seen).count())
+/// Unread messages, without what is snoozed on this phone: the number next to a list says what the list shows.
+pub fn unread_shown(account: &str, folder: &str) -> usize {
+    let hidden = super::later::hidden();
+    with_list(account, folder, |l| l.headers.iter().filter(|h| !h.seen && !hidden.contains(&h.key())).count())
 }
 
 /// Every account's inbox together, newest first.
@@ -287,9 +289,9 @@ pub fn put_folders(account: &str, list: &[FolderInfo]) {
     crate::events::emit(crate::events::Event::Folders { account: account.into() });
 }
 
-/// Unread messages in every account's inbox, as cached.
+/// Unread messages in every account's inbox, as the lists show them.
 pub fn inbox_unread_by_account() -> HashMap<String, usize> {
-    crate::data::accounts::all().into_iter().map(|a| (a.id.clone(), unread(&a.id, "INBOX"))).collect()
+    crate::data::accounts::all().into_iter().map(|a| (a.id.clone(), unread_shown(&a.id, "INBOX"))).collect()
 }
 
 pub fn clear_account(account: &str) {

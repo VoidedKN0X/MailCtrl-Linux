@@ -110,6 +110,37 @@ pub async fn refresh_folders(account: &str) -> Result<Vec<FolderInfo>, MailError
     Ok(list)
 }
 
+/// Forgets what the phone has of [folder]: it has another name now, or is gone.
+fn forget_folder(account: &str, folder: &str) {
+    cache::clear_folder(account, folder);
+    crate::mail::store::clear_folder(account, folder);
+    crate::data::later::forget_snoozed(|z| z.account_id == account && z.folder == folder);
+}
+
+pub async fn create_folder(account: &str, parent: Option<&str>, name: &str) -> Result<(), MailError> {
+    client::create_folder(account, parent, name).await?;
+    refresh_folders(account).await.map(|_| ())
+}
+
+/// What still waits for the server is done first: it's about the folder under the name it has now.
+pub async fn rename_folder(account: &str, folder: &str, name: &str) -> Result<(), MailError> {
+    catch_up(account).await?;
+    let all = cache::folders(account);
+    let under: Vec<String> = all.iter().filter(|x| x.full_name == folder || all.iter().any(|p| p.full_name == folder && crate::mail::folder_rules::is_in(x, p))).map(|x| x.full_name.clone()).collect();
+    client::rename_folder(account, folder, name).await?;
+    for x in under {
+        forget_folder(account, &x);
+    }
+    refresh_folders(account).await.map(|_| ())
+}
+
+pub async fn delete_folder(account: &str, folder: &str, expected: u32) -> Result<(), MailError> {
+    catch_up(account).await?;
+    client::delete_folder(account, folder, expected).await?;
+    forget_folder(account, folder);
+    refresh_folders(account).await.map(|_| ())
+}
+
 fn groups(headers: &[MessageHeader]) -> Vec<(String, String, Vec<u32>)> {
     let mut m: Vec<(String, String, Vec<u32>)> = vec![];
     for h in headers {

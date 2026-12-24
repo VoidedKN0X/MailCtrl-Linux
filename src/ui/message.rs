@@ -354,6 +354,10 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
         out.push(banner("dialog-error-symbolic", true, t("OpenPGP problem"), Some(e), None));
     }
     if v.whole.is_some() && st.everything.get() {
+        if !v.good() {
+            out.push(banner("dialog-warning-symbolic", false, t("Not encrypted as a whole"), Some(t("Only a part of this message was encrypted. What you see now is all of it, also what anyone on the way could read or change.")), everything(st, t("Encrypted part only"), false)));
+            return out;
+        }
         out.push(banner("dialog-warning-symbolic", false, t("Not signed as a whole"), Some(t("Only a part of this message is signed. What you see now is all of it, also what nobody signed.")), everything(st, t("Signed part only"), false)));
         return out;
     }
@@ -432,7 +436,9 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
     if v.part_signed {
         out.push(banner("dialog-warning-symbolic", false, t("Not signed as a whole"), Some(t("Only a part of this message is signed. What you see now is all of it, also what nobody signed.")), None));
     }
-    if v.whole.is_some() {
+    if v.whole.is_some() && !v.good() {
+        out.push(banner("dialog-information-symbolic", false, t("Only the encrypted part is shown"), Some(t("There is more in this message that wasn't encrypted.")), everything(st, t("Show everything"), true)));
+    } else if v.whole.is_some() {
         out.push(banner("dialog-information-symbolic", false, t("Only the signed part is shown"), Some(t("There is more in this message that nobody signed.")), everything(st, t("Show everything"), true)));
     }
     out

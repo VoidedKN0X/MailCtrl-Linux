@@ -2,6 +2,7 @@
 pub mod compose;
 pub mod filters;
 pub mod fmt;
+pub mod folder_dialogs;
 pub mod folders;
 pub mod home;
 pub mod htmlview;

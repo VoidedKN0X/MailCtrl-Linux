@@ -32,7 +32,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             let all = accounts::all();
             let top = group(None, None);
             if all.len() > 1 && prefs::load().unified_inbox {
-                let unread: usize = all.iter().filter(|a| a.unified).map(|a| cache::unread(&a.id, "INBOX")).sum();
+                let unread: usize = all.iter().filter(|a| a.unified).map(|a| cache::unread_shown(&a.id, "INBOX")).sum();
                 let sub = if unread > 0 { plural(unread as i64, "{n} unread", "{n} unread", &[]) } else { t("Every account's inbox together, newest first").to_string() };
                 let w2 = w.clone();
                 top.add(&nav_row(t("All inboxes"), Some(&sub), Some("mailctrl-all-inbox-symbolic"), move || {
@@ -86,6 +86,10 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
                         r.add_css_class("dim-label");
                     }
                     g.add(&r);
+                }
+                if !folders.is_empty() {
+                    let (w3, id) = (w.clone(), a.id.clone());
+                    g.add(&action_row(t("New folder"), None, Some("list-add-symbolic"), move || crate::ui::folder_dialogs::create(&w3, &id, None)));
                 }
                 if let Some(p) = problems.borrow().get(&a.id) {
                     g.add(&row_tinted(p, None, "dialog-warning-symbolic", "error"));

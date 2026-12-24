@@ -150,6 +150,10 @@ fn only_what_is_signed_stands_under_signed_by() {
                 if is_signed(&v) {
                     bad.push(format!("{}: signed by an unknown key", c.name));
                 }
+                // Text around an encrypted part: left out, and that is said.
+                if c.name.starts_with("16") && (shown.contains(EVIL) || !v.whole.as_ref().is_some_and(|w| everything(w).contains(EVIL) && everything(w).contains(REAL))) {
+                    bad.push(format!("{}: text around the encrypted part: {shown}", c.name));
+                }
                 if c.more && !v.part_signed && !c.name.starts_with("16") {
                     bad.push(format!("{}: nothing says that only a part is signed", c.name));
                 }

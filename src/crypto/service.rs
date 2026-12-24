@@ -50,14 +50,15 @@ pub struct PgpView {
     pub unwrapped: bool,
     /// The decrypted inner message, so its attachments can be opened (memory only).
     pub inner: Option<Vec<u8>>,
-    /// The signature is for a part of the message only, and just that part is in [body]: this is everything.
+    /// Only the signed (or encrypted) part of the message is in [body]: this is everything.
     pub whole: Option<Box<MessageBody>>,
     /// The signature can't be checked, and it is for a part of the message only: all of it is in [body].
     pub part_signed: bool,
 }
 
 impl PgpView {
-    fn good(&self) -> bool {
+    /// A good signature: what [body] shows is exactly what it covers.
+    pub fn good(&self) -> bool {
         self.signature.as_ref().is_some_and(|s| s.status == pe::SigStatus::Valid) || self.smime_signature.as_ref().is_some_and(|s| s.status == SmimeSigStatus::Valid)
     }
 
@@ -83,9 +84,9 @@ impl PgpView {
         self.apart_from_outside()
     }
 
-    /// An encrypted and signed part with something around it: that is only shown with the whole message.
+    /// An encrypted (or signed) part with something around it: that is only shown with the whole message, and said.
     fn apart_from_outside(mut self) -> Self {
-        if let (true, Some(o)) = (self.good(), self.body.outside.take()) {
+        if let (true, Some(o)) = (self.good() || self.encrypted, self.body.outside.take()) {
             let mut all = self.whole.take().map_or_else(|| self.body.clone(), |w| *w);
             let pre = |t: &str| format!("<pre>{}</pre>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
             if all.html.is_some() || o.html.is_some() {
@@ -257,6 +258,9 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                 };
                 v.encrypted = true;
                 v.smime = true;
+                if v.whole.is_none() {
+                    v = v.apart_from_outside();
+                }
                 if v.inner.is_none() {
                     v.inner = Some(inner);
                 }

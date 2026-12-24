@@ -460,6 +460,34 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
     let problem = vbox(0);
     let mark_all = gtk::Button::builder().icon_name("mailctrl-done-all-symbolic").tooltip_text(t("Mark all as read")).css_classes(["flat"]).build();
     h.pack_end(&mark_all);
+    // A folder of your own: a folder in it, another name, or away with it.
+    if let Some(fo) = info.filter(|x| x.role == FolderRole::Other) {
+        let more = gtk::Button::builder().icon_name("view-more-symbolic").tooltip_text(t("More")).css_classes(["flat"]).build();
+        let (w, a) = (win.clone(), account.to_string());
+        more.connect_clicked(move |_| {
+            use crate::mail::folder_rules::{may_delete, may_rename};
+            use crate::ui::folder_dialogs as dialogs;
+            let all = cache::folders(&a);
+            // The page is about the old name, or about nothing.
+            let back: Rc<dyn Fn()> = {
+                let w = w.clone();
+                Rc::new(move || w.pop())
+            };
+            let mut acts: Vec<(&str, &str, Rc<dyn Fn()>)> = vec![];
+            let (w2, a2, f2) = (w.clone(), a.clone(), fo.clone());
+            acts.push(("list-add-symbolic", t("New folder in this one"), Rc::new(move || dialogs::create(&w2, &a2, Some(&f2)))));
+            if may_rename(&fo, &all) {
+                let (w2, a2, f2, b) = (w.clone(), a.clone(), fo.clone(), back.clone());
+                acts.push(("document-edit-symbolic", t("Rename folder"), Rc::new(move || dialogs::rename(&w2, &a2, &f2, b.clone()))));
+            }
+            if may_delete(&fo, &all) {
+                let (w2, a2, f2, b) = (w.clone(), a.clone(), fo.clone(), back.clone());
+                acts.push(("user-trash-symbolic", t("Delete folder"), Rc::new(move || dialogs::delete(&w2, &a2, &f2, b.clone()))));
+            }
+            crate::ui::list::action_sheet(&w, &fo.name, None, acts);
+        });
+        h.pack_end(&more);
+    }
     let empty_btn = gtk::Button::builder().icon_name("mailctrl-delete-sweep-symbolic").tooltip_text(t("Empty folder")).css_classes(["flat"]).visible(false).build();
     h.pack_end(&empty_btn);
     let (a, f) = (account.to_string(), folder.to_string());

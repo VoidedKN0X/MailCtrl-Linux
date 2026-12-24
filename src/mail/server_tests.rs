@@ -250,6 +250,57 @@ fn folders() {
 
 // ------------------------------------------------------------------ 3. messages
 
+/// Making, renaming and deleting folders of your own; the standard ones and what is in them are safe.
+#[test]
+#[ignore]
+fn own_folders() {
+    run(async {
+        let mut i = wipe("A").await;
+        let a = account("A");
+        crate::actions::refresh_folders(&a.id).await.unwrap();
+        let has = |n: &str| cache::folders(&a.id).iter().any(|f| f.full_name == encode_mutf7(n));
+        let count = |n: &str| cache::folders(&a.id).iter().find(|f| f.full_name == encode_mutf7(n)).map(|f| f.total);
+        // Made, also with other letters and inside another one, and not twice.
+        crate::actions::create_folder(&a.id, None, "Größe & Maß").await.unwrap();
+        let g = encode_mutf7("Größe & Maß");
+        crate::actions::create_folder(&a.id, Some(&g), "Été").await.unwrap();
+        assert!(has("Größe & Maß") && has("Größe & Maß/Été"), "{:?}", cache::folders(&a.id));
+        assert!(crate::actions::create_folder(&a.id, None, "Größe & Maß").await.is_err(), "a second one with the same name");
+        assert!(crate::actions::create_folder(&a.id, None, "Trash bin 2").await.is_ok());
+        // Another name: the folder in it and its mail come along.
+        let deep = encode_mutf7("Größe & Maß/Été");
+        fill(&mut i, &deep, 1, 3).await;
+        crate::actions::refresh(&a.id, &deep).await.unwrap();
+        assert!(crate::actions::rename_folder(&a.id, &g, "Trash bin 2").await.is_err(), "a name that's in use");
+        assert!(has("Größe & Maß"));
+        crate::actions::rename_folder(&a.id, &g, "Garden").await.unwrap();
+        assert!(!has("Größe & Maß") && has("Garden") && count("Garden/Été") == Some(3), "{:?}", cache::folders(&a.id));
+        assert!(cache::messages(&a.id, &deep).is_empty(), "the list under the old name");
+        let now = encode_mutf7("Garden/Été");
+        crate::actions::refresh(&a.id, &now).await.unwrap();
+        assert_eq!(cache::messages(&a.id, &now).len(), 3);
+        // A folder with a folder in it, and standard ones, are refused, whatever the page thought.
+        assert!(crate::actions::delete_folder(&a.id, "Garden", 9).await.is_err());
+        for n in ["INBOX", &name("Sent"), &name("Trash"), &name("Junk"), &name("Drafts")] {
+            assert!(crate::actions::delete_folder(&a.id, n, 999).await.is_err(), "delete {n}");
+            assert!(crate::actions::rename_folder(&a.id, n, "Other").await.is_err(), "rename {n}");
+        }
+        // More mail than you were told: nothing happens.
+        assert_eq!(client::count_in(&a.id, &now).await.unwrap(), 3);
+        fill(&mut i, &now, 4, 1).await;
+        assert!(crate::actions::delete_folder(&a.id, &now, 3).await.is_err());
+        i.unselect().await;
+        assert_eq!(i.status(&now).await.unwrap().0, 4);
+        // Told again: the mail is in Trash, the folder is gone.
+        crate::actions::delete_folder(&a.id, &now, 4).await.unwrap();
+        assert!(!has("Garden/Été") && has("Garden"));
+        assert_eq!(count(&name("Trash")), Some(4));
+        crate::actions::delete_folder(&a.id, "Garden", 0).await.unwrap();
+        assert!(!has("Garden") && crate::actions::delete_folder(&a.id, "Garden", 0).await.is_err(), "already gone");
+        i.logout().await;
+    });
+}
+
 #[test]
 #[ignore]
 fn sync_follows_another_program() {

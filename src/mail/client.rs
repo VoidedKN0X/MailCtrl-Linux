@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::imap::{Fetched, Imap, Part, uid_set};
+use super::imap::{Fetched, Imap, Part, quote, uid_set};
 use super::smtp::Smtp;
 use super::{Attachment, FolderInfo, FolderRole, MailError, MessageBody, MessageHeader, OutgoingMessage, Security, has_control_chars, mime};
 use crate::data::accounts::{self, Account};
@@ -242,14 +242,7 @@ fn role_of(name: &str, attrs: &[String], delim: Option<&str>) -> FolderRole {
         Some(d) if !d.is_empty() => name.rsplit(d).next().unwrap_or(name),
         _ => name,
     };
-    match super::decode_mutf7(leaf).to_lowercase().as_str() {
-        "sent" | "sent items" | "sent mail" | "sent messages" | "verzonden" | "verzonden items" | "gesendet" | "envoyés" => FolderRole::Sent,
-        "drafts" | "draft" | "concepten" | "entwürfe" | "brouillons" => FolderRole::Drafts,
-        "trash" | "deleted" | "deleted items" | "deleted messages" | "bin" | "prullenbak" | "papierkorb" | "corbeille" => FolderRole::Trash,
-        "junk" | "spam" | "junk e-mail" | "ongewenst" => FolderRole::Junk,
-        "archive" | "archives" | "archief" | "archiv" => FolderRole::Archive,
-        _ => FolderRole::Other,
-    }
+    super::folder_rules::role_of_name(&super::decode_mutf7(leaf))
 }
 
 async fn list_folders(imap: &mut Imap) -> Result<Vec<FolderInfo>, MailError> {
@@ -309,6 +302,112 @@ pub async fn folders(account_id: &str) -> Result<Vec<FolderInfo>, MailError> {
         }
     }
     Ok(list)
+}
+
+/// Makes a folder [name] in [parent] (None: at the top).
+pub async fn create_folder(account_id: &str, parent: Option<&str>, name: &str) -> Result<(), MailError> {
+    let mut tried = false;
+    crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        imap.unselect().await;
+        let all = imap.list().await?;
+        let delim = all.iter().find_map(|e| e.delimiter.clone()).unwrap_or_else(|| "/".into());
+        // Some servers keep all your folders under Inbox ("INBOX.Sent").
+        let inbox = format!("INBOX{delim}");
+        let others: Vec<_> = all.iter().filter(|e| !e.name.eq_ignore_ascii_case("INBOX")).collect();
+        let top = if !others.is_empty() && others.iter().all(|e| e.name.starts_with(&inbox)) { inbox } else { String::new() };
+        let full = parent.map(|p| format!("{p}{delim}")).unwrap_or(top) + &super::encode_mutf7(name.trim());
+        if all.iter().any(|e| e.name == full) {
+            // Made already, and the connection broke before the answer.
+            return if tried { Ok(()) } else { Err(MailError::other(t("There is a folder with that name already"))) };
+        }
+        tried = true;
+        imap.command(&format!("CREATE {}", quote(&full))).await?;
+        // Other mail programs may show only folders that are subscribed to.
+        if let Err(e) = imap.command(&format!("SUBSCRIBE {}", quote(&full))).await {
+            if e.is_net() {
+                return Err(e);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// [folder] as the server has it now, when it's one of your own: the rules are checked again on the server's list.
+async fn own(imap: &mut Imap, folder: &str, allowed: fn(&FolderInfo, &[FolderInfo]) -> bool) -> Result<Option<FolderInfo>, MailError> {
+    let all = list_folders(imap).await?;
+    match all.iter().find(|f| f.full_name == folder) {
+        None => Ok(None),
+        Some(f) if allowed(f, &all) => Ok(Some(f.clone())),
+        Some(_) => Err(MailError::other(t("Standard folders and folders with other folders in them stay as they are."))),
+    }
+}
+
+fn folder_gone() -> MailError {
+    MailError::other(t("That folder isn't on the server any more. Refresh the list."))
+}
+
+fn folder_changed() -> MailError {
+    MailError::other(t("The folder isn't as it was when you were asked: there is other mail in it now. Nothing was deleted; look at it again."))
+}
+
+pub async fn rename_folder(account_id: &str, folder: &str, name: &str) -> Result<(), MailError> {
+    let mut tried = false;
+    crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        let Some(f) = own(imap, folder, super::folder_rules::may_rename).await? else {
+            return if tried { Ok(()) } else { Err(folder_gone()) };
+        };
+        let to = format!("{}{}", &folder[..folder.len() - super::encode_mutf7(&f.name).len()], super::encode_mutf7(name.trim()));
+        if imap.list().await?.iter().any(|e| e.name == to) {
+            return Err(MailError::other(t("There is a folder with that name already")));
+        }
+        tried = true;
+        imap.command(&format!("RENAME {} {}", quote(folder), quote(&to))).await?;
+        for c in [format!("SUBSCRIBE {}", quote(&to)), format!("UNSUBSCRIBE {}", quote(folder))] {
+            let _ = imap.command(&c).await;
+        }
+        Ok(())
+    })
+}
+
+/// Deletes a folder of your own. Messages in it go to Trash first, and the folder only goes once it's empty, so no
+/// message is ever deleted by this. [expected]: how many messages you were told are in it; when there are more by
+/// now, nothing happens.
+pub async fn delete_folder(account_id: &str, folder: &str, expected: u32) -> Result<(), MailError> {
+    let mut tried = false;
+    crate::with_imap!(account_id, Lane::User, |a, imap| {
+        if own(imap, folder, super::folder_rules::may_delete).await?.is_none() {
+            return if tried { Ok(()) } else { Err(folder_gone()) };
+        }
+        let n = imap.select_now(folder, true).await?.exists;
+        if n > expected {
+            return Err(folder_changed());
+        }
+        if n > 0 {
+            let Some(trash) = a.trash_folder.clone() else {
+                return Err(MailError::other(t("This account has no Trash folder to put its messages in. Move or delete them first.")));
+            };
+            let uids = imap.uid_search("ALL").await?;
+            imap.uid_move(&uid_set(&uids), &trash).await?;
+        }
+        imap.unselect().await;
+        if imap.status(folder).await?.0 != 0 {
+            return Err(folder_changed());
+        }
+        tried = true;
+        imap.command(&format!("DELETE {}", quote(folder))).await?;
+        let _ = imap.command(&format!("UNSUBSCRIBE {}", quote(folder))).await;
+        Ok(())
+    })?;
+    super::store::clear_folder(account_id, folder);
+    Ok(())
+}
+
+/// How many messages the server has in [folder] right now.
+pub async fn count_in(account_id: &str, folder: &str) -> Result<u32, MailError> {
+    crate::with_imap!(account_id, Lane::Sync, |_, imap| {
+        imap.unselect().await;
+        Ok(imap.status(folder).await?.0)
+    })
 }
 
 /// Signs in to both servers with [password] and finds the special folders (adding or changing an account).
