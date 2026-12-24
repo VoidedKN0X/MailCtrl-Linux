@@ -248,6 +248,8 @@ fn crypt(st: &Rc<State>) {
         }
         let locked = v.locked.clone();
         st2.view.replace(Some(v));
+        // (After a key was opened too: what else stands in the message is only shown when asked for.)
+        st2.everything.set(false);
         remember(&st2);
         show(&st2);
         // For checking on a device: MAILCTRL_PASSPHRASE unlocks the key by itself.
@@ -454,10 +456,6 @@ fn everything<'a>(st: &Rc<State>, text: &'a str, on: bool) -> Option<(&'a str, R
     Some((text, Rc::new(move || {
         st.everything.set(on);
         remember(&st);
-        // The button is gone after this; the focus would go to the subject and put a text cursor in it.
-        if let Some(r) = st.content.root() {
-            r.set_focus(None::<&gtk::Widget>);
-        }
         show(&st);
     })))
 }
@@ -507,6 +505,16 @@ pub fn link_dialog(win: &Window, url: &str, account: Option<String>) {
     d.present(Some(win.widget()));
 }
 
+/// When the button that had the focus goes, the focus goes to the first text and puts a text cursor in it: not here.
+/// [untouched]: only when it is on a text of which nothing is selected.
+fn no_text_cursor(c: &gtk::Box, untouched: bool) {
+    let Some(r) = c.root() else { return };
+    let Some(f) = r.focus().filter(|f| f.is_ancestor(c)) else { return };
+    if !untouched || f.downcast_ref::<gtk::Label>().is_some_and(|l| l.selection_bounds().is_none()) {
+        r.set_focus(None::<&gtk::Widget>);
+    }
+}
+
 fn show(st: &Rc<State>) {
     let Some(orig) = st.body.borrow().clone() else { return };
     let view = st.view.borrow().clone();
@@ -523,7 +531,11 @@ fn show(st: &Rc<State>) {
     };
     let h = body.h().clone();
     let c = &st.content;
+    no_text_cursor(c, false);
     clear(c);
+    // Once more when a dialog that is closing now (a passphrase) has given the focus back.
+    let c2 = c.clone();
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || no_text_cursor(&c2, true));
     c.append(&subject_label(&h));
     let st2 = st.clone();
     c.append(&sender_row(&h, Some(Rc::new(move || {
