@@ -385,7 +385,7 @@ fn renumbered_folder() {
         assert!(client::open(&a.id, "Work", h.uid, false, None).await.unwrap().text.unwrap().contains("number 1."), "the copy on the phone");
         assert!(client::open_in_parts(&a.id, "Work", &h).await.is_err());
         assert!(client::set_flag(&a.id, "Work", &[h.uid], "\\Seen", true).await.is_err());
-        assert!(client::delete(&a.id, "Work", &[h.uid]).await.is_err());
+        assert!(client::delete(&a.id, "Work", &[h.uid], false).await.is_err());
         o.unselect().await;
         assert_eq!(o.status("Work").await.unwrap(), (3, 3));
         crate::actions::refresh(&a.id, "Work").await.unwrap();
@@ -823,17 +823,19 @@ struct Snip {
     port: u16,
     rule: Arc<Mutex<Option<(&'static str, Cut)>>>,
     down: Arc<std::sync::atomic::AtomicBool>,
+    /// As a server without MOVE.
+    old: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Snip {
     async fn new(to: u16) -> Snip {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let s = Snip { port: l.local_addr().unwrap().port(), rule: Default::default(), down: Default::default() };
-        let (rule, down, host) = (s.rule.clone(), s.down.clone(), env("HOST"));
+        let s = Snip { port: l.local_addr().unwrap().port(), rule: Default::default(), down: Default::default(), old: Default::default() };
+        let (rule, down, old, host) = (s.rule.clone(), s.down.clone(), s.old.clone(), env("HOST"));
         tokio::spawn(async move {
             while let Ok((c, _)) = l.accept().await {
-                let (rule, down, host) = (rule.clone(), down.clone(), host.clone());
+                let (rule, down, old, host) = (rule.clone(), down.clone(), old.clone(), host.clone());
                 tokio::spawn(async move {
                     if down.load(Ordering::SeqCst) {
                         return;
@@ -864,6 +866,11 @@ impl Snip {
                                 let c = b"COMPRESS=DEFLATE";
                                 if let Some(i) = back[..n].windows(c.len()).position(|w| w == c) {
                                     back[i] = b'X';
+                                }
+                                if old.load(Ordering::SeqCst) {
+                                    while let Some(i) = back[..n].windows(6).position(|w| w == b" MOVE " || w == b" MOVE]") {
+                                        back[i + 1] = b'X';
+                                    }
                                 }
                                 if cw.write_all(&back[..n]).await.is_err() { return }
                             }
@@ -935,6 +942,32 @@ fn cut_while_changing() {
             }
             wipe("A").await;
         }
+    });
+}
+
+/// A server that can only copy and delete: cut after the copy, there's still only one.
+#[test]
+#[ignore]
+fn moved_once_without_move() {
+    run(async {
+        let mut o = wipe("A").await;
+        let Some((a, snip)) = snipped("A").await else { return };
+        snip.old.store(true, Ordering::SeqCst);
+        client::close(&a.id);
+        for (n, (at, how)) in [("UID COPY", Cut::Before), ("UID COPY", Cut::After), ("Deleted", Cut::Before), ("Deleted", Cut::After), ("EXPUNGE", Cut::After)].into_iter().enumerate() {
+            fill(&mut o, INBOX, n as u32 * 2 + 1, 2).await;
+            crate::actions::refresh(&a.id, INBOX).await.unwrap();
+            let hs = cache::messages(&a.id, INBOX);
+            assert_eq!(hs.len(), 2, "{at} {how:?}");
+            snip.at(at, how);
+            crate::actions::archive(hs).await.unwrap();
+            assert!(snip.used(), "{at} {how:?}");
+            // On a fresh connection it isn't tried again at once, but kept for later.
+            crate::actions::catch_up(&a.id).await.unwrap();
+            o.unselect().await;
+            assert_eq!((o.status(INBOX).await.unwrap().0, o.status("Archive").await.unwrap().0), (0, n as u32 * 2 + 2), "{at} {how:?}");
+        }
+        o.logout().await;
     });
 }
 

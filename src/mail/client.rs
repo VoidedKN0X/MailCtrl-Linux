@@ -1060,27 +1060,53 @@ fn forget_kept(account_id: &str, folder: &str, uids: &[u32]) {
     super::store::remove(account_id, folder, uids);
 }
 
-/// Moves messages to another folder of the same account.
-pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str) -> Result<(), MailError> {
+/// Moving on a server that can only copy and delete. [tried]: it may have been half done before, so what [target] has
+/// already isn't copied again.
+async fn move_by_copy(imap: &mut Imap, folder: &str, uids: &[u32], target: &str, tried: bool) -> Result<(), MailError> {
+    let mut copy = uids.to_vec();
+    if tried {
+        copy.clear();
+        for m in imap.uid_fetch(&uid_set(uids), "UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)]").await? {
+            let id = m.header.as_deref().and_then(|h| mime::header_fields(h).message_id);
+            if let (Some(uid), false) = (m.uid, has_copy(imap, target, id.as_deref()).await?) {
+                copy.push(uid);
+            }
+            imap.select(folder, true).await?;
+        }
+    }
+    if !copy.is_empty() {
+        imap.command(&format!("UID COPY {} {}", uid_set(&copy), quote(target))).await?;
+    }
+    imap.uid_store(&uid_set(uids), "\\Deleted", true).await?;
+    imap.expunge(&uid_set(uids)).await
+}
+
+/// Moves messages to another folder of the same account. [again]: it was tried before, and may have been half done.
+pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str, again: bool) -> Result<(), MailError> {
     if uids.is_empty() || folder == target {
         return Ok(());
     }
+    let mut tried = again;
     crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, true, uids).await?;
         same_numbering(account_id, folder, imap)?;
-        imap.uid_move(&uid_set(uids), target).await
+        if imap.has("MOVE") {
+            return imap.uid_move(&uid_set(uids), target).await;
+        }
+        let before = std::mem::replace(&mut tried, true);
+        move_by_copy(imap, folder, uids, target, before).await
     })?;
     forget_kept(account_id, folder, uids);
     Ok(())
 }
 
 /// Deletes messages: to the Trash folder, or for good when they're already there (or there is no Trash).
-pub async fn delete(account_id: &str, folder: &str, uids: &[u32]) -> Result<(), MailError> {
+pub async fn delete(account_id: &str, folder: &str, uids: &[u32], again: bool) -> Result<(), MailError> {
     if uids.is_empty() {
         return Ok(());
     }
     if let Some(trash) = accounts::get(account_id).and_then(|a| a.trash_folder).filter(|t| t != folder) {
-        return move_to(account_id, folder, uids, &trash).await;
+        return move_to(account_id, folder, uids, &trash, again).await;
     }
     crate::with_imap!(account_id, Lane::User, |_, imap| {
         imap.select_for(folder, true, uids).await?;

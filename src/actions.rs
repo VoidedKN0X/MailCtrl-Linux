@@ -157,7 +157,7 @@ fn groups(headers: &[MessageHeader]) -> Vec<(String, String, Vec<u32>)> {
 async fn change(account: &str, folder: &str, uids: Vec<u32>, what: What) -> Result<(), MailError> {
     let c = Change { account: account.into(), folder: folder.into(), validity: cache::validity(account, folder), uids, what };
     let r = match catch_up(account).await {
-        Ok(()) => apply(&c).await,
+        Ok(()) => apply(&c, false).await,
         Err(e) => Err(e),
     };
     match r {
@@ -170,11 +170,12 @@ async fn change(account: &str, folder: &str, uids: Vec<u32>, what: What) -> Resu
     }
 }
 
-async fn apply(c: &Change) -> Result<(), MailError> {
+/// [again]: it may have been (half) done before.
+async fn apply(c: &Change, again: bool) -> Result<(), MailError> {
     match &c.what {
         What::Flag { flag, on } => client::set_flag(&c.account, &c.folder, &c.uids, flag, *on).await,
-        What::Move { target } => client::move_to(&c.account, &c.folder, &c.uids, target).await,
-        What::Delete => client::delete(&c.account, &c.folder, &c.uids).await,
+        What::Move { target } => client::move_to(&c.account, &c.folder, &c.uids, target, again).await,
+        What::Delete => client::delete(&c.account, &c.folder, &c.uids, again).await,
     }
 }
 
@@ -188,7 +189,7 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
     let _one = CATCHING_UP.lock().await;
     for c in pending::of(account) {
         let r = match client::validity(account, &c.folder).await {
-            Ok(v) if v == c.validity => apply(&c).await,
+            Ok(v) if v == c.validity => apply(&c, true).await,
             Ok(_) => Ok(()),
             Err(e) => Err(e),
         };
