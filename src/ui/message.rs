@@ -347,7 +347,8 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
             ));
         } else if let Some(e) = &v.error {
             out.push(banner("channel-secure-symbolic", true, t("Encrypted"), Some(e), None));
-        } else {
+        } else if !(v.part_encrypted && v.whole.is_some() && st.everything.get()) {
+            // (With what stood around it on screen too, "only you can read it" isn't true of all of it.)
             out.push(banner("channel-secure-symbolic", false, t("Encrypted"), Some(if v.smime { t("Decrypted with your S/MIME certificate. The subject was not encrypted.") } else { t("Decrypted on this phone. Only you and the recipients can read it.") }), None));
         }
     } else if let Some(e) = &v.error {
@@ -357,6 +358,9 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
         if !v.good() {
             out.push(banner("dialog-warning-symbolic", false, t("Not encrypted as a whole"), Some(t("Only a part of this message was encrypted. What you see now is all of it, also what anyone on the way could read or change.")), everything(st, t("Encrypted part only"), false)));
             return out;
+        }
+        if v.part_encrypted {
+            out.push(banner("dialog-warning-symbolic", false, t("Not encrypted as a whole"), Some(t("Only a part of this message was encrypted. What you see now is all of it, also what anyone on the way could read or change.")), None));
         }
         out.push(banner("dialog-warning-symbolic", false, t("Not signed as a whole"), Some(t("Only a part of this message is signed. What you see now is all of it, also what nobody signed.")), everything(st, t("Signed part only"), false)));
         return out;

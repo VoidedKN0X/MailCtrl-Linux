@@ -242,6 +242,9 @@ fn what_stands_around_an_encrypted_part_is_said() {
             if more != rest.is_some() || rest.as_ref().is_some_and(|r| !r.contains(EVIL) || opened && !r.contains(REAL)) {
                 bad.push(format!("{state}, {name}: everything: {rest:?}"));
             }
+            if v.part_encrypted != (more && v.encrypted && !name.starts_with("S/MIME, signed inside with")) {
+                bad.push(format!("{state}, {name}: encrypted in part: {}", v.part_encrypted));
+            }
             if v.whole.is_some_and(|w| w.attachments.iter().any(|a| a.name.starts_with("smime") || a.name.starts_with("encrypted"))) {
                 bad.push(format!("{state}, {name}: the encrypted part as a file"));
             }

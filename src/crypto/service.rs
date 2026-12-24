@@ -54,6 +54,8 @@ pub struct PgpView {
     pub whole: Option<Box<MessageBody>>,
     /// The signature can't be checked, and it is for a part of the message only: all of it is in [body].
     pub part_signed: bool,
+    /// [whole] has something that wasn't encrypted, next to what was.
+    pub part_encrypted: bool,
 }
 
 impl PgpView {
@@ -111,7 +113,7 @@ impl PgpView {
     }
 
     fn of(body: MessageBody) -> Self {
-        Self { body, encrypted: false, signature: None, locked: None, error: None, smime: false, smime_signature: None, unwrapped: false, inner: None, whole: None, part_signed: false }
+        Self { body, encrypted: false, signature: None, locked: None, error: None, smime: false, smime_signature: None, unwrapped: false, inner: None, whole: None, part_signed: false, part_encrypted: false }
     }
 }
 
@@ -176,6 +178,12 @@ fn lookup(id: u64) -> Option<pe::Key> {
 
 /// Decrypts and checks [body] as far as it can. [key]: a key opened just now for this message.
 pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
+    let mut v = open(body, key);
+    v.part_encrypted = v.encrypted && v.whole.is_some() && (v.part_encrypted || body.outside.is_some());
+    v
+}
+
+fn open(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
     let Some(p) = body.pgp.clone() else { return PgpView::of(body.clone()) };
     let mut plain = body.clone();
     plain.pgp = None;
@@ -220,6 +228,7 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
             let around = mime::Shown { text: (!rest.is_empty()).then_some(rest), html, attachments: std::mem::take(&mut only.attachments), inline_images: std::mem::take(&mut only.inline_images) };
             only.outside = (around.text.is_some() || around.html.is_some() || !around.attachments.is_empty()).then(|| Box::new(around));
             (only.text, only.html, only.has_remote_content, only.pgp) = (None, None, false, None);
+            let part = only.outside.is_some();
             let mut v = decrypt(&only, block.as_bytes(), key, true);
             if v.error.is_none() && v.locked.is_none() {
                 if let Some(inner) = v.inner.take() {
@@ -238,6 +247,7 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                     v = v.only_signed_text(signed);
                 }
             }
+            v.part_encrypted = part;
             v
         }
         PgpPayload::SmimeSigned { content, signature, inside } => {
