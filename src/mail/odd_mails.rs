@@ -186,6 +186,19 @@ mod signed {
     const SIGNED: &str = "Content-Type: multipart/signed; boundary=s; protocol=\"application/pgp-signature\"\r\n\r\n--s\r\nContent-Type: text/plain\r\n\r\nreal words\r\n--s\r\nContent-Type: application/pgp-signature\r\n\r\nsig\r\n--s--\r\n";
 
     /// Someone's signed message with other text put before it: the signature must not cover that text.
+    /// A picture stays off the list of files only when the text shows it.
+    #[test]
+    fn a_picture_no_text_shows_is_listed() {
+        let picture = |id: &str| format!("--r\r\nContent-Type: image/png; name=\"{id}.png\"\r\nContent-ID: <{id}>\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n");
+        let files = |kind: &str, text: &str| {
+            let b = open(&format!("MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=r\r\n\r\n--r\r\nContent-Type: {kind}\r\n\r\n{text}\r\n{}{}--r--\r\n", picture("one@x"), picture("two@x")));
+            b.files(b.html.as_deref().map(crate::mail::html_doc::convert).as_ref()).into_iter().map(|a| a.name).collect::<Vec<_>>()
+        };
+        assert_eq!(files("text/html", "<p>Look: <img src=\"cid:one%40x\"></p>"), ["two@x.png"]);
+        assert!(files("text/html", "<img src='cid:one@x'><img src=CID:two@x>").is_empty());
+        assert_eq!(files("text/plain", "Two pictures"), ["one@x.png", "two@x.png"]);
+    }
+
     #[test]
     fn text_around_a_signed_part_is_told_apart() {
         let b = open(&format!("From: bob@example.org\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n--m\r\nContent-Type: text/html\r\n\r\n<p>pay me</p>\r\n--m\r\n{SIGNED}\r\n--m--\r\n"));

@@ -602,20 +602,20 @@ fn show(st: &Rc<State>) {
         Rc::new(move |u: String| link_dialog(&w, &u, Some(a.clone())))
     };
     let dark_mode = adw::StyleManager::default().is_dark();
-    if let Some(html) = &body.html {
+    let doc = body.html.as_deref().map(crate::mail::html_doc::convert);
+    if let Some(doc) = &doc {
         let p = prefs::load();
         let dark = p.dark_messages && !st.original_colours.get() && dark_mode;
-        let doc = crate::mail::html_doc::convert(html);
         // The page's margins (20 and 4 on either side): a wider picture would push the page off the screen.
         let width = st.win.widget().width().clamp(300, 680) - 48;
         let opts = crate::ui::htmlview::RenderOpts { dark, remote: st.remote.get(), inline_images: body.inline_images.clone() };
-        c.append(&crate::ui::htmlview::render(&doc, &opts, width, on_link));
+        c.append(&crate::ui::htmlview::render(doc, &opts, width, on_link));
     } else {
         let text = body.text.clone().unwrap_or_default();
         let w = crate::ui::htmlview::render_text(text.trim_end(), on_link);
         c.append(&w);
     }
-    let files: Vec<Attachment> = body.attachments.iter().filter(|a| !(a.is_inline && a.content_id.as_ref().is_some_and(|cid| body.inline_images.contains_key(cid)))).cloned().collect();
+    let files: Vec<Attachment> = body.files(doc.as_ref());
     if !files.is_empty() {
         c.append(&gtk::Label::builder().label(plural(files.len() as i64, "{n} attachment", "{n} attachments", &[]).to_uppercase()).css_classes(["section-label"]).xalign(0.0).margin_top(8).build());
         for a in files {

@@ -189,6 +189,15 @@ impl MessageBody {
     pub fn h(&self) -> &MessageHeader {
         self.header.as_ref().expect("message header")
     }
+
+    /// What is listed under the message: every attachment, except the pictures its HTML ([doc]) really shows.
+    pub fn files(&self, doc: Option<&html_doc::Doc>) -> Vec<Attachment> {
+        let shown: std::collections::HashSet<&str> = doc.iter().flat_map(|d| &d.items).filter_map(|i| match i {
+            html_doc::Item::Image { src: html_doc::ImageSrc::Cid(id), .. } if self.inline_images.contains_key(id) => Some(id.as_str()),
+            _ => None,
+        }).collect();
+        self.attachments.iter().filter(|a| !(a.is_inline && a.content_id.as_deref().is_some_and(|c| shown.contains(c)))).cloned().collect()
+    }
 }
 
 /// OpenPGP or S/MIME in a received message, as found when it was opened.

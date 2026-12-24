@@ -250,7 +250,7 @@ fn reply_start(a: &accounts::Account, original: &MessageBody, kind: ReplyKind, f
             account: a.id.clone(),
             subject: prefixed(&without_control_chars(&h.subject), "Fwd: ", &["fwd:", "fw:"]),
             body: format!("{signature}{head}{quoted_text}"),
-            forwarded: original.attachments.iter().filter(|x| !(x.is_inline && x.content_id.as_ref().is_some_and(|c| original.inline_images.contains_key(c)))).cloned().collect(),
+            forwarded: original.files(original.html.as_deref().map(crate::mail::html_doc::convert).as_ref()),
             forward_folder: Some(folder.to_string()),
             forward_uid: Some(uid),
             encrypt: secure,

@@ -120,7 +120,7 @@ fn open(raw: &str) -> MessageBody {
 }
 
 fn everything(b: &MessageBody) -> String {
-    format!("{} {} {}", b.text.as_deref().unwrap_or(""), b.html.as_deref().unwrap_or(""), b.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(" "))
+    format!("{} {} {}", b.text.as_deref().unwrap_or(""), b.html.as_deref().unwrap_or(""), b.files(b.html.as_deref().map(crate::mail::html_doc::convert).as_ref()).iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(" "))
 }
 
 fn is_signed(v: &PgpView) -> bool {
