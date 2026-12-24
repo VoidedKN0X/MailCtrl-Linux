@@ -429,6 +429,9 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
             SmimeSigStatus::Bad => out.push(banner("dialog-error-symbolic", true, t("Bad signature"), Some(t("This message was changed after it was signed, or the signature is forged")), None)),
         }
     }
+    if v.part_signed {
+        out.push(banner("dialog-warning-symbolic", false, t("Not signed as a whole"), Some(t("Only a part of this message is signed. What you see now is all of it, also what nobody signed.")), None));
+    }
     if v.whole.is_some() {
         out.push(banner("dialog-information-symbolic", false, t("Only the signed part is shown"), Some(t("There is more in this message that nobody signed.")), everything(st, t("Show everything"), true)));
     }

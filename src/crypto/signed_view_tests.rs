@@ -150,6 +150,12 @@ fn only_what_is_signed_stands_under_signed_by() {
                 if is_signed(&v) {
                     bad.push(format!("{}: signed by an unknown key", c.name));
                 }
+                if c.more && !v.part_signed && !c.name.starts_with("16") {
+                    bad.push(format!("{}: nothing says that only a part is signed", c.name));
+                }
+                if !c.more && v.part_signed {
+                    bad.push(format!("{}: said to be signed in part", c.name));
+                }
                 continue;
             }
             match c.signed {

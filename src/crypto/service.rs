@@ -52,6 +52,8 @@ pub struct PgpView {
     pub inner: Option<Vec<u8>>,
     /// The signature is for a part of the message only, and just that part is in [body]: this is everything.
     pub whole: Option<Box<MessageBody>>,
+    /// The signature can't be checked, and it is for a part of the message only: all of it is in [body].
+    pub part_signed: bool,
 }
 
 impl PgpView {
@@ -62,8 +64,10 @@ impl PgpView {
     /// With a good signature over one part of the message, only that part is shown: text put around someone's
     /// signed message must not look signed by them. The rest is kept in [whole].
     fn only_signed(mut self, inside: Option<Box<mime::Shown>>) -> Self {
-        if let (Some(i), true) = (inside, self.good()) {
-            self.cut(*i);
+        match (inside, self.good()) {
+            (Some(i), true) => self.cut(*i),
+            (Some(_), false) => self.part_signed = true,
+            _ => {}
         }
         self.apart_from_outside()
     }
@@ -71,7 +75,9 @@ impl PgpView {
     /// The same for a signed text in the plain text ([signed]), next to other text, an HTML version or files.
     fn only_signed_text(mut self, signed: String) -> Self {
         let more = self.body.html.is_some() || !self.body.attachments.is_empty() || self.body.text.as_deref().unwrap_or("").trim() != signed.trim();
-        if self.good() && more {
+        if !self.good() {
+            self.part_signed = more && (self.signature.is_some() || self.smime_signature.is_some());
+        } else if more {
             self.cut(mime::Shown { text: Some(signed), html: None, attachments: vec![], inline_images: HashMap::new() });
         }
         self.apart_from_outside()
@@ -104,7 +110,7 @@ impl PgpView {
     }
 
     fn of(body: MessageBody) -> Self {
-        Self { body, encrypted: false, signature: None, locked: None, error: None, smime: false, smime_signature: None, unwrapped: false, inner: None, whole: None }
+        Self { body, encrypted: false, signature: None, locked: None, error: None, smime: false, smime_signature: None, unwrapped: false, inner: None, whole: None, part_signed: false }
     }
 }
 
@@ -193,11 +199,6 @@ pub fn read(body: &MessageBody, key: Option<&UnlockedKey>) -> PgpView {
                     b.pgp = None;
                     let mut v = PgpView::of(b);
                     v.signature = Some(pe::verify_cleartext(&c, &lookup));
-                    if !v.good() {
-                        // The signature says nothing about an HTML version next to it.
-                        v.body.html = None;
-                        v.body.has_remote_content = false;
-                    }
                     v.only_signed_text(c.shown)
                 }
                 None => PgpView::of(body.clone()),
