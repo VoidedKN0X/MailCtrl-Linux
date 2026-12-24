@@ -1880,4 +1880,4 @@ fn oid_to_string(content: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 #[path = "smime_engine_tests.rs"]
-mod tests;
+pub mod tests;

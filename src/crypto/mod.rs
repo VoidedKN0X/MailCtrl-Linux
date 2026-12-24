@@ -57,3 +57,6 @@ pub fn smime_friendly(e: smime_engine::SmimeFailure) -> String {
     })
     .to_string()
 }
+
+#[cfg(test)]
+mod signed_view_tests;

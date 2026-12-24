@@ -497,6 +497,12 @@ fn signed_part(p: &MessagePart<'_>, path: &str, boundary: &str) -> Option<Signed
     let content = signed_content(p.raw_body(), boundary)?;
     let mut kids = p.children();
     let first = kids.next()?;
+    // What is shown must be exactly what was signed. Where the two ways of reading the parts don't agree (someone
+    // made it so), the message counts as not signed.
+    let same = |b: &[u8]| canonical(b).trim_ascii_end().to_vec();
+    if same(first.raw()) != same(&content) {
+        return None;
+    }
     let sig = kids.next()?;
     let sig_type = ctype_of(&sig);
     let signature = sig.decoded().to_vec();
@@ -708,11 +714,14 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
         h.has_attachments = parts.attachments.iter().any(|a| !a.is_inline);
     }
     let pgp = payload(&root, &parts);
+    let mut outside = None;
     if matches!(pgp, Some(PgpPayload::Encrypted(_)) | Some(PgpPayload::SmimeEncrypted(_)) | Some(PgpPayload::SmimeOpaque(_))) {
         // Encrypted: the parts are just the version line and the encrypted blob, nothing to show yet.
+        let around = Shown { text: parts.text.take(), html: parts.html.take(), attachments: vec![], inline_images: HashMap::new() };
         parts.attachments.clear();
-        parts.text = None;
-        parts.html = None;
+        if around.text.is_some() || around.html.is_some() {
+            outside = Some(Box::new(around));
+        }
     }
     let from = h.from.as_ref().map(|a| a.email.to_lowercase());
     let html = parts.html.take();
@@ -734,6 +743,7 @@ pub fn body_from_raw(mut h: MessageHeader, raw: &[u8]) -> MessageBody {
         header: Some(h),
         decrypted: false,
         smime_encrypted: false,
+        outside,
     }
 }
 

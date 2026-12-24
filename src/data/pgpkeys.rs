@@ -34,6 +34,12 @@ fn load_all() -> Option<Vec<StoredKey>> {
     Some(v)
 }
 
+/// Keys for a test, without anything on the disk.
+#[cfg(test)]
+pub fn only_for_test(list: Vec<Key>) {
+    *KEYS.lock().unwrap() = Some(list.into_iter().map(|k| StoredKey { info: pe::info(&k), key: k }).collect());
+}
+
 fn save_all(list: &[StoredKey]) -> bool {
     use base64::Engine;
     let raw: Vec<String> = list.iter().map(|k| base64::engine::general_purpose::STANDARD.encode(k.key.to_bytes())).collect();

@@ -46,6 +46,11 @@ impl Fixture {
     }
 }
 
+/// A made-up certificate and key, for tests elsewhere.
+pub fn alice_identity() -> Identity {
+    fixture().alice()
+}
+
 fn openssl_in(dir: &Path, args: &[&str]) -> bool {
     let out = Command::new("openssl").args(args).current_dir(dir).output().expect("openssl CLI");
     if !out.status.success() {

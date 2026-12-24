@@ -180,6 +180,8 @@ pub struct MessageBody {
     pub decrypted: bool,
     /// It was encrypted with S/MIME (so an answer is encrypted with S/MIME too).
     pub smime_encrypted: bool,
+    /// What stood around the encrypted part of the message, which isn't shown with it.
+    pub outside: Option<Box<mime::Shown>>,
 }
 
 impl MessageBody {

@@ -61,6 +61,12 @@ fn load_all() -> Option<Vec<StoredCert>> {
     Some(v)
 }
 
+/// No certificates, for a test, without anything read from the disk.
+#[cfg(test)]
+pub fn none_for_test() {
+    *CERTS.lock().unwrap() = Some(vec![]);
+}
+
 fn save_all(list: &[StoredCert]) -> bool {
     use base64::Engine;
     let raw: Vec<Entry> = list

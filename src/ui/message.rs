@@ -56,6 +56,8 @@ struct State {
     view: RefCell<Option<PgpView>>,
     remote: Cell<bool>,
     details: Cell<bool>,
+    /// Of a message that is only partly signed, all of it is shown.
+    everything: Cell<bool>,
     original_colours: Cell<bool>,
     opened_key: RefCell<Option<UnlockedKey>>,
     content: gtk::Box,
@@ -87,6 +89,7 @@ pub fn page(win: &Window, account: String, folder: String, uid: u32) -> adw::Nav
         view: RefCell::new(None),
         remote: Cell::new(false),
         details: Cell::new(false),
+        everything: Cell::new(false),
         original_colours: Cell::new(false),
         opened_key: RefCell::new(None),
         content: content.clone(),
@@ -237,7 +240,6 @@ fn crypt(st: &Rc<State>) {
             client::keep_decrypted(&st2.account, &st2.folder, st2.uid, inner);
         }
         if v.body.decrypted || v.unwrapped {
-            LAST_OPENED.with(|l| l.replace(Some(v.body.clone())));
             // An encrypted subject: the list shows the real one from now on (kept encrypted on the phone).
             let real = v.body.h().subject.clone();
             if !real.trim().is_empty() && real != body.h().subject {
@@ -246,6 +248,7 @@ fn crypt(st: &Rc<State>) {
         }
         let locked = v.locked.clone();
         st2.view.replace(Some(v));
+        remember(&st2);
         show(&st2);
         // For checking on a device: MAILCTRL_PASSPHRASE unlocks the key by itself.
         if let (Some(info), true) = (locked, crate::hook!("MAILCTRL_PASSPHRASE").ok().is_some()) {
@@ -350,6 +353,10 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
     } else if let Some(e) = &v.error {
         out.push(banner("dialog-error-symbolic", true, t("OpenPGP problem"), Some(e), None));
     }
+    if v.whole.is_some() && st.everything.get() {
+        out.push(banner("dialog-warning-symbolic", false, t("Not signed as a whole"), Some(t("Only a part of this message is signed. What you see now is all of it, also what nobody signed.")), everything(st, t("Signed part only"), false)));
+        return out;
+    }
     let from_email = from.map(|a| a.email.trim().to_lowercase());
     if let Some(sig) = &v.signature {
         let (title, detail, problem) = service::describe(sig, from_email.as_deref());
@@ -422,10 +429,28 @@ fn banners(st: &Rc<State>, v: &PgpView, from: Option<&Address>) -> Vec<gtk::Box>
             SmimeSigStatus::Bad => out.push(banner("dialog-error-symbolic", true, t("Bad signature"), Some(t("This message was changed after it was signed, or the signature is forged")), None)),
         }
     }
-    if v.partial {
-        out.push(banner("dialog-information-symbolic", false, t("Only the signed part is shown"), Some(t("There was more around it that nobody signed. Another mail program shows the whole message.")), None));
+    if v.whole.is_some() {
+        out.push(banner("dialog-information-symbolic", false, t("Only the signed part is shown"), Some(t("There is more in this message that nobody signed.")), everything(st, t("Show everything"), true)));
     }
     out
+}
+
+/// Switches between the signed part of a message and all of it.
+fn everything<'a>(st: &Rc<State>, text: &'a str, on: bool) -> Option<(&'a str, Rc<dyn Fn()>)> {
+    let st = st.clone();
+    Some((text, Rc::new(move || {
+        st.everything.set(on);
+        remember(&st);
+        show(&st);
+    })))
+}
+
+/// What is on screen of the checked message is also what is answered and forwarded.
+fn remember(st: &State) {
+    if let Some(v) = st.view.borrow().as_ref().filter(|v| v.error.is_none() && v.locked.is_none()) {
+        let b = v.whole.as_ref().filter(|_| st.everything.get()).map_or(&v.body, |w| w);
+        LAST_OPENED.with(|l| l.replace(Some(b.clone())));
+    }
 }
 
 /// Asks before leaving the app for a link, and shows where it really goes (links in mail can lie about that).
@@ -471,7 +496,7 @@ fn show(st: &Rc<State>) {
     // The decrypted content, with the flags as they are now.
     let body = match &view {
         Some(v) => {
-            let mut b = v.body.clone();
+            let mut b = v.whole.as_ref().filter(|_| st.everything.get()).map_or_else(|| v.body.clone(), |w| (**w).clone());
             let mut h = orig.h().clone();
             h.subject = v.body.h().subject.clone();
             b.header = Some(h);
