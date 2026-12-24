@@ -38,6 +38,11 @@ pub fn open_named(w: &Window, name: &str) {
         "write" => crate::ui::compose::open(w, crate::ui::compose::Mode::New { account: None, to: None }),
         "lockon" => crate::ui::lock::enable(w),
         "lockoff" => crate::ui::lock::disable(w),
+        "filters" => {
+            if let Some(a) = accounts::all().first() {
+                w.push(&crate::ui::filters::page(w, &a.id));
+            }
+        }
         n if n.starts_with("account") => {
             if let Some(a) = accounts::all().first() {
                 w.push(&crate::ui::setup::page(w, Some(a.id.clone()), false));
