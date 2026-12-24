@@ -11,7 +11,7 @@
 //!   on the monotonic clock and survives restarting the app or the phone.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aes_gcm::aead::{Aead, KeyInit};
 use base64::Engine;
@@ -30,8 +30,6 @@ const PIN_EVERY_S: i64 = 72 * 3600;
 static KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 /// The lock screen is showing (or should): requests wait, nothing is sent.
 static LOCKED: AtomicBool = AtomicBool::new(false);
-static LEFT_AT: AtomicI64 = AtomicI64::new(0);
-static EXPECT_RETURN: AtomicI64 = AtomicI64::new(0);
 static UNLOCKED_ONCE: AtomicBool = AtomicBool::new(false);
 
 fn b64() -> base64::engine::GeneralPurpose {
@@ -499,18 +497,11 @@ pub fn lock() {
 
 pub fn unlocked() {
     LOCKED.store(false, Ordering::SeqCst);
-    LEFT_AT.store(0, Ordering::SeqCst);
+    super::away::here();
     UNLOCKED_ONCE.store(true, Ordering::SeqCst);
 }
 
-/// Opening a link in the browser doesn't count as leaving, unless away for more than 5 minutes.
-pub fn expect_return() {
-    EXPECT_RETURN.store(now_s(), Ordering::SeqCst);
-}
-
-pub fn left_app() {
-    LEFT_AT.store(now_s(), Ordering::SeqCst);
-}
+pub use super::away::{expect_return, here, left as left_app};
 
 /// Whether the lock screen should show now (at start, or after the "Lock again" time away).
 pub fn needs_unlock() -> bool {
@@ -520,21 +511,8 @@ pub fn needs_unlock() -> bool {
     if is_locked() || !UNLOCKED_ONCE.load(Ordering::SeqCst) || !is_open() {
         return true;
     }
-    let left = LEFT_AT.load(Ordering::SeqCst);
-    if left == 0 {
-        return false;
-    }
-    let away = now_s() - left;
-    let expected = EXPECT_RETURN.swap(0, Ordering::SeqCst);
-    if expected > 0 && left - expected < 5 && away < 300 {
-        LEFT_AT.store(0, Ordering::SeqCst);
-        return false;
-    }
     let timeout = crate::data::prefs::load().lock_timeout;
-    if timeout < 0 {
-        return false;
-    }
-    away >= timeout
+    super::away::must_lock((timeout >= 0).then_some(timeout * 1000))
 }
 
 /// Fingerprint check through fprintd (net.reactivated.Fprint), when the phone has it.

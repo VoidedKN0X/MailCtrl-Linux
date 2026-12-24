@@ -72,10 +72,13 @@ impl Window {
             }
             if !w.is_active() {
                 lock::left_app();
-            } else if lock::needs_unlock() {
-                if let Some(me) = Window::current() {
-                    me.show_lock();
+            } else {
+                if lock::needs_unlock() {
+                    if let Some(me) = Window::current() {
+                        me.show_lock();
+                    }
                 }
+                lock::here();
             }
         });
         // Closed screens are freed (release.rs).

@@ -456,6 +456,7 @@ fn address_field(title: &str, text: &str, suggest: bool) -> (gtk::Box, gtk::Entr
     let row = hbox(8);
     row.append(&gtk::Label::builder().label(title.to_uppercase()).css_classes(["field-label"]).xalign(0.0).build());
     let e = gtk::Entry::builder().text(text).hexpand(true).input_purpose(gtk::InputPurpose::Email).build();
+    e.update_property(&[gtk::accessible::Property::Label(title)]);
     row.append(&e);
     col.append(&row);
     if suggest {
@@ -551,6 +552,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         });
     }
     let subject = gtk::Entry::builder().placeholder_text(t("Subject")).text(&start.subject).build();
+    subject.update_property(&[gtk::accessible::Property::Label(t("Subject"))]);
     col.append(&subject);
     let crypto_box = vbox(4);
     col.append(&crypto_box);

@@ -29,6 +29,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     crate::ui::inbox::tab_title(h, t("Search"));
     let col = vbox(8);
     let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, sender, recipient or text")).margin_start(20).margin_end(20).margin_top(4).build();
+    entry.update_property(&[gtk::accessible::Property::Label(t("Subject, sender, recipient or text"))]);
     col.append(&entry);
     let chips_box = vbox(6);
     chips_box.set_margin_start(20);
