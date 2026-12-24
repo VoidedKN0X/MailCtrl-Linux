@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.16" date="2026-12-24">
+      <description>
+        <p>Filters that run on your mail server (sort, mark or forward mail, and an answer while you're away), encrypted mail with elliptic-curve S/MIME certificates, and changes you make without a connection are kept and done later. What you write is kept as a draft by itself. Fixed: a message is never sent twice or lost when the connection drops, all text of a message is shown, many odd characters and file names are read correctly, a keyring that doesn't answer no longer costs you a password or a PIN try, "Tap to try again" works in a folder, and sheets show all their choices.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.16</url>
+    </release>
     <release version="1.0.15" date="2026-12-23">
       <description>
         <p>The titles for choosing and changing the app PIN fit in French at large text.</p>

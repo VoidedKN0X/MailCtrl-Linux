@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.16 (2026-12-24)
+
+filters that run on your mail server (sort, mark or forward mail, and an answer while you're away), encrypted mail with elliptic-curve S/MIME certificates, and changes you make without a connection are kept and done later. What you write is kept as a draft by itself. **Fixed:** a message is never sent twice or lost when the connection drops, all text of a message is shown, many odd characters and file names are read correctly, a keyring that doesn't answer no longer costs you a password or a PIN try, "Tap to try again" works in a folder, and sheets show all their choices.
+
 ## v1.0.15 (2026-12-23)
 
 The titles for choosing and changing the app PIN fit in French at large text.
