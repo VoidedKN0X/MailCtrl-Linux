@@ -35,7 +35,12 @@ Everything MailCtrl for Android does, on a Linux phone:
   files opened with MailCtrl), the original attachments when forwarding, **recipient suggestions**
   from the addresses you've mailed before (and from the phone's address book, if you switch that on),
   and Ctrl+Enter to send
-- **Drafts** kept on the phone, encrypted, so a message you started is never lost
+- **Drafts** kept on the phone, encrypted, while you type, so a message you started is never lost
+- **Works without a connection**: archive, delete, move, flag or read messages, and the server gets
+  it as soon as there is a connection
+- **Filters on your mail server** (ManageSieve): rules picked from choices that sort, mark or forward
+  new mail also when your phone is off, an **answer while you're away**, and the scripts another
+  program made there
 - **Send later** at a time you pick, **Undo send** for 5 to 30 seconds, and **Snooze** a message
   until later, all done on the phone (see below)
 - **Attachments**: open them with another app, or save them wherever you like
@@ -54,7 +59,7 @@ Everything MailCtrl for Android does, on a Linux phone:
   (protected headers), Autocrypt **Send my key** per account, and the passphrase remembered in
   memory for a time you choose
 - **S/MIME too**: import your certificate from a .p12/.pfx file, read, check and send S/MIME signed
-  and encrypted mail (SHA-256, AES-256, RSA), keep contacts' certificates from their signed mail or
+  and encrypted mail (SHA-256, AES-256 and AES-GCM, RSA and elliptic-curve certificates), keep contacts' certificates from their signed mail or
   import .cer/.crt/.pem files; signatures are checked against the phone's certificate authorities
 - **Any IMAP provider**: known addresses only need a password (with a **Make an app password**
   button for Gmail, Yahoo and iCloud), anything else takes a server address; **Proton Mail**

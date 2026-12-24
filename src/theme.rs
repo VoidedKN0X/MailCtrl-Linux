@@ -165,17 +165,6 @@ pub fn on_change(f: impl Fn() + 'static) {
     LISTENERS.with(|l| l.borrow_mut().push(Box::new(f)));
 }
 
-/// Account names in light mode: the account colour, darker so it reads on a light card.
-const LIGHT_INKS: &str = ".ink0 { color: color-mix(in srgb, #818CF8 55%, black); }
-.ink1 { color: color-mix(in srgb, #7FC8F8 55%, black); }
-.ink2 { color: color-mix(in srgb, #8BD8C6 55%, black); }
-.ink3 { color: color-mix(in srgb, #F4C76B 55%, black); }
-.ink4 { color: color-mix(in srgb, #F2A0A0 55%, black); }
-.ink5 { color: color-mix(in srgb, #A6D68A 55%, black); }
-.ink6 { color: color-mix(in srgb, #F2B880 55%, black); }
-.ink7 { color: color-mix(in srgb, #9FB4F2 55%, black); }
-";
-
 /// The CSS variables of the current look.
 fn css(dark: bool, black: bool) -> (String, Palette) {
     let (seed, from_system) = seed();
@@ -249,8 +238,10 @@ fn css(dark: bool, black: bool) -> (String, Palette) {
   --ctrl-on-error-container: {on_error_box};
   --ctrl-ok: {ok};
   --ctrl-warn: {warning};
+  --ctrl-ink: {ink};
+  --ctrl-tone: {tone};
 }}
-{inks}",
+",
         accent = accent.hex(),
         primary = t.primary.hex(),
         bg = bg.hex(),
@@ -272,7 +263,9 @@ fn css(dark: bool, black: bool) -> (String, Palette) {
         error_box = error_box.hex(),
         on_error_box = on_error_box.hex(),
         ok = ok.hex(),
-        inks = if dark { String::new() } else { LIGHT_INKS.to_string() },
+        // Text in an account's or a sender's colour (avatarInk): as is in dark, half black in light. And the tone behind it.
+        ink = if dark { "100%" } else { "50%" },
+        tone = if dark { "18%" } else { "30%" },
     );
     (css, Palette { dark, accent, ring_track })
 }

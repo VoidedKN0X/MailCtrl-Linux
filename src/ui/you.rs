@@ -102,7 +102,8 @@ pub fn page(win: &Window) -> adw::NavigationPage {
                 }
                 let (w2, id) = (w.clone(), a.id.clone());
                 let r = nav_row(&a.title(), Some(&sub.join(" · ")), None, move || w2.push(&crate::ui::setup::page(&w2, Some(id.clone()), false)));
-                let tile = gtk::Label::builder().label(a.initial()).css_classes(["account-tile", &format!("av{}", accounts::color_index(a))]).valign(gtk::Align::Center).build();
+                let tile = row_tile("avatar-default-symbolic");
+                tile.add_css_class(&format!("ink{}", accounts::color_index(a)));
                 r.add_prefix(&tile);
                 g.add(&r);
             }

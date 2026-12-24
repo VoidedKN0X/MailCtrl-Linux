@@ -310,6 +310,10 @@ struct Form {
     smime_chosen: Cell<bool>,
     /// Sent or thrown away: nothing to keep as a draft when the screen closes.
     finished: Cell<bool>,
+    /// A draft was kept from this screen, so it goes again when what was typed is taken back.
+    kept: Cell<bool>,
+    /// Keeps the draft a moment after the last key, in case MailCtrl is stopped or the phone goes off.
+    keep_soon: RefCell<Option<glib::SourceId>>,
     files_box: gtk::Box,
     crypto_box: gtk::Box,
     from_label: gtk::Label,
@@ -384,6 +388,19 @@ impl Form {
     }
 
     /// Unsent text is kept as a draft, once you've written something (not just opened a reply).
+    fn typed(self: &Rc<Self>) {
+        if let Some(id) = self.keep_soon.take() {
+            id.remove();
+        }
+        let me = Rc::downgrade(self);
+        self.keep_soon.replace(Some(glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+            if let Some(me) = me.upgrade() {
+                me.keep_soon.take();
+                me.keep();
+            }
+        })));
+    }
+
     fn keep(&self) {
         if self.finished.get() {
             return;
@@ -392,8 +409,13 @@ impl Form {
         let changed = self.to.text() != s.to || self.cc.text() != s.cc || self.bcc.text() != s.bcc || self.subject.text() != s.subject || self.body_text() != s.body;
         if changed || s.draft_id.is_some() {
             drafts::save(&self.draft());
-            crate::events::emit(crate::events::Event::Later);
+            self.kept.set(true);
+        } else if self.kept.take() {
+            drafts::delete(&self.draft_id);
+        } else {
+            return;
         }
+        crate::events::emit(crate::events::Event::Later);
     }
 }
 
@@ -508,14 +530,15 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
     body.set_input_hints(gtk::InputHints::SPELLCHECK | gtk::InputHints::UPPERCASE_SENTENCES);
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     frame.add_css_class("compose-frame");
-    frame.append(&body);
-    // A hint while it's empty.
-    let hint = gtk::Label::builder().label(t("Write your message")).css_classes(["dim-label"]).xalign(0.0).margin_start(12).visible(start.body.is_empty()).build();
+    // A hint while it's empty, where the text comes; a tap goes through it to the text.
+    let over = gtk::Overlay::builder().child(&body).build();
+    frame.append(&over);
+    let hint = gtk::Label::builder().label(t("Write your message")).css_classes(["dim-label"]).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(10).margin_top(10).can_target(false).visible(start.body.is_empty()).build();
     {
         let h = hint.clone();
         body.buffer().connect_changed(move |b| h.set_visible(b.char_count() == 0));
     }
-    frame.prepend(&hint);
+    over.add_overlay(&hint);
     col.append(&frame);
     let unencrypted_note = label(t("This account sends mail to its server unencrypted. Only use that on your own network or over a VPN."), &["caption", "dim-label"]);
     col.append(&unencrypted_note);
@@ -540,6 +563,8 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         sign: Cell::new(start.sign),
         smime_chosen: Cell::new(start.smime),
         finished: Cell::new(false),
+        kept: Cell::new(false),
+        keep_soon: RefCell::new(None),
         files_box,
         crypto_box,
         from_label,
@@ -550,6 +575,20 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
     refresh_from(&fm);
     refresh_files(&fm);
     refresh_crypto(&fm);
+    for e in [&fm.to, &fm.cc, &fm.bcc, &fm.subject] {
+        let fm2 = Rc::downgrade(&fm);
+        e.connect_changed(move |_| {
+            if let Some(fm) = fm2.upgrade() {
+                fm.typed();
+            }
+        });
+    }
+    let fm2 = Rc::downgrade(&fm);
+    fm.body.buffer().connect_changed(move |_| {
+        if let Some(fm) = fm2.upgrade() {
+            fm.typed();
+        }
+    });
     for e in [&fm.to, &fm.cc, &fm.bcc] {
         let fm2 = Rc::downgrade(&fm);
         e.connect_changed(move |_| {
@@ -570,9 +609,9 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         });
     }
     let h = BackBar::new(t("Write"), None);
-    let send_btn = gtk::Button::builder().icon_name("mail-send-symbolic").tooltip_text(t("Send")).css_classes(["suggested-action", "circular"]).build();
-    let discard_btn = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(t("Discard")).css_classes(["flat"]).build();
-    let attach_btn = gtk::Button::builder().icon_name("mail-attachment-symbolic").tooltip_text(t("Attach files")).css_classes(["flat"]).build();
+    let send_btn = square_button("mail-send-symbolic", t("Send"));
+    let discard_btn = square_button("user-trash-symbolic", t("Discard"));
+    let attach_btn = square_button("mail-attachment-symbolic", t("Attach files"));
     h.pack_end(&send_btn);
     h.pack_end(&discard_btn);
     h.pack_end(&attach_btn);
@@ -608,11 +647,9 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
     // Kept as a draft when you leave, and right before the app lock closes the screen.
     {
         let fm2 = fm.clone();
-        page.connect_hidden(move |p| {
-            if p.parent().is_none() || !p.is_mapped() {
-                fm2.keep();
-            }
-        });
+        // (Also when another page only covers this one: the draft is then kept a little early. While going back,
+        // the page can still be mapped and have its parent, so neither says whether it's leaving.)
+        page.connect_hidden(move |_| fm2.keep());
         let fm2 = Rc::downgrade(&fm);
         win.hooks().before_lock = Some(Rc::new(move || {
             if let Some(fm) = fm2.upgrade() {

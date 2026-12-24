@@ -113,7 +113,7 @@ fn import_own(win: &Window) {
         let b = vbox(8);
         b.append(&label(t("The password the file was saved with. MailCtrl doesn't keep it."), &[]));
         let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
-        let pass = adw::PasswordEntryRow::builder().title(t("Password")).build();
+        let pass = adw::PasswordEntryRow::builder().title(t("Password")).activates_default(true).build();
         list.append(&pass);
         b.append(&list);
         let err = label("", &["error", "caption"]);
@@ -121,6 +121,7 @@ fn import_own(win: &Window) {
         let d = adw::AlertDialog::new(Some(t("Open the certificate file")), None);
         d.set_extra_child(Some(&b));
         d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Open"))]);
+        d.set_default_response(Some("ok"));
         d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
         let (w2, d2) = (w.clone(), d.clone());
         d.connect_response(None, move |_, r| {

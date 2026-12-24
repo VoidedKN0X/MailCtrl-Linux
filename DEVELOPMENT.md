@@ -42,6 +42,12 @@ like the system's text size and prints `TEST overflow` lines for anything wider 
 `CTRL_BLUR_TRACK=0` makes the bar blur again on every change (blurbar.rs v5 trackers off).
 Run these in a private headless phoc (WLR_BACKENDS=headless, temp HOME/XDG, private D-Bus, throwaway keyring).
 
+### Tests against a mail server
+
+`scripts/server-tests.sh [test]` runs MailCtrl's own mail code against a real server, in a home of its own. It needs
+two made-up accounts and **empties both**, so never use yours. `src/mail/server_tests.rs` says at the top which
+variables to set; the filter tests also need `MAILCTRL_SRV_SIEVE`, the server's ManageSieve port.
+
 ## Releases
 
 Releases are built by GitHub Actions, not on the PC (`.github/workflows/ci.yml`): bump `version` in

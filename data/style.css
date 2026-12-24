@@ -91,10 +91,9 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .tab-content { margin-bottom: 64px; }
 
 /* Avatars: a letter on the sender's colour. */
-.avatar { border-radius: 999px; min-width: 42px; min-height: 42px; font-weight: 700; color: #000; }
-.avatar.small { min-width: 36px; min-height: 36px; font-size: 0.9em; }
-.avatar.big { min-width: 44px; min-height: 44px; }
-.account-tile { border-radius: 14px; min-width: 40px; min-height: 40px; font-weight: 700; color: #000; }
+/* A rounded square (32 % of its size) in a soft tone of the colour, the letter in the colour itself (Avatar). */
+.avatar { border-radius: 14px; min-width: 44px; min-height: 44px; font-weight: 700; font-size: 13.2pt; }
+.avatar.big { border-radius: 13px; min-width: 42px; min-height: 42px; font-size: 12.6pt; }
 
 /* Message rows (MessageRow): 20 in from the edges, a 1 line on top inset by the same, none on the first. */
 .msg-row { padding: 12px 20px; border-radius: 0; background: transparent; }
@@ -176,21 +175,29 @@ button.suggested-action.pill.write-fab { background: var(--accent-bg-color); col
 
 /* Account and avatar colours (AccountColors.palette). */
 .av0 { background: #818CF8; color: #000; }
-.ink0 { color: #818CF8; }
+.ink0, .row-tile.ink0, .avatar.av0 { color: color-mix(in srgb, #818CF8 var(--ctrl-ink), black); }
+.avatar.av0 { background: color-mix(in srgb, #818CF8 var(--ctrl-tone), transparent); }
 .av1 { background: #7FC8F8; color: #000; }
-.ink1 { color: #7FC8F8; }
+.ink1, .row-tile.ink1, .avatar.av1 { color: color-mix(in srgb, #7FC8F8 var(--ctrl-ink), black); }
+.avatar.av1 { background: color-mix(in srgb, #7FC8F8 var(--ctrl-tone), transparent); }
 .av2 { background: #8BD8C6; color: #000; }
-.ink2 { color: #8BD8C6; }
+.ink2, .row-tile.ink2, .avatar.av2 { color: color-mix(in srgb, #8BD8C6 var(--ctrl-ink), black); }
+.avatar.av2 { background: color-mix(in srgb, #8BD8C6 var(--ctrl-tone), transparent); }
 .av3 { background: #F4C76B; color: #000; }
-.ink3 { color: #F4C76B; }
+.ink3, .row-tile.ink3, .avatar.av3 { color: color-mix(in srgb, #F4C76B var(--ctrl-ink), black); }
+.avatar.av3 { background: color-mix(in srgb, #F4C76B var(--ctrl-tone), transparent); }
 .av4 { background: #F2A0A0; color: #000; }
-.ink4 { color: #F2A0A0; }
+.ink4, .row-tile.ink4, .avatar.av4 { color: color-mix(in srgb, #F2A0A0 var(--ctrl-ink), black); }
+.avatar.av4 { background: color-mix(in srgb, #F2A0A0 var(--ctrl-tone), transparent); }
 .av5 { background: #A6D68A; color: #000; }
-.ink5 { color: #A6D68A; }
+.ink5, .row-tile.ink5, .avatar.av5 { color: color-mix(in srgb, #A6D68A var(--ctrl-ink), black); }
+.avatar.av5 { background: color-mix(in srgb, #A6D68A var(--ctrl-tone), transparent); }
 .av6 { background: #F2B880; color: #000; }
-.ink6 { color: #F2B880; }
+.ink6, .row-tile.ink6, .avatar.av6 { color: color-mix(in srgb, #F2B880 var(--ctrl-ink), black); }
+.avatar.av6 { background: color-mix(in srgb, #F2B880 var(--ctrl-tone), transparent); }
 .av7 { background: #9FB4F2; color: #000; }
-.ink7 { color: #9FB4F2; }
+.ink7, .row-tile.ink7, .avatar.av7 { color: color-mix(in srgb, #9FB4F2 var(--ctrl-ink), black); }
+.avatar.av7 { background: color-mix(in srgb, #9FB4F2 var(--ctrl-tone), transparent); }
 /* Messages above the floating tab bar. */
 toastoverlay.above-bar > toast { margin-bottom: 76px; }
 toastoverlay.above-fab > toast { margin-bottom: 144px; }

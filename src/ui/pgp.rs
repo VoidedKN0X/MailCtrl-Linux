@@ -305,7 +305,7 @@ pub fn passphrase_dialog(win: &Window, info: &KeyInfo, on_ok: impl Fn(UnlockedKe
     b.append(&label(&info.primary_user_id(), &["heading"]));
     b.append(&label(&short_fingerprint(&info.fingerprint), &["data"]));
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
-    let pass = adw::PasswordEntryRow::builder().title(t("Passphrase")).build();
+    let pass = adw::PasswordEntryRow::builder().title(t("Passphrase")).activates_default(true).build();
     list.append(&pass);
     b.append(&list);
     let wrong = label("", &["error", "caption"]);

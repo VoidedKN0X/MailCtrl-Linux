@@ -118,9 +118,6 @@ impl Account {
     pub fn unencrypted(&self) -> bool {
         self.imap.security == Security::None || self.smtp.security == Security::None
     }
-    pub fn initial(&self) -> String {
-        self.title().chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "@".into())
-    }
 }
 
 /// The colours an account can have in lists and notifications, the same set senders' avatars use.

@@ -75,7 +75,7 @@ pub fn initial(name: &str) -> String {
     name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into())
 }
 
-/// A round avatar: the first letter on a steady colour picked from [key].
+/// An avatar: the first letter on a steady colour picked from [key].
 pub fn avatar(name: &str, key: &str, class: &str) -> gtk::Label {
     let l = gtk::Label::builder().label(initial(name)).css_classes(["avatar", class]).halign(gtk::Align::Center).valign(gtk::Align::Start).build();
     l.add_css_class(&format!("av{}", crate::data::accounts::color_index_for_key(key)));
