@@ -422,7 +422,13 @@ fn elliptic_curve_encryption() {
         assert_eq!(decrypt(&env, &[f.ec()]).unwrap_err(), SmimeFailure::NotForYou);
         f.write("our-ec.der", &env);
         for (k, c) in [(key.as_str(), pem.as_str()), ("alice.key", "alice.pem")] {
-            ok(&["cms", "-decrypt", "-binary", "-inform", "DER", "-in", "our-ec.der", "-recip", c, "-inkey", k, "-out", "our-ec.txt"]);
+            let args = ["cms", "-decrypt", "-binary", "-inform", "DER", "-in", "our-ec.der", "-recip", c, "-inkey", k, "-out", "our-ec.txt"];
+            if !f.openssl(&args) {
+                // What is needed to look into it elsewhere: the message (made up, like its keys) and whether it's always so.
+                let again = (0..20).filter(|_| f.openssl(&args)).count();
+                let same = f.read("our-ec.der") == env;
+                panic!("{curve}, {c}: openssl can't read ours; again: {again} of 20; the file is as written: {same}\n{}", hex::encode(&env));
+            }
             assert_eq!(f.read("our-ec.txt"), MSG);
         }
         // Theirs: the digest, the key wrap and the content cipher each in more than one kind, by key ID too.
@@ -459,7 +465,9 @@ fn damaged_ciphertext_is_broken() {
     let alice = f.alice();
     let mut env = encrypt(MSG, &[alice.cert().to_vec()]).unwrap();
     let n = env.len();
-    env[n - 1] ^= 0x55; // last block: the padding no longer checks out
+    // The last byte of the block before the last: exactly the padding's last byte changes with it, to more than a
+    // block. (Changing the last block itself makes it random, and one in 256 of those is a valid padding.)
+    env[n - 17] ^= 0x55;
     assert_eq!(decrypt(&env, &[alice]).unwrap_err(), SmimeFailure::Broken);
 }
 
