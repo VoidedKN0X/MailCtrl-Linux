@@ -154,10 +154,7 @@ impl MessageList {
         let weak = Rc::downgrade(&me);
         let again = move || {
             if let Some(m) = weak.upgrade() {
-                let f_now = m.on_refresh.borrow().clone();
-                if let Some(f) = f_now {
-                    f();
-                }
+                m.refresh();
             }
         };
         crate::ui::pull::on_pull(&me.scroller, again.clone());
@@ -212,8 +209,23 @@ impl MessageList {
         self.names.set(on);
     }
 
+    /// As a pull does.
+    pub fn refresh(&self) {
+        let f_now = self.on_refresh.borrow().clone();
+        if let Some(f) = f_now {
+            f();
+        }
+    }
+
     pub fn set_refreshing(&self, on: bool) {
         self.spinner_top.set_visible(on && self.headers.borrow().is_empty());
+    }
+
+    /// Whether an empty list means that there's nothing: not when the server couldn't be asked.
+    pub fn set_known(&self, on: bool) {
+        if let Some(e) = self.empty_holder.first_child() {
+            e.set_visible(on);
+        }
     }
 
     pub fn set_loading_more(&self, on: bool) {

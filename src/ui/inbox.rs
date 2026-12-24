@@ -322,6 +322,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         }
         c.list.set_account_names(selected.is_none() && all.len() > 1);
         c.list.has_more.set(ids.iter().any(|id| c.has_more.borrow().get(id) != Some(&false)));
+        c.list.set_known(c.problems_box.first_child().is_none());
         c.list.set_headers(headers);
     }
 
@@ -486,10 +487,14 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
                 refreshing.set(false);
                 list.set_refreshing(false);
                 clear(&problem);
+                list.set_known(r.is_ok());
                 if let Err(e) = r {
-                    let (a3, f3) = (a.clone(), f.clone());
-                    let _ = (a3, f3);
-                    problem.append(&problem_banner(&w, &a, &e, Rc::new(|| {})));
+                    let again = Rc::downgrade(&list);
+                    problem.append(&problem_banner(&w, &a, &e, Rc::new(move || {
+                        if let Some(l) = again.upgrade() {
+                            l.refresh();
+                        }
+                    })));
                 } else {
                     list.has_more.set(true);
                 }
