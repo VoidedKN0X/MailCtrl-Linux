@@ -25,9 +25,9 @@ pub fn drafts_page(win: &Window) -> adw::NavigationPage {
             }
             let g = group(None, None);
             for d in list {
-                let to = d.to.iter().map(|a| a.display()).collect::<Vec<_>>().join(", ");
+                let to = d.to_text.clone().unwrap_or_else(|| d.to.iter().map(|a| a.display()).collect::<Vec<_>>().join(", "));
                 let subject = if d.subject.trim().is_empty() { t("(no subject)").to_string() } else { d.subject.clone() };
-                let r = adw::ActionRow::builder().title(glib::markup_escape_text(&subject)).subtitle(glib::markup_escape_text(&format!("{}\n{}", if to.is_empty() { t("(no recipients)").to_string() } else { to }, fmt::short_time(d.updated)))).activatable(true).build();
+                let r = adw::ActionRow::builder().title(glib::markup_escape_text(&subject)).subtitle(glib::markup_escape_text(&format!("{}\n{}", if to.trim().is_empty() { t("(no recipients)").to_string() } else { to }, fmt::short_time(d.updated)))).activatable(true).build();
                 r.set_subtitle_lines(2);
                 let (w2, id) = (w.clone(), d.id.clone());
                 r.connect_activated(move |_| crate::ui::compose::open(&w2, crate::ui::compose::Mode::Draft(id.clone())));
