@@ -450,6 +450,10 @@ fn everything<'a>(st: &Rc<State>, text: &'a str, on: bool) -> Option<(&'a str, R
     Some((text, Rc::new(move || {
         st.everything.set(on);
         remember(&st);
+        // The button is gone after this; the focus would go to the subject and put a text cursor in it.
+        if let Some(r) = st.content.root() {
+            r.set_focus(None::<&gtk::Widget>);
+        }
         show(&st);
     })))
 }
