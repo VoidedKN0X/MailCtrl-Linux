@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.20 (2026-12-24)
+
+A message with very many parts is now shown to the end: after 40 parts, or 6 MB of text, the rest was left out without a word. If something really is left out, a mark now says so. Long words and addresses break without a made-up hyphen.
+
 ## v1.0.19 (2026-12-24)
 
 Security fix, please update if you read encrypted mail (OpenPGP or S/MIME). When only a part of a message was encrypted, "Show everything" in 1.0.18 put the unencrypted text around it and the decrypted text into one page; 1.0.17 did the same for messages that were encrypted and also had a good signature. Somebody who changed such a message on its way could make your decrypted text part of the address of a picture, and so receive it as soon as pictures from the internet loaded: when you tapped Load, or by itself with "Always load" or a sender you had allowed. Versions up to 1.0.16 didn't put the two together. Now every part is a page of its own, under "Not encrypted" and "Encrypted", and pictures from the internet never load next to decrypted text. In an encrypted message they load only when you tap Load for that message, whatever you chose for all mail or for the sender; in S/MIME messages without a good signature they stay blocked. Reply and Forward say which text and files weren't encrypted. If you didn't open a partly encrypted message with "Show everything", nothing could leave this way.
