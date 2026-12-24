@@ -202,7 +202,7 @@
 "Issued by": "Ausgestellt von",
 "Issued by {issuer}": "Ausgestellt von {issuer}",
 "Issued to": "Ausgestellt für",
-"It becomes a draft again. Attachments aren't kept with drafts, so add them again before you send it.": "Sie wird wieder zum Entwurf. Anhänge werden in Entwürfen nicht behalten, füge sie also vor dem Senden erneut hinzu.",
+"It becomes a draft again, with its attachments.": "Sie wird wieder zum Entwurf, mit ihren Anhängen.",
 "It goes to the Trash folder, or is deleted for good if it's already there or the account has no Trash.": "Sie kommt in den Papierkorb oder wird endgültig gelöscht, wenn sie schon dort ist oder das Konto keinen Papierkorb hat.",
 "It's signed in a way MailCtrl can't check.": "Es ist auf eine Weise signiert, die MailCtrl nicht prüfen kann.",
 "Its mail and unread count are part of All inboxes": "Seine E-Mails und die Zahl der ungelesenen gehören zu „Alle Posteingänge“",
@@ -253,7 +253,7 @@
 "Message": "Nachricht",
 "Message lists": "Nachrichtenlisten",
 "Messages you send later and messages you snooze show here.": "Später zu sendende und zurückgestellte Nachrichten erscheinen hier.",
-"Messages you start but don't send are kept here. Attachments aren't kept in drafts.": "Nachrichten, die du beginnst, aber nicht sendest, werden hier aufbewahrt. Anhänge werden in Entwürfen nicht behalten.",
+"Messages you start but don't send are kept here, with their attachments.": "Nachrichten, die du beginnst, aber nicht sendest, werden hier behalten, mit ihren Anhängen.",
 "More": "Mehr",
 "Move to Junk": "In Spam verschieben",
 "Move to…": "Verschieben nach…",
@@ -746,5 +746,8 @@
 "This was not encrypted:": "Das war nicht verschlüsselt:",
 "This was encrypted:": "Das war verschlüsselt:",
 "Attachments: {list}": "Anhänge: {list}",
-"Not encrypted": "Nicht verschlüsselt"
+"Not encrypted": "Nicht verschlüsselt",
+"Can't be read any more. Add it again, or remove it.": "Kann nicht mehr gelesen werden. Füge es erneut hinzu oder entferne es.",
+"It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.": "Sie wird wieder zum Entwurf. Hatte sie Anhänge, füge sie vor dem Senden erneut hinzu: Eine frühere Version von MailCtrl hat sie nicht mit aufbewahrt.",
+"Adding a file…": "Datei wird hinzugefügt…"
 }

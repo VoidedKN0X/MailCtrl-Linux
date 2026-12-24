@@ -32,6 +32,18 @@ pub struct Draft {
     /// The address it's sent from, when it isn't the account's own (one of its identities).
     pub from: Option<String>,
     pub updated: i64,
+    /// What was typed as recipients, for a field that isn't all addresses (yet).
+    pub to_text: Option<String>,
+    pub cc_text: Option<String>,
+    pub bcc_text: Option<String>,
+    /// Its attachments: files copied into [super::draft_files], and those of the message it forwards (still on
+    /// the server).
+    pub files: Vec<super::draft_files::DraftFile>,
+    /// [files] says what it had; a message put away by an earlier version didn't keep that.
+    pub files_kept: bool,
+    pub forwarded: Vec<crate::mail::Attachment>,
+    pub forward_folder: Option<String>,
+    pub forward_uid: Option<u32>,
 }
 
 impl Default for Draft {
@@ -53,6 +65,14 @@ impl Default for Draft {
             smime: false,
             from: None,
             updated: crate::mail::now_ms(),
+            to_text: None,
+            cc_text: None,
+            bcc_text: None,
+            files: vec![],
+            files_kept: false,
+            forwarded: vec![],
+            forward_folder: None,
+            forward_uid: None,
         }
     }
 }
@@ -60,10 +80,12 @@ impl Default for Draft {
 impl Draft {
     pub fn is_empty(&self) -> bool {
         self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.trim().is_empty() && self.body.trim().is_empty()
+            && [&self.to_text, &self.cc_text, &self.bcc_text].iter().all(|x| x.as_deref().unwrap_or_default().trim().is_empty())
+            && self.files.is_empty() && self.forwarded.is_empty()
     }
 }
 
-fn dir() -> std::path::PathBuf {
+pub fn dir() -> std::path::PathBuf {
     super::data_dir().join("sealed").join("drafts")
 }
 
@@ -100,6 +122,11 @@ pub fn all() -> Vec<Draft> {
 
 pub fn get(id: &str) -> Option<Draft> {
     inner(&file(id)).and_then(|s| decode(&s))
+}
+
+/// Whether there is one, also when it can't be read now.
+pub fn exists(id: &str) -> bool {
+    file(id).is_file()
 }
 
 /// Saves [d] (an empty one is deleted). While locked with the app lock on it can't be sealed, and storing
@@ -167,4 +194,22 @@ pub fn reseal_all() {
 /// False when one may still be sealed.
 pub fn unseal_all() -> bool {
     rewrite(|s| if lock::is_sealed(s) { lock::open(s) } else { None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_keeps_its_attachments_and_what_was_typed() {
+        let file = super::super::draft_files::DraftFile { id: "d_1".into(), key: "k".into(), name: "plan.pdf".into(), size: 5 };
+        assert!(!Draft { files: vec![file.clone()], ..Default::default() }.is_empty());
+        assert!(!Draft { to_text: Some("alice@".into()), ..Default::default() }.is_empty());
+        assert!(Draft { to_text: Some(" ".into()), ..Default::default() }.is_empty());
+        let old = crate::mail::Attachment { path: "2".into(), name: "old.pdf".into(), mime_type: "application/pdf".into(), size: 5, content_id: None, is_inline: false };
+        let d = Draft { files: vec![file], forwarded: vec![old], forward_folder: Some("INBOX".into()), forward_uid: Some(7), ..Default::default() };
+        assert_eq!(d, serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap());
+        // One of an earlier version has none.
+        assert!(serde_json::from_str::<Draft>(r#"{"id":"d","subject":"x"}"#).unwrap().files.is_empty());
+    }
 }

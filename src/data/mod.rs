@@ -5,6 +5,7 @@ pub mod addressbook;
 pub mod accounts;
 pub mod backup;
 pub mod cache;
+pub mod draft_files;
 pub mod drafts;
 pub mod filters;
 pub mod later;

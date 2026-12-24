@@ -202,7 +202,7 @@
 "Issued by": "Uitgegeven door",
 "Issued by {issuer}": "Uitgegeven door {issuer}",
 "Issued to": "Uitgegeven aan",
-"It becomes a draft again. Attachments aren't kept with drafts, so add them again before you send it.": "Het wordt weer een concept. Bijlagen worden niet bij concepten bewaard, dus voeg ze opnieuw toe voor je het verstuurt.",
+"It becomes a draft again, with its attachments.": "Het wordt weer een concept, met de bijlagen.",
 "It goes to the Trash folder, or is deleted for good if it's already there or the account has no Trash.": "Het gaat naar de map Prullenbak, of wordt voorgoed verwijderd als het daar al staat of als het account geen Prullenbak heeft.",
 "It's signed in a way MailCtrl can't check.": "Het is ondertekend op een manier die MailCtrl niet kan controleren.",
 "Its mail and unread count are part of All inboxes": "De mail en het aantal ongelezen berichten ervan horen bij Alle inboxen",
@@ -253,7 +253,7 @@
 "Message": "Bericht",
 "Message lists": "Berichtenlijsten",
 "Messages you send later and messages you snooze show here.": "Berichten die je later verzendt en berichten die je uitstelt, staan hier.",
-"Messages you start but don't send are kept here. Attachments aren't kept in drafts.": "Berichten die je begint maar niet verstuurt, worden hier bewaard. Bijlagen worden niet in concepten bewaard.",
+"Messages you start but don't send are kept here, with their attachments.": "Berichten die je begint maar niet verzendt, worden hier bewaard, met hun bijlagen.",
 "More": "Meer",
 "Move to Junk": "Naar Ongewenst verplaatsen",
 "Move to…": "Verplaatsen naar…",
@@ -746,5 +746,8 @@
 "This was not encrypted:": "Dit was niet versleuteld:",
 "This was encrypted:": "Dit was versleuteld:",
 "Attachments: {list}": "Bijlagen: {list}",
-"Not encrypted": "Niet versleuteld"
+"Not encrypted": "Niet versleuteld",
+"Can't be read any more. Add it again, or remove it.": "Kan niet meer gelezen worden. Voeg het opnieuw toe, of verwijder het.",
+"It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.": "Het wordt weer een concept. Had het bijlagen, voeg ze dan opnieuw toe voor je het verzendt: een eerdere versie van MailCtrl bewaarde ze er niet bij.",
+"Adding a file…": "Bestand toevoegen…"
 }

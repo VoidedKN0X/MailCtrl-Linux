@@ -35,7 +35,7 @@ Everything MailCtrl for Android does, on a Linux phone:
   files opened with MailCtrl), the original attachments when forwarding, **recipient suggestions**
   from the addresses you've mailed before (and from the phone's address book, if you switch that on),
   and Ctrl+Enter to send
-- **Drafts** kept on the phone, encrypted, while you type, so a message you started is never lost
+- **Drafts** kept on the phone, encrypted, while you type, with copies of their attachments, so a message you started is never lost
 - **Works without a connection**: archive, delete, move, flag or read messages, and the server gets
   it as soon as there is a connection
 - **Filters on your mail server** (ManageSieve): rules picked from choices that sort, mark or forward

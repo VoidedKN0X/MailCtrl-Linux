@@ -20,7 +20,7 @@ pub fn drafts_page(win: &Window) -> adw::NavigationPage {
             clear(&col);
             let list = drafts::all();
             if list.is_empty() {
-                col.append(&empty("mailctrl-drafts-symbolic", t("No drafts"), t("Messages you start but don't send are kept here. Attachments aren't kept in drafts.")));
+                col.append(&empty("mailctrl-drafts-symbolic", t("No drafts"), t("Messages you start but don't send are kept here, with their attachments.")));
                 return;
             }
             let g = group(None, None);
@@ -37,6 +37,7 @@ pub fn drafts_page(win: &Window) -> adw::NavigationPage {
                     let id = id.clone();
                     confirm(w2.widget(), t("Discard this draft?"), t("What you wrote is deleted from the phone."), t("Discard"), true, move || {
                         drafts::delete(&id);
+                        crate::data::draft_files::tidy();
                         crate::events::emit(Event::Later);
                     });
                 });
@@ -89,12 +90,12 @@ pub fn later_page(win: &Window) -> adw::NavigationPage {
                         send.connect_clicked(move |_| crate::actions::send_now(&id));
                         r.add_suffix(&send);
                         let cancel = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Cancel sending")).css_classes(["flat"]).valign(gtk::Align::Center).build();
-                        let (w2, id) = (w.clone(), item.id.clone());
+                        let (w2, id, kept) = (w.clone(), item.id.clone(), item.draft.files_kept);
                         cancel.connect_clicked(move |_| {
                             let (w3, id) = (w2.clone(), id.clone());
-                            confirm(w2.widget(), t("Cancel sending this message?"), t("It becomes a draft again. Attachments aren't kept with drafts, so add them again before you send it."), t("Cancel sending"), true, move || match crate::actions::take_back(&id) {
-                                Some(d) => crate::ui::compose::open(&w3, crate::ui::compose::Mode::Draft(d.id)),
-                                None => w3.toast(t("That message is already being sent.")),
+                            confirm(w2.widget(), t("Cancel sending this message?"), if kept { t("It becomes a draft again, with its attachments.") } else { t("It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.") }, t("Cancel sending"), true, move || match crate::actions::take_back(&id) {
+                                Ok(d) => crate::ui::compose::open(&w3, crate::ui::compose::Mode::Draft(d.id)),
+                                Err(why) => w3.toast(why),
                             });
                         });
                         r.add_suffix(&cancel);

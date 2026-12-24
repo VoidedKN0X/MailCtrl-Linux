@@ -196,6 +196,8 @@ fn main() -> glib::ExitCode {
         mail::store::set_enabled(p.keep_messages);
         // Attachment files from an earlier run are removed (decrypted ones too).
         mail::store::prune_attachments(0);
+        // And copies of attachments whose message is gone, when MailCtrl ended before that was done.
+        std::thread::spawn(data::draft_files::tidy);
         let quit = gio::SimpleAction::new("quit", None);
         let a = app.clone();
         quit.connect_activate(move |_, _| a.quit());

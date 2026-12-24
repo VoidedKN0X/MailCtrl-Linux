@@ -48,9 +48,14 @@ fn index() -> SealedJson {
     SealedJson::new("outbox")
 }
 
+/// Where the messages are, each in a file named after it.
+pub fn dir() -> std::path::PathBuf {
+    super::data_dir().join("sealed").join("outbox")
+}
+
 fn msg_file(id: &str) -> std::path::PathBuf {
     let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(80).collect();
-    super::data_dir().join("sealed").join("outbox").join(format!("{safe}.msg"))
+    dir().join(format!("{safe}.msg"))
 }
 
 const MSG_LABEL: &str = "mailctrl:outbox-message";

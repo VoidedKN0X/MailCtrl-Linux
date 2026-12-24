@@ -202,7 +202,7 @@
 "Issued by": "Émis par",
 "Issued by {issuer}": "Émis par {issuer}",
 "Issued to": "Émis pour",
-"It becomes a draft again. Attachments aren't kept with drafts, so add them again before you send it.": "Il redevient un brouillon. Les pièces jointes ne sont pas gardées dans les brouillons, ajoutez-les donc à nouveau avant de l'envoyer.",
+"It becomes a draft again, with its attachments.": "Il redevient un brouillon, avec ses pièces jointes.",
 "It goes to the Trash folder, or is deleted for good if it's already there or the account has no Trash.": "Il va dans la corbeille, ou est supprimé définitivement s'il y est déjà ou si le compte n'a pas de corbeille.",
 "It's signed in a way MailCtrl can't check.": "Il est signé d'une façon que MailCtrl ne peut pas vérifier.",
 "Its mail and unread count are part of All inboxes": "Ses e-mails et son nombre de non-lus font partie de Toutes les boîtes",
@@ -253,7 +253,7 @@
 "Message": "Message",
 "Message lists": "Listes de messages",
 "Messages you send later and messages you snooze show here.": "Les messages à envoyer plus tard et les messages reportés apparaissent ici.",
-"Messages you start but don't send are kept here. Attachments aren't kept in drafts.": "Les messages commencés mais pas envoyés sont gardés ici. Les pièces jointes ne sont pas gardées dans les brouillons.",
+"Messages you start but don't send are kept here, with their attachments.": "Les messages commencés mais non envoyés sont gardés ici, avec leurs pièces jointes.",
 "More": "Plus",
 "Move to Junk": "Déplacer vers Indésirables",
 "Move to…": "Déplacer vers…",
@@ -746,5 +746,8 @@
 "This was not encrypted:": "Ceci n'était pas chiffré :",
 "This was encrypted:": "Ceci était chiffré :",
 "Attachments: {list}": "Pièces jointes : {list}",
-"Not encrypted": "Non chiffré"
+"Not encrypted": "Non chiffré",
+"Can't be read any more. Add it again, or remove it.": "Ne peut plus être lu. Ajoutez-le à nouveau ou retirez-le.",
+"It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.": "Il redevient un brouillon. S'il avait des pièces jointes, ajoutez-les à nouveau avant de l'envoyer : une version précédente de MailCtrl ne les gardait pas avec lui.",
+"Adding a file…": "Ajout d'un fichier…"
 }

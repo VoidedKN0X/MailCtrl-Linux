@@ -282,8 +282,8 @@ impl Window {
         let w = self.clone();
         let undo = gtk::Button::builder().label(t("Undo")).css_classes(["flat", "accent-text"]).build();
         undo.connect_clicked(move |_| match crate::actions::take_back(&id) {
-            Some(d) => crate::ui::compose::open(&w, crate::ui::compose::Mode::Draft(d.id)),
-            None => w.toast(t("That message is already being sent.")),
+            Ok(d) => crate::ui::compose::open(&w, crate::ui::compose::Mode::Draft(d.id)),
+            Err(why) => w.toast(why),
         });
         bar.append(&undo);
         bar.set_visible(true);

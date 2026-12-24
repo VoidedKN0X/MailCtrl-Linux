@@ -724,6 +724,7 @@ fn remove_account(fm: &Rc<Form>) {
         crate::bg::forget_account(&id);
         drafts::delete_for_account(&id);
         later::forget_account(&id);
+        crate::data::draft_files::tidy();
         later::forget_snoozed(|z| z.account_id == id);
         crate::data::pending::forget_account(&id);
         cache::clear_account(&id);

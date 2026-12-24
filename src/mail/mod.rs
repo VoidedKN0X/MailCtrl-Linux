@@ -138,7 +138,7 @@ impl MessageHeader {
 }
 
 /// An attachment (or an inline picture) of an opened message.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Attachment {
     /// Where it sits in the message: part numbers, e.g. "2" or "1.3" ("" for a single-part message).
     pub path: String,

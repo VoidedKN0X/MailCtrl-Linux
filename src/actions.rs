@@ -323,14 +323,6 @@ pub fn set_pending_undo(p: Option<PendingUndo>) {
     crate::events::emit(crate::events::Event::Undo);
 }
 
-/// The attachments of a message taken back with Undo, so writing it again has them (memory only).
-static RESTORE: Mutex<Option<(String, Vec<OutgoingAttachment>)>> = Mutex::new(None);
-
-pub fn take_restore(id: &str) -> Option<Vec<OutgoingAttachment>> {
-    let mut g = RESTORE.lock().unwrap();
-    if g.as_ref().is_some_and(|(i, _)| i == id) { g.take().map(|(_, a)| a) } else { None }
-}
-
 /// What came of sending.
 pub enum SendOutcome {
     Sent { copy_saved: bool },
@@ -367,7 +359,7 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
         bcc: draft.bcc.clone(),
         subject: draft.subject.clone(),
         body: draft.body.clone(),
-        attachments: attachments.clone(),
+        attachments,
         in_reply_to: draft.in_reply_to.clone(),
         references: draft.references.clone(),
         pgp,
@@ -385,7 +377,6 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
         if later::add(item, &raw) {
             drafts::delete(&draft.id);
             if undo {
-                *RESTORE.lock().unwrap() = Some((draft.id.clone(), attachments));
                 set_pending_undo(Some(PendingUndo { id: draft.id.clone(), account_id: draft.account_id.clone(), until: at }));
             }
             crate::bg::outbox_changed();
@@ -452,16 +443,28 @@ pub async fn after_sent(d: &Draft) {
     }
 }
 
-/// Undo, or Cancel in "Scheduled and snoozed": takes a waiting message back and makes it a draft again.
-pub fn take_back(id: &str) -> Option<Draft> {
+/// Undo, or Cancel in "Scheduled and snoozed": takes a waiting message back and makes it a draft again. Err says
+/// why it can't be.
+pub fn take_back(id: &str) -> Result<Draft, &'static str> {
     if pending_undo().is_some_and(|p| p.id == id) {
         set_pending_undo(None);
     }
-    let item = later::cancel(id)?;
+    let gone = || t("That message is already being sent.");
+    let item = later::items().ok().and_then(|v| v.into_iter().find(|i| i.id == id)).ok_or_else(gone)?;
+    // A draft first: a message that can't be kept as one goes on waiting.
+    let held = crate::data::draft_files::hold(id);
     drafts::save(&item.draft);
+    if !drafts::exists(id) {
+        return Err(t("Something went wrong"));
+    }
+    if later::cancel(id).is_none() {
+        drafts::delete(id);
+        return Err(gone());
+    }
+    drop(held);
     crate::events::emit(crate::events::Event::Later);
     crate::bg::outbox_changed();
-    Some(item.draft)
+    Ok(item.draft)
 }
 
 /// Sends a waiting message now instead of at its time.

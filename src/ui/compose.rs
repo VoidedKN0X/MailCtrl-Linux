@@ -9,6 +9,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::crypto::pgp_engine::UnlockedKey;
+use crate::data::draft_files::{self, DraftFile};
 use crate::data::drafts::{self, Draft};
 use crate::data::{accounts, lists, pgpkeys, prefs, smimecerts};
 use crate::i18n::{f, t};
@@ -18,7 +19,7 @@ use crate::ui::fmt;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
-const MAX_TOTAL: u64 = 25 * 1024 * 1024;
+const MAX_TOTAL: u64 = draft_files::MAX;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReplyKind {
@@ -51,8 +52,9 @@ struct Start {
     references: Option<String>,
     reply_folder: Option<String>,
     reply_uid: Option<u32>,
-    files: Vec<std::path::PathBuf>,
-    restored: Vec<OutgoingAttachment>,
+    files: Vec<DraftFile>,
+    /// Files to begin with, still to be copied.
+    opened: Vec<std::path::PathBuf>,
     forwarded: Vec<Attachment>,
     forward_folder: Option<String>,
     forward_uid: Option<u32>,
@@ -170,21 +172,23 @@ pub fn open(win: &Window, mode: Mode) {
         Mode::Request2(req, acc) => open_request(win, req, fallback(acc.as_deref())),
         Mode::Draft(id) => {
             let Some(d) = drafts::get(&id) else { return };
-            // Taken back with Undo a moment ago: its attachments come back with it.
-            let restored = crate::actions::take_restore(&d.id).unwrap_or_default();
+            let typed = |text: &Option<String>, list: &[crate::mail::Address]| text.clone().unwrap_or_else(|| list.iter().map(formatted).collect::<Vec<_>>().join(", "));
             let s = Start {
                 account: fallback(Some(&d.account_id)),
                 draft_id: Some(d.id.clone()),
-                to: d.to.iter().map(formatted).collect::<Vec<_>>().join(", "),
-                cc: d.cc.iter().map(formatted).collect::<Vec<_>>().join(", "),
-                bcc: d.bcc.iter().map(formatted).collect::<Vec<_>>().join(", "),
+                to: typed(&d.to_text, &d.to),
+                cc: typed(&d.cc_text, &d.cc),
+                bcc: typed(&d.bcc_text, &d.bcc),
                 subject: d.subject.clone(),
                 body: d.body.clone(),
                 in_reply_to: d.in_reply_to.clone(),
                 references: d.references.clone(),
                 reply_folder: d.reply_folder.clone(),
                 reply_uid: d.reply_uid,
-                restored,
+                files: d.files.clone(),
+                forwarded: d.forwarded.clone(),
+                forward_folder: d.forward_folder.clone(),
+                forward_uid: d.forward_uid,
                 encrypt: d.encrypt,
                 sign: d.sign,
                 smime: d.smime,
@@ -227,7 +231,7 @@ fn open_request(win: &Window, req: crate::ComposeRequest, account: String) {
         // From a "mailto:" link or another app: line breaks and the like become spaces.
         subject: without_control_chars(&req.subject),
         body: format!("{}{}", req.body, signature_block(&a.sender(None).signature)),
-        files: req.files,
+        opened: req.files,
         ..Default::default()
     };
     win.push(&form(win, s));
@@ -310,8 +314,13 @@ struct Form {
     bcc: gtk::Entry,
     subject: gtk::Entry,
     body: gtk::TextView,
-    files: RefCell<Vec<std::path::PathBuf>>,
-    restored: RefCell<Vec<OutgoingAttachment>>,
+    files: RefCell<Vec<DraftFile>>,
+    /// The attachments it began with.
+    first_files: RefCell<Vec<DraftFile>>,
+    /// Files that are being copied right now.
+    adding: Cell<usize>,
+    /// Where the files came from: the same one picked twice is added once.
+    picked: RefCell<Vec<(std::path::PathBuf, String)>>,
     forwarded: RefCell<Vec<Attachment>>,
     encrypt: Cell<bool>,
     sign: Cell<bool>,
@@ -392,6 +401,15 @@ impl Form {
             smime,
             from: a.map(|a| a.sender(self.from.borrow().as_deref()).email).filter(|e| !self.account().is_some_and(|a| a.email.eq_ignore_ascii_case(e))),
             updated: crate::mail::now_ms(),
+            // An address that isn't finished stays as it was typed.
+            to_text: unfinished(&self.to),
+            cc_text: unfinished(&self.cc),
+            bcc_text: unfinished(&self.bcc),
+            files: self.files.borrow().clone(),
+            files_kept: true,
+            forwarded: self.forwarded.borrow().clone(),
+            forward_folder: self.start.forward_folder.clone(),
+            forward_uid: self.start.forward_uid,
         }
     }
 
@@ -414,7 +432,8 @@ impl Form {
             return;
         }
         let s = &self.start;
-        let changed = self.to.text() != s.to || self.cc.text() != s.cc || self.bcc.text() != s.bcc || self.subject.text() != s.subject || self.body_text() != s.body;
+        let changed = self.to.text() != s.to || self.cc.text() != s.cc || self.bcc.text() != s.bcc || self.subject.text() != s.subject || self.body_text() != s.body
+            || *self.files.borrow() != *self.first_files.borrow() || *self.forwarded.borrow() != s.forwarded;
         if changed || s.draft_id.is_some() {
             drafts::save(&self.draft());
             self.kept.set(true);
@@ -425,6 +444,11 @@ impl Form {
         }
         crate::events::emit(crate::events::Event::Later);
     }
+}
+
+/// What is in the field, when it isn't all addresses (yet).
+fn unfinished(e: &gtk::Entry) -> Option<String> {
+    Some(e.text().to_string()).filter(|x| parse_addresses(x).is_none())
 }
 
 fn address_field(title: &str, text: &str, suggest: bool) -> (gtk::Box, gtk::Entry) {
@@ -565,7 +589,9 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         subject,
         body,
         files: RefCell::new(start.files.clone()),
-        restored: RefCell::new(start.restored.clone()),
+        first_files: RefCell::new(start.files.clone()),
+        adding: Cell::new(0),
+        picked: RefCell::new(vec![]),
         forwarded: RefCell::new(start.forwarded.clone()),
         encrypt: Cell::new(start.encrypt),
         sign: Cell::new(start.sign),
@@ -583,6 +609,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
     refresh_from(&fm);
     refresh_files(&fm);
     refresh_crypto(&fm);
+    add_files(&fm, fm.start.opened.clone(), true);
     for e in [&fm.to, &fm.cc, &fm.bcc, &fm.subject] {
         let fm2 = Rc::downgrade(&fm);
         e.connect_changed(move |_| {
@@ -634,6 +661,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
             confirm(fm2.win.widget(), t("Discard this draft?"), t("What you wrote is deleted from the phone."), t("Discard"), true, move || {
                 fm3.finished.set(true);
                 drafts::delete(&fm3.draft_id);
+                draft_files::tidy();
                 crate::events::emit(crate::events::Event::Later);
                 fm3.win.pop();
             });
@@ -658,6 +686,13 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         // (Also when another page only covers this one: the draft is then kept a little early. While going back,
         // the page can still be mapped and have its parent, so neither says whether it's leaving.)
         page.connect_hidden(move |_| fm2.keep());
+        // The copies of its attachments stay while this page is there, also before there is a draft.
+        let held = RefCell::new(Some(draft_files::hold(&fm.draft_id)));
+        page.connect_destroy(move |_| {
+            if held.take().is_some() {
+                std::thread::spawn(draft_files::tidy);
+            }
+        });
         let fm2 = Rc::downgrade(&fm);
         win.hooks().before_lock = Some(Rc::new(move || {
             if let Some(fm) = fm2.upgrade() {
@@ -750,18 +785,12 @@ fn refresh_files(fm: &Rc<Form>) {
         r
     };
     for (i, p) in fm.files.borrow().iter().enumerate() {
-        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let size = std::fs::metadata(p).map(|m| fmt::size(m.len() as i64)).unwrap_or_default();
+        // One that can't be read any more stays in the list, so nothing is sent without it unseen.
+        let size = if draft_files::has(p) { fmt::size(p.size as i64) } else { t("Can't be read any more. Add it again, or remove it.").to_string() };
         let fm2 = fm.clone();
-        fm.files_box.append(&chip(&name, size, Box::new(move || {
-            fm2.files.borrow_mut().remove(i);
-            refresh_files(&fm2);
-        })));
-    }
-    for (i, a) in fm.restored.borrow().iter().enumerate() {
-        let fm2 = fm.clone();
-        fm.files_box.append(&chip(&a.name, fmt::size(a.bytes.len() as i64), Box::new(move || {
-            fm2.restored.borrow_mut().remove(i);
+        fm.files_box.append(&chip(&p.name, size, Box::new(move || {
+            draft_files::remove(&fm2.files.borrow_mut().remove(i));
+            fm2.typed();
             refresh_files(&fm2);
         })));
     }
@@ -769,6 +798,7 @@ fn refresh_files(fm: &Rc<Form>) {
         let fm2 = fm.clone();
         fm.files_box.append(&chip(&a.name, fmt::attachment_size(a.size), Box::new(move || {
             fm2.forwarded.borrow_mut().remove(i);
+            fm2.typed();
             refresh_files(&fm2);
         })));
     }
@@ -780,16 +810,42 @@ fn attach(fm: &Rc<Form>) {
     let fm2 = fm.clone();
     d.open_multiple(Some(fm.win.widget()), gio::Cancellable::NONE, move |r| {
         let Ok(list) = r else { return };
-        for i in 0..list.n_items() {
-            if let Some(f) = list.item(i).and_downcast::<gio::File>() {
-                if let Some(p) = f.path() {
-                    if !fm2.files.borrow().contains(&p) {
-                        fm2.files.borrow_mut().push(p);
+        add_files(&fm2, (0..list.n_items()).filter_map(|i| list.item(i).and_downcast::<gio::File>()?.path()).collect(), false);
+    });
+}
+
+/// Copies files for this draft. [first]: it begins with them, so they alone don't make it something you wrote.
+fn add_files(fm: &Rc<Form>, paths: Vec<std::path::PathBuf>, first: bool) {
+    let known = |p: &std::path::PathBuf| fm.picked.borrow().iter().any(|(q, id)| q == p && fm.files.borrow().iter().any(|f| f.id == *id));
+    let paths: Vec<_> = paths.into_iter().filter(|p| !known(p)).collect();
+    if paths.is_empty() {
+        return;
+    }
+    fm.adding.set(fm.adding.get() + paths.len());
+    refresh_files(fm);
+    let (fm, held) = (fm.clone(), draft_files::hold(&fm.draft_id));
+    rt::spawn_local(async move {
+        for p in paths {
+            let (id, p2) = (fm.draft_id.clone(), p.clone());
+            match rt::run(async move { draft_files::add(&id, &p2) }).await {
+                Ok(f) => {
+                    fm.picked.borrow_mut().push((p, f.id.clone()));
+                    if first {
+                        fm.first_files.borrow_mut().push(f.clone());
                     }
+                    fm.files.borrow_mut().push(f);
                 }
+                Err(draft_files::AddError::TooBig) => fm.win.toast_long(t("The attachments are too big together (25 MB at most)")),
+                Err(draft_files::AddError::Unreadable) => fm.win.toast_long(&f("Couldn't read {file}", &[("file", &p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())])),
             }
+            fm.adding.set(fm.adding.get() - 1);
+            refresh_files(&fm);
         }
-        refresh_files(&fm2);
+        if !first {
+            // Straight away, so also when you left meanwhile.
+            fm.keep();
+        }
+        drop(held);
     });
 }
 
@@ -912,13 +968,21 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
             }
         }
     }
+    // Never sent without a file that is still being added.
+    if fm.adding.get() > 0 {
+        fm.win.toast(t("Adding a file…"));
+        return;
+    }
+    if let Some(p) = fm.files.borrow().iter().find(|p| !draft_files::has(p)) {
+        fm.win.toast_long(&f("Couldn't read {file}", &[("file", &p.name)]));
+        return;
+    }
     let mut d = fm.draft();
     d.account_id = a.id.clone();
     d.to = to;
     d.cc = cc;
     d.bcc = bcc;
     let local = fm.files.borrow().clone();
-    let restored = fm.restored.borrow().clone();
     let fwd = fm.forwarded.borrow().clone();
     let (fwd_folder, fwd_uid) = (fm.start.forward_folder.clone(), fm.start.forward_uid);
     // Kept as a draft until the message is in the outbox: reading the attachments can take a while.
@@ -928,18 +992,20 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
         fm.win.toast(t("Sending…"));
     }
     let w = fm.win.clone();
+    // Its attachments stay until it's in the outbox, sent, or a draft again.
+    let held = draft_files::hold(&d.id);
     w.pop();
     rt::spawn_local(async move {
         let d2 = d.clone();
         let r = rt::run(async move {
-            // The attachments: files from the phone, those taken back with Undo, and those of a forwarded message.
-            let mut out: Vec<OutgoingAttachment> = restored;
-            let mut total: u64 = out.iter().map(|a| a.bytes.len() as u64).sum();
+            // The attachments: files from the phone, and those of a forwarded message.
+            let mut out: Vec<OutgoingAttachment> = vec![];
+            let mut total: u64 = 0;
             for p in &local {
-                let bytes = match std::fs::read(p) {
-                    Ok(b) => b,
-                    Err(_) => {
-                        let reason = f("Couldn't read {file}", &[("file", &p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())]);
+                let bytes = match draft_files::read(p) {
+                    Some(b) => b,
+                    None => {
+                        let reason = f("Couldn't read {file}", &[("file", &p.name)]);
                         drafts::save(&d2);
                         return Err(reason);
                     }
@@ -949,9 +1015,7 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
                     drafts::save(&d2);
                     return Err(t("The attachments are too big together (25 MB at most)").to_string());
                 }
-                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "attachment".into());
-                let mime_type = mime_of(&name);
-                out.push(OutgoingAttachment { name, mime_type, bytes });
+                out.push(OutgoingAttachment { name: p.name.clone(), mime_type: mime_of(&p.name), bytes });
             }
             if let (Some(ff), Some(fu)) = (fwd_folder, fwd_uid) {
                 for att in &fwd {
@@ -974,6 +1038,8 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
             crate::actions::send(d2, out, signer, at).await
         })
         .await;
+        drop(held);
+        std::thread::spawn(draft_files::tidy);
         match r {
             Ok(crate::actions::SendOutcome::Sent { copy_saved }) => w.toast(if copy_saved { t("Sent") } else { t("Sent, but no copy could be put in the Sent folder") }),
             Ok(crate::actions::SendOutcome::Waiting { at, undo }) => {

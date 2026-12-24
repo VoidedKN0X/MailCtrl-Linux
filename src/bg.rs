@@ -561,6 +561,7 @@ pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
         _ if blocked().await => t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.").into(),
         (Some(_), Some(raw)) => match crate::actions::transmit(&item, raw).await {
             Ok(_) => {
+                crate::data::draft_files::tidy();
                 crate::actions::after_sent(&item.draft).await;
                 return None;
             }
