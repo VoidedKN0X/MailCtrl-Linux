@@ -8,7 +8,6 @@
 //!   messages, remembered addresses, OpenPGP keys and S/MIME certificates. Each file is bound to what it
 //!   is (its label), so files can't be swapped.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,14 +20,6 @@ use super::guard::{self, Secret};
 
 static DATA_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
-fn attrs(kind: &str, id: &str) -> HashMap<&'static str, String> {
-    let mut m = HashMap::from([("application", crate::app_id().to_string()), ("kind", kind.to_string())]);
-    if !id.is_empty() {
-        m.insert("id", id.to_string());
-    }
-    m
-}
-
 /// A keyring that says nothing (a prompt nobody sees, a stuck service) is given up on after this.
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -40,29 +31,8 @@ async fn ask(kind: &str, id: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> 
     if crate::hook!("MAILCTRL_KEYRING_SILENT").as_deref() == Ok(kind) {
         return Err(());
     }
-    let all = async {
-        if id.is_empty() {
-            return guard::keyring(crate::app_id(), kind, what).await;
-        }
-        // guard.rs's one way to the keyring sees to it that it's unlocked (it asks for its password once);
-        // items with an id are then asked for here.
-        guard::keyring(crate::app_id(), DATA, Secret::Get).await?;
-        let kr = oo7::Keyring::new().await.map_err(|_| ())?;
-        if kr.is_locked().await.map_err(|_| ())? {
-            return Err(());
-        }
-        let a = attrs(kind, id);
-        match what {
-            Secret::Get => match kr.search_items(&a).await.map_err(|_| ())?.first() {
-                Some(i) => Ok(Some(i.secret().await.map_err(|_| ())?.to_vec())),
-                None => Ok(None),
-            },
-            Secret::Put { label, value } => kr.create_item(&label, &a, value, true).await.map(|_| None).map_err(|_| ()),
-            Secret::PutNew { label, value } => kr.create_item(&label, &a, value, false).await.map(|_| None).map_err(|_| ()),
-            Secret::Delete => kr.delete(&a).await.map(|_| None).map_err(|_| ()),
-        }
-    };
-    tokio::time::timeout(WAIT, all).await.map_err(|_| ())?
+    let of = (!id.is_empty()).then_some(("id", id));
+    tokio::time::timeout(WAIT, guard::keyring_of(crate::app_id(), kind, of, what)).await.map_err(|_| ())?
 }
 
 /// Ok(None): the keyring answered and has none. Err: it didn't answer.

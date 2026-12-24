@@ -145,9 +145,18 @@ pub fn ask_again() {
 /// Get: Ok(Some(bytes)), or Ok(None) when the keyring answered and has no such item. Put and
 /// Delete: Ok(None) when done. Err: the keyring didn't answer or refused.
 pub async fn keyring(app_id: &str, kind: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> {
+    keyring_of(app_id, kind, None, what).await
+}
+
+/// [keyring] for an app that keeps several items of one kind: `of` says which one, as in
+/// ("account", "alice@example.org").
+pub async fn keyring_of(app_id: &str, kind: &str, of: Option<(&'static str, &str)>, what: Secret) -> Result<Option<Vec<u8>>, ()> {
     use std::sync::atomic::Ordering::SeqCst;
     let _one = ONE.lock().await;
-    let a = attrs(app_id, kind);
+    let mut a = attrs(app_id, kind);
+    if let Some((name, value)) = of {
+        a.insert(name, value.to_string());
+    }
     let open = async {
         let kr = oo7::Keyring::new().await.map_err(|_| ())?;
         let locked = kr.is_locked().await.map_err(|_| ())?;
@@ -253,15 +262,16 @@ pub fn mark_clear(app_id: &str) -> bool {
 /// The 32 bytes mixed into the key made from the PIN. `create`: make them when there are none.
 /// None: there are none (or the keyring didn't answer); a PIN stored with a pepper can't be
 /// checked then.
-pub fn pepper(app_id: &str, create: bool) -> Option<[u8; 32]> {
-    match kr_get(app_id, PEPPER) {
-        Ok(Some(v)) => <[u8; 32]>::try_from(v.as_slice()).ok(),
-        Ok(None) if create => {
+pub fn pepper(app_id: &str, create: bool) -> Result<Option<[u8; 32]>, ()> {
+    match kr_get(app_id, PEPPER)? {
+        Some(v) => Ok(<[u8; 32]>::try_from(v.as_slice()).ok()),
+        None if create => {
             let mut p = [0u8; 32];
-            std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut p).ok()?;
-            kr_put(app_id, PEPPER, "App lock pepper", p.to_vec()).then_some(p)
+            let mut random = std::fs::File::open("/dev/urandom").map_err(|_| ())?;
+            std::io::Read::read_exact(&mut random, &mut p).map_err(|_| ())?;
+            if kr_put(app_id, PEPPER, "App lock pepper", p.to_vec()) { Ok(Some(p)) } else { Err(()) }
         }
-        _ => None,
+        None => Ok(None),
     }
 }
 

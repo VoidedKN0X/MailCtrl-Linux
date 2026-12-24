@@ -239,7 +239,7 @@ async fn store_pin(pin: &str, key: &[u8; 32]) -> bool {
     rand::thread_rng().fill_bytes(&mut salt);
     let p = pin.to_string();
     // Without the pepper (a keyring that doesn't answer) nothing is stored: the old PIN stays.
-    let Some(mut k) = tokio::task::spawn_blocking(move || guard::pepper(crate::app_id(), true).map(|pepper| kek(&p, &salt, Some(&pepper)))).await.ok().flatten() else { return false };
+    let Some(mut k) = tokio::task::spawn_blocking(move || guard::pepper(crate::app_id(), true).ok().flatten().map(|pepper| kek(&p, &salt, Some(&pepper)))).await.ok().flatten() else { return false };
     let wrapped = aes_seal(&k, key);
     guard::wipe(&mut k);
     let file = VaultFile { salt: b64().encode(salt), wrapped: b64().encode(wrapped), pin_len: pin.len(), v: WITH_PEPPER };
@@ -338,11 +338,9 @@ pub async fn unlock_with_pin(pin: String) -> PinResult {
     let (Ok(salt), Ok(wrapped)) = (b64().decode(&file.salt), b64().decode(&file.wrapped)) else { return PinResult::KeyGone };
     let peppered = file.v >= WITH_PEPPER;
     let pepper = if peppered {
-        match kr_get("lock-pepper").await {
-            Ok(v) => match v.and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok()) {
-                Some(p) => Some(p),
-                None => return PinResult::KeyGone,
-            },
+        match tokio::task::spawn_blocking(|| guard::pepper(crate::app_id(), false)).await.unwrap_or(Err(())) {
+            Ok(Some(p)) => Some(p),
+            Ok(None) => return PinResult::KeyGone,
             Err(()) => return PinResult::NoKeyring,
         }
     } else {
