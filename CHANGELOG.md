@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.18 (2026-12-24)
+
+make, rename and delete your own folders. Deleting asks first, says how many messages are in the folder and moves them to Trash; Inbox, Sent and Trash can't be touched. Addresses with letters like ü work when your mail server supports them. **Fixed:** when only a part of a message was encrypted, MailCtrl now says so and keeps everything else apart (text, files and pictures around it used to be shown as if they were encrypted too, or were left out without a word). A picture that the text doesn't show is listed as an attachment. Snoozed messages no longer count as unread. A moved message isn't copied twice when the connection drops halfway. The wait after five wrong PINs runs on while the app is closed and doesn't start again when it is over. Short notes at the bottom stay on one line.
+
 ## v1.0.17 (2026-12-24)
 
 Security fix, please update. Somebody who passes on or changes a signed message could add text of their own to it, and MailCtrl showed that text under "Signed by" as if the sender had signed it too. An extra part inside a signed message did this only in 1.0.16; text before or after a signed block in the message did it in 1.0.16 and older versions. Now only what the signature really covers stands under "Signed by". If there is more in the message, MailCtrl says so and shows it when you ask, without the signature. The subject and the sender's name are never covered by a signature. Nothing on your phone or server has to be changed; if a signed message asked you for something important, open it again after the update.
