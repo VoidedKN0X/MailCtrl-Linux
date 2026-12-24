@@ -243,8 +243,10 @@ pub struct Piece {
     pub version: bool,
 }
 
-/// How many pieces of text are shown under each other.
-const MAX_PIECES: usize = 40;
+/// How many pieces of text are read; what is left out is marked with [`MORE`].
+const MAX_PIECES: usize = 1000;
+/// Stands where the rest of a message isn't shown.
+const MORE: &str = "[…]";
 
 fn child_path(path: &str, i: usize) -> String {
     if path.is_empty() { format!("{}", i + 1) } else { format!("{path}.{}", i + 1) }
@@ -335,12 +337,14 @@ pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Optio
         return (t, h.into_iter().collect());
     }
     let mut left = TEXT_MAX;
+    let mut cut = plan.len() >= MAX_PIECES;
     let any_html = list.iter().any(|x| x.1.is_some());
     let any_text = list.iter().any(|x| x.0.is_some());
     let (mut text, mut html) = (String::new(), vec![]);
     for (t, h, version) in list {
         let n = t.as_ref().map_or(0, |x| x.len()) + h.as_ref().map_or(0, |x| x.len());
         if n > left {
+            cut = true;
             break;
         }
         left -= n;
@@ -361,6 +365,14 @@ pub fn join_pieces(plan: &[Piece], mut texts: HashMap<String, String>) -> (Optio
     if html.len() > PAGES_MAX {
         let rest: Vec<String> = html.drain(PAGES_MAX - 1..).map(|h| super::html_doc::to_plain_text(&h)).collect();
         html.push(text_page(&rest.join("\n")));
+    }
+    if cut {
+        if any_html {
+            html.push(text_page(MORE));
+        }
+        if any_text {
+            text.push_str(&format!("\n{MORE}\n"));
+        }
     }
     (any_text.then_some(text), html)
 }
@@ -1356,6 +1368,26 @@ pub fn envelope_of(raw: &[u8]) -> (Option<String>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_left_out_without_a_word() {
+        let mail = |n: usize, html: bool, extra: usize| {
+            let kind = if html { "html" } else { "plain" };
+            let parts: String = (1..=n).map(|i| format!("--m\r\nContent-Type: text/{kind}\r\n\r\nword{i}. {}\r\n", "x".repeat(extra))).collect();
+            let b = body_from_raw(MessageHeader::default(), format!("From: bob@example.org\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n{parts}--m--\r\n").as_bytes());
+            (b.html.len(), b.html.concat() + &b.text.unwrap_or_default())
+        };
+        for html in [true, false] {
+            let (pages, all) = mail(200, html, 0);
+            assert_eq!(if html { PAGES_MAX } else { 0 }, pages);
+            assert!((1..=200).all(|i| all.contains(&format!("word{i}."))));
+            assert!(!all.contains(MORE));
+            // More than is ever shown: it says so.
+            assert!(mail(MAX_PIECES + 5, html, 0).1.contains(MORE));
+            let (_, big) = mail(3, html, TEXT_MAX / 2);
+            assert!(big.contains("word1.") && !big.contains("word3.") && big.contains(MORE));
+        }
+    }
 
     #[test]
     fn signed_content_extracts_first_part() {
