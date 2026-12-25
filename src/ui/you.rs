@@ -121,7 +121,7 @@ pub fn page(win: &Window) -> adw::NavigationPage {
             let w2 = w.clone();
             g.add(&nav_row(t("Notifications"), Some(&crate::ui::notifications::summary()), Some("preferences-system-notifications-symbolic"), move || w2.push(&crate::ui::notifications::page(&w2))));
             let now = crate::mail::now_ms();
-            let waiting = later::items().unwrap_or_default().iter().filter(|i| !i.undo || i.error.is_some() || i.send_at <= now).count();
+            let waiting = later::items().unwrap_or_default().iter().filter(|i| !i.undo || i.error.is_some() || i.send_at <= now || i.waits > 0).count();
             let w2 = w.clone();
             g.add(&nav_row(t("Scheduled and snoozed"), Some(&f("{scheduled} to send later, {snoozed} snoozed", &[("scheduled", &waiting), ("snoozed", &later::snoozed().len())])), Some("mailctrl-schedule-symbolic"), move || w2.push(&crate::ui::later::later_page(&w2))));
             let w2 = w.clone();

@@ -98,7 +98,7 @@ fn file(id: &str) -> std::path::PathBuf {
     dir().join(format!("{safe}.bin"))
 }
 
-const LABEL: &str = "mailctrl:draft";
+pub(super) const LABEL: &str = "mailctrl:draft";
 
 /// Drafts that couldn't be written (no key from the keyring, no room, or MailCtrl is locked): they stay here, listed
 /// like the others, and it's tried again until it works. Held during every change, so that a draft that is thrown

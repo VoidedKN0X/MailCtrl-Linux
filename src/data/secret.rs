@@ -77,6 +77,7 @@ async fn init() -> bool {
         // Files made with an earlier key can't be read any more. They're put aside, never deleted.
         put_aside(&crate::data::data_dir());
     }
+    put_aside_foreign(&crate::data::data_dir(), &key);
     *DATA_KEY.lock().unwrap() = Some(key);
     true
 }
@@ -88,10 +89,42 @@ fn put_aside(data: &Path) {
     if !dir.is_dir() {
         return;
     }
-    let free = |p: &PathBuf| std::fs::symlink_metadata(p).is_err();
-    let names = std::iter::once("sealed-unreadable".to_string()).chain((2..).map(|n| format!("sealed-unreadable-{n}")));
-    if let Some(aside) = names.map(|n| data.join(n)).find(free) {
-        let _ = std::fs::rename(&dir, &aside);
+    let _ = std::fs::rename(&dir, free_name(data));
+}
+
+fn free_name(data: &Path) -> PathBuf {
+    let mut names = std::iter::once("sealed-unreadable".to_string()).chain((2..).map(|n| format!("sealed-unreadable-{n}")));
+    names.by_ref().map(|n| data.join(n)).find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name")
+}
+
+/// What was made with another key than [key], or is damaged, never opens again (MailCtrl was stopped between making a
+/// key and [put_aside]). In its place it would keep every new message from being kept, and so from being sent.
+fn put_aside_foreign(data: &Path, key: &[u8; 32]) {
+    let dir = data.join("sealed");
+    // (Only what could be read and still doesn't open.)
+    let foreign = |p: &Path, label: &str| std::fs::read(p).is_ok_and(|b| open_with(key, label.as_bytes(), &b).is_none());
+    let mut away: Vec<PathBuf> = vec![];
+    for name in ["outbox", "snoozed", "pending"] {
+        if foreign(&dir.join(format!("{name}.bin")), &format!("mailctrl:{name}")) {
+            away.push(format!("{name}.bin").into());
+            if name == "outbox" {
+                away.push("outbox".into());
+            }
+        }
+    }
+    for e in std::fs::read_dir(dir.join("drafts")).into_iter().flatten().flatten() {
+        if e.path().extension().is_some_and(|x| x == "bin") && foreign(&e.path(), super::drafts::LABEL) {
+            away.push(Path::new("drafts").join(e.file_name()));
+        }
+    }
+    if away.is_empty() {
+        return;
+    }
+    let aside = free_name(data);
+    for p in away {
+        if std::fs::create_dir_all(aside.join(&p).parent().unwrap()).is_ok() {
+            let _ = std::fs::rename(dir.join(&p), aside.join(&p));
+        }
     }
 }
 
@@ -266,6 +299,34 @@ mod aside_tests {
     use super::*;
 
     /// A key that is lost again and again: what was put aside before is never touched.
+    #[test]
+    fn what_another_key_made_does_not_stay_in_the_way() {
+        let d = std::env::temp_dir().join(format!("mailctrl-foreign-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (now, before) = ([1; 32], [2; 32]);
+        put_aside_foreign(&d, &now);
+        assert!(!d.exists());
+        let put = |f: &str, key: &[u8; 32], label: &str| {
+            let p = d.join("sealed").join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, seal_with(key, label.as_bytes(), b"x")).unwrap();
+        };
+        put("snoozed.bin", &now, "mailctrl:snoozed");
+        put("drafts/a.bin", &now, "mailctrl:draft");
+        put_aside_foreign(&d, &now);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "nothing to put aside");
+        put("outbox.bin", &before, "mailctrl:outbox");
+        put("outbox/w.msg", &before, "mailctrl:outbox-message");
+        put("drafts/b.bin", &before, "mailctrl:draft");
+        put_aside_foreign(&d, &now);
+        let there = |f: &str| d.join(f).is_file();
+        for f in ["sealed/snoozed.bin", "sealed/drafts/a.bin", "sealed-unreadable/outbox.bin", "sealed-unreadable/outbox/w.msg", "sealed-unreadable/drafts/b.bin"] {
+            assert!(there(f), "{f}");
+        }
+        assert!(!there("sealed/outbox.bin") && !there("sealed/drafts/b.bin"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn what_was_put_aside_stays() {
         let d = std::env::temp_dir().join(format!("mailctrl-aside-{}", std::process::id()));
