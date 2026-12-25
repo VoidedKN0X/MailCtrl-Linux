@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.26 (2026-12-25)
+
+emptying Trash or Junk while the connection breaks deleted mail that arrived in between as well, for good; now only what was in the folder when you asked. When your mail server refuses something you did without a connection, the message comes back in the list and MailCtrl says so; before, it stayed away. On a server that can only delete everything marked as deleted at once, MailCtrl no longer takes along what another app marked, and says why. **New:** drafts, waiting messages, snoozed messages and message lists that can't be opened are no longer shown as empty: MailCtrl says so, and how many drafts and messages it is about when this phone's keyring lost their key.
+
 ## v1.0.25 (2026-12-25)
 
 a message you send without a connection now waits by itself and goes out once there is one; before, it became a draft. **Fixed:** when the phone's storage could not be written while a message was going out, it could be sent twice; now it is only handed over once that is noted, and nothing is sent that cannot be kept. A draft that cannot be saved is said, stays in the list and is tried again. When a message may already have arrived, MailCtrl now also says that sending it again may deliver it twice.
