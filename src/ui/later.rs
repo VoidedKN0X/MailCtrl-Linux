@@ -31,7 +31,7 @@ pub fn drafts_page(win: &Window) -> adw::NavigationPage {
                 r.set_subtitle_lines(2);
                 if drafts::is_unsaved(&d.id) {
                     r.set_subtitle(&format!("{}\n{}", r.subtitle().unwrap_or_default(), glib::markup_escape_text(t("This draft can't be saved right now. It's only there as long as MailCtrl stays open."))));
-                    r.set_subtitle_lines(5);
+                    r.set_subtitle_lines(0);
                 }
                 let (w2, id) = (w.clone(), d.id.clone());
                 r.connect_activated(move |_| crate::ui::compose::open(&w2, crate::ui::compose::Mode::Draft(id.clone())));
@@ -83,7 +83,7 @@ pub fn later_page(win: &Window) -> adw::NavigationPage {
                         let to = item.draft.to.iter().chain(&item.draft.cc).chain(&item.draft.bcc).map(|a| a.display()).collect::<Vec<_>>().join(", ");
                         let when = item.error.clone().unwrap_or_else(|| if item.send_at <= now || item.waits > 0 { t("Waiting for a connection; it goes out as soon as the phone is online").into() } else { f("Sends {when}", &[("when", &fmt::short_when(item.send_at))]) });
                         let r = adw::ActionRow::builder().title(glib::markup_escape_text(&subject)).subtitle(glib::markup_escape_text(&format!("{}\n{when}", f("to {list}", &[("list", &if to.is_empty() { "—".into() } else { to })])))).build();
-                        r.set_subtitle_lines(4);
+                        r.set_subtitle_lines(0);
                         let i = gtk::Image::from_icon_name("mailctrl-schedule-symbolic");
                         if item.error.is_some() {
                             i.add_css_class("error");
