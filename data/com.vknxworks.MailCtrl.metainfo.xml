@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.27" date="2026-12-25">
+      <description>
+        <p>What can't be read, because a file is damaged or the phone is full, no longer counts as empty: MailCtrl says so, keeps the file and stays on the careful side. Messages waiting in a damaged list are not sent by themselves. When MailCtrl doesn't know the Trash folder, it asks the server before it deletes. Removing an account also removes a damaged list of accounts that was kept, and says so first. Copies of messages kept on the phone are no longer lost when the keyring answers late: 1.0.26 lost them when the keyring was silent at the start (the mail itself stayed on the server). It could also delete the attachments of a draft that had been put aside. Seen on a Fairphone 6 with made-up mail and a test server: the update from 1.0.26 with a PIN and a draft, damaged files, a held message that was cancelled, and deleting while the Trash folder wasn't known. Full storage was only tried in automatic tests, and the fingerprint wasn't tried. OpenPGP keys or certificates that are damaged by themselves are only noticed when they are first used.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.27</url>
+    </release>
     <release version="1.0.26" date="2026-12-25">
       <description>
         <p>Emptying Trash or Junk while the connection breaks deleted mail that arrived in between as well, for good; now only what was in the folder when you asked. When your mail server refuses something you did without a connection, the message comes back in the list and MailCtrl says so; before, it stayed away. On a server that can only delete everything marked as deleted at once, MailCtrl no longer takes along what another app marked, and says why. New: drafts, waiting messages, snoozed messages and message lists that can't be opened are no longer shown as empty: MailCtrl says so, and how many drafts and messages it is about when this phone's keyring lost their key.</p>
