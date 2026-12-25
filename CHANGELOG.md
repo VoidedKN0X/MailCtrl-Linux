@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.28 (2026-12-25)
+
+Short vibrations on tabs, PIN keys, switches, swipes and a long press; they follow the phone's feedback setting. The keys of the PIN page stay in place while its text changes. Removing an account leaves none of its lists or messages behind, also when mail was just being fetched. A test wake-up that is sent on to another address now says so. Seen on a Fairphone 6 with made-up mail and a test server: the update from 1.0.27 with a PIN, the PIN page at large text, which places ask for a vibration, the removal of an account, and the test wake-up. Removing an account while mail is being fetched was only tried in an automatic test. Not tried: the fingerprint, and whether the vibrations can be felt.
+
 ## v1.0.27 (2026-12-25)
 
 What can't be read, because a file is damaged or the phone is full, no longer counts as empty: MailCtrl says so, keeps the file and stays on the careful side. Messages waiting in a damaged list are not sent by themselves. When MailCtrl doesn't know the Trash folder, it asks the server before it deletes. Removing an account also removes a damaged list of accounts that was kept, and says so first. Copies of messages kept on the phone are no longer lost when the keyring answers late: 1.0.26 lost them when the keyring was silent at the start (the mail itself stayed on the server). It could also delete the attachments of a draft that had been put aside. Seen on a Fairphone 6 with made-up mail and a test server: the update from 1.0.26 with a PIN and a draft, damaged files, a held message that was cancelled, and deleting while the Trash folder wasn't known. Full storage was only tried in automatic tests, and the fingerprint wasn't tried. OpenPGP keys or certificates that are damaged by themselves are only noticed when they are first used.
