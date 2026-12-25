@@ -18,6 +18,7 @@ use crate::ui::window::Window;
 struct Pad {
     root: gtk::Box,
     message: gtk::Label,
+    room: gtk::Stack,
     dots: gtk::Label,
     pin: RefCell<String>,
     ok: gtk::Button,
@@ -38,6 +39,15 @@ impl Pad {
         }
         self.ok.set_visible(n >= PIN_MIN);
         self.finger.set_visible(n < PIN_MIN && self.finger.widget_name() == "on");
+    }
+    /// Keeps the room of the longest of [texts] above the digits, so the keys stay where they are when the text goes
+    /// or changes. (Only the page of a stack that shows is seen or read aloud; its size is that of the largest.)
+    fn keep_room(&self, texts: &[&str]) {
+        for x in texts {
+            let l = gtk::Label::builder().label(*x).wrap(true).justify(gtk::Justification::Center).max_width_chars(32).accessible_role(gtk::AccessibleRole::Presentation).build();
+            l.update_state(&[gtk::accessible::State::Hidden(true)]);
+            self.room.add_child(&l);
+        }
     }
     fn set_message(&self, text: &str, error: bool) {
         self.message.set_label(text);
@@ -83,14 +93,18 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
     let tl = gtk::Label::builder().label(title).css_classes(["title-2"]).wrap(true).justify(gtk::Justification::Center).build();
     root.append(&tl);
     let message = gtk::Label::builder().wrap(true).justify(gtk::Justification::Center).max_width_chars(32).css_classes(["dim-label"]).build();
-    root.append(&message);
+    message.set_valign(gtk::Align::Start);
+    let room = gtk::Stack::new();
+    room.add_child(&message);
+    room.set_visible_child(&message);
+    root.append(&room);
     let dots = gtk::Label::builder().css_classes(["pin-dots"]).build();
     root.append(&dots);
     let grid = gtk::Grid::builder().row_spacing(10).column_spacing(18).halign(gtk::Align::Center).build();
     let ok = gtk::Button::builder().label(t("OK")).css_classes(["pin-key", "suggested-action"]).build();
     let finger = gtk::Button::builder().icon_name("auth-fingerprint-symbolic").css_classes(["pin-key"]).tooltip_text(t("Use fingerprint")).build();
     finger.set_widget_name(if fingerprint.is_some() { "on" } else { "" });
-    let p = Rc::new(Pad { root, message, dots, pin: RefCell::new(String::new()), ok: ok.clone(), finger: finger.clone(), keys: RefCell::new(vec![]), bottom: vbox(0) });
+    let p = Rc::new(Pad { root, message, room, dots, pin: RefCell::new(String::new()), ok: ok.clone(), finger: finger.clone(), keys: RefCell::new(vec![]), bottom: vbox(0) });
     for (i, d) in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].iter().enumerate() {
         let (r, c) = ((i / 3) as i32, (i % 3) as i32);
         if d.is_empty() {
@@ -326,6 +340,11 @@ pub fn lock_screen(win: &Window) {
     });
     let p = pad(t("Unlock MailCtrl"), submit, fingerprint.clone());
     pad_cell.replace(Some(p.clone()));
+    // (Not of the one for a key that is gone: no PIN helps then.)
+    p.keep_room(&[&f("Too many tries. Try again in {seconds} s", &[("seconds", &99999)]), refused(PinResult::NoKeyring)]);
+    if crate::data::prefs::load().app_lock_fingerprint {
+        p.keep_room(&[t("Couldn't unlock with your fingerprint. Use your PIN."), t("Enter your PIN. It's needed after a restart and every 72 hours.")]);
+    }
     p.set_message(if crate::data::prefs::load().app_lock_fingerprint && lock::pin_required() { t("Enter your PIN. It's needed after a restart and every 72 hours.") } else { t("Enter your PIN") }, false);
     if crate::data::reset::failed() {
         p.set_message(t("Not everything could be deleted, so the app lock stays on. Try again."), true);
@@ -460,6 +479,10 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
         })
     };
     let p = pad(title, submit, None);
+    p.keep_room(&[&intro, t("Too easy to guess. Try a less obvious PIN."), t("The PINs didn't match. Start again."), t("Couldn't save the PIN. Try again.")]);
+    if verify_current {
+        p.keep_room(&[&f("Too many tries. Try again in {seconds} s", &[("seconds", &99999)]), refused(PinResult::NoKeyring), t("This phone's keyring didn't answer, so the lock is still on. Try again.")]);
+    }
     p.set_message(if verify_current { t("Enter your current PIN") } else { &intro }, false);
     pad_cell.replace(Some(p.clone()));
     let page = adw::NavigationPage::builder().title(title).child(&{

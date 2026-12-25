@@ -157,7 +157,7 @@ impl Window {
         // A long text wraps instead of being cut off at the edge of the message. Fewer characters a line when the
         // text is large, or the message is measured wider than the screen, too low for its lines, and the first and
         // last line are cut off.
-        let chars = (34.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
+        let chars = (30.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
         let label = gtk::Label::builder().label(text).max_width_chars(chars).justify(gtk::Justification::Center).build();
         // A short one stays on its line: a label that may wrap is given less room than it has ("Send-ing…").
         if text.chars().count() as i32 > chars {
