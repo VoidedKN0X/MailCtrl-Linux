@@ -547,7 +547,7 @@ fn send_due() {
     if accounts::unreadable() {
         return;
     }
-    let Ok(items) = later::all() else { return };
+    let Ok(items) = later::settled() else { return };
     let now = now_ms();
     for item in items.into_iter().filter(|i| i.send_at <= now && i.error.is_none()) {
         if SENDING.with(|s| !s.borrow_mut().insert(item.id.clone())) {

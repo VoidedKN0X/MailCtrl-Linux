@@ -6,7 +6,6 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 
-use crate::data::accounts;
 use crate::i18n::{f, plural, t};
 use crate::mail::folder_rules::{self, Problem};
 use crate::mail::{FolderInfo, MailError};
@@ -98,8 +97,13 @@ pub fn delete(win: &Window, account: &str, fo: &FolderInfo, done: Rc<dyn Fn()>) 
             Ok(n) => n,
             Err(e) => return w.toast(&e.message()),
         };
-        if n > 0 && accounts::get(&a).and_then(|x| x.trash_folder).is_none() {
-            return w.toast(t("This account has no Trash folder to put its messages in. Move or delete them first."));
+        if n > 0 {
+            let a2 = a.clone();
+            match rt::run(async move { crate::mail::client::special(&a2, |x| x.trash_folder).await }).await {
+                Ok(Some(_)) => {}
+                Ok(None) => return w.toast(t("This account has no Trash folder to put its messages in. Move or delete them first.")),
+                Err(e) => return w.toast(&e.message()),
+            }
         }
         let what = if n == 0 { t("The folder is empty.").to_string() } else { plural(n as i64, "The {n} message in it goes to Trash first.", "The {n} messages in it go to Trash first.", &[]) };
         let (w2, full) = (w.clone(), fo.full_name.clone());

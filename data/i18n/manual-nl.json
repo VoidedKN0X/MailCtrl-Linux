@@ -92,5 +92,7 @@
  "It isn't clear whether the app lock is on, because its file couldn't be read. This phone's keyring knows, and MailCtrl goes on by itself as soon as it answers.": "Het is niet duidelijk of de app-vergrendeling aanstaat, omdat het bestand ervan niet gelezen kon worden. De sleutelbos van deze telefoon weet het, en MailCtrl gaat vanzelf verder zodra die antwoordt.",
  "Unlocked, but this couldn't be saved. Is this phone's storage full?": "Ontgrendeld, maar dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?",
  "Something saved couldn't be read": "Iets dat was opgeslagen kon niet gelezen worden",
- "What couldn't be read was not deleted.": "Wat niet gelezen kon worden, is niet verwijderd."
+ "What couldn't be read was not deleted.": "Wat niet gelezen kon worden, is niet verwijderd.",
+ "A damaged list of accounts that MailCtrl kept is removed too, because this sign-in may be in it.": "Een beschadigde accountlijst die MailCtrl bewaarde, wordt ook verwijderd, omdat deze aanmelding erin kan staan.",
+ "The list of waiting messages was damaged, so this one may have been sent already. MailCtrl can't tell, and doesn't send it by itself. If you do, it may arrive twice.": "De lijst met wachtende berichten was beschadigd, dus dit kan al verstuurd zijn. MailCtrl kan het niet weten en verstuurt het niet vanzelf. Doe je dat wel, dan komt het misschien twee keer aan."
 }

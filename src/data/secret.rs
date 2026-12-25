@@ -94,7 +94,24 @@ fn put_aside(data: &Path) {
     if !dir.is_dir() {
         return;
     }
-    let _ = std::fs::rename(&dir, free_name(data));
+    let aside = free_name(data);
+    if std::fs::rename(&dir, &aside).is_ok() {
+        say(&dir, &aside);
+    }
+}
+
+/// The lists that went from [dir] to [aside] count as unreadable, so the window names them (intact.rs keeps a copy
+/// beside where they were, which is how it knows). Drafts and messages are counted by unopened.rs.
+fn say(dir: &Path, aside: &Path) {
+    for name in ["pgp_keys", "smime_certs", "outbox", "pending", "snoozed", "picture_senders", "mailed_addresses"] {
+        let (was, is) = (dir.join(format!("{name}.bin")), aside.join(format!("{name}.bin")));
+        if is.is_file() && !was.exists() && std::fs::create_dir_all(dir).is_ok() {
+            if std::fs::copy(&is, &was).is_ok() {
+                intact::damaged(&was);
+            }
+            let _ = std::fs::remove_file(&was);
+        }
+    }
 }
 
 fn free_name(data: &Path) -> PathBuf {
@@ -131,6 +148,7 @@ fn put_aside_foreign(data: &Path, key: &[u8; 32]) {
             let _ = std::fs::rename(dir.join(&p), aside.join(&p));
         }
     }
+    say(&dir, &aside);
 }
 
 /// The start of MailCtrl is still waiting for the data key.
@@ -240,18 +258,23 @@ impl SealedJson {
     /// damaged is kept, and the rest of it is the value (intact.rs).
     pub fn read<T: serde::de::DeserializeOwned + serde::Serialize + Default>(&self) -> Result<T, ()> {
         // (Without the key nothing is known about it.)
+        self.read_with(data_key()).map(|(v, _)| v)
+    }
+
+    /// [read], and whether it is [State::Damaged]: then a field that got lost has its usual value.
+    pub fn read_checked<T: serde::de::DeserializeOwned + serde::Serialize + Default>(&self) -> Result<(T, State), ()> {
         self.read_with(data_key())
     }
 
-    fn read_with<T: serde::de::DeserializeOwned + serde::Serialize + Default>(&self, key: Option<[u8; 32]>) -> Result<T, ()> {
+    fn read_with<T: serde::de::DeserializeOwned + serde::Serialize + Default>(&self, key: Option<[u8; 32]>) -> Result<(T, State), ()> {
         // One that is there but can't be read: taken for empty, it would be written over.
-        let Some(bytes) = intact::bytes(&self.path).map_err(|_| ())? else { return Ok(T::default()) };
+        let Some(bytes) = intact::bytes(&self.path).map_err(|_| ())? else { return Ok((T::default(), State::Missing)) };
         let (v, state) = match open_with(&key.ok_or(())?, self.label.as_bytes(), &bytes) {
             Some(plain) => intact::parse(&self.path, &plain),
             // The key is there and doesn't open it: damaged. Kept as it is, and gone on without it.
             None => (T::default(), intact::damaged(&self.path)),
         };
-        if state == State::Untouchable { Err(()) } else { Ok(v) }
+        if state == State::Untouchable { Err(()) } else { Ok((v, state)) }
     }
 
     pub fn write<T: serde::Serialize>(&self, v: &T) -> bool {
@@ -300,19 +323,19 @@ mod keyring_tests {
         let (key, f) = ([5; 32], SealedJson { path: d.join("list.bin"), label: "mailctrl:list".into() });
         let read = |k| f.read_with::<Vec<(String, u32)>>(k);
         let put = |json: &[u8]| std::fs::write(&f.path, seal_with(&key, f.label.as_bytes(), json)).unwrap();
-        assert_eq!(read(None), Ok(vec![]), "there is none");
+        assert_eq!(read(None), Ok((vec![], State::Missing)), "there is none");
         put(br#"[["a",1]]"#);
         // No key yet: nothing is known, and nothing is said about it.
         assert_eq!(read(None), Err(()));
         assert!(intact::complete(&f.path));
-        assert_eq!(read(Some(key)), Ok(vec![("a".into(), 1)]));
+        assert_eq!(read(Some(key)), Ok((vec![("a".into(), 1)], State::Good)));
         // A row that makes no sense costs only itself.
         put(br#"[["a",1],["b","x"],["c",3]]"#);
-        assert_eq!(read(Some(key)), Ok(vec![("a".into(), 1), ("c".into(), 3)]));
+        assert_eq!(read(Some(key)), Ok((vec![("a".into(), 1), ("c".into(), 3)], State::Damaged)));
         assert!(!intact::complete(&f.path));
         // Doesn't open with the key: kept as it is.
         std::fs::write(&f.path, "nonsense").unwrap();
-        assert_eq!(read(Some(key)), Ok(vec![]));
+        assert_eq!(read(Some(key)), Ok((vec![], State::Damaged)));
         let kept: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".unreadable-")).filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect();
         assert_eq!(kept, ["nonsense"], "and the other one, which isn't text");
         std::fs::remove_dir_all(&d).unwrap();
@@ -372,6 +395,16 @@ mod aside_tests {
             assert!(there(f), "{f}");
         }
         assert!(!there("sealed/outbox.bin") && !there("sealed/drafts/b.bin"));
+        // The window says so, and names only what it was.
+        let whole = |f: &str| intact::complete(&d.join("sealed").join(f));
+        assert!(!whole("outbox.bin") && whole("snoozed.bin") && whole("pending.bin"));
+        assert!(intact::take_notice(&d.join("sealed")) && !intact::take_notice(&d.join("sealed")));
+        // The key itself was lost: the same for everything it sealed.
+        put("pgp_keys.bin", &before, "mailctrl:pgp_keys");
+        put_aside(&d);
+        assert!(there("sealed-unreadable-2/pgp_keys.bin") && !there("sealed/pgp_keys.bin"));
+        assert!(!whole("pgp_keys.bin") && !whole("snoozed.bin") && whole("pending.bin"));
+        assert!(intact::take_notice(&d.join("sealed")));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

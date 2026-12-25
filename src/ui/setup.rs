@@ -729,7 +729,11 @@ fn speed_test(fm: &Rc<Form>, b: &gtk::Button) {
 fn remove_account(fm: &Rc<Form>) {
     let Some(a) = fm.existing.clone() else { return };
     let fm2 = fm.clone();
-    confirm(fm.win.widget(), &f("Remove {account}?", &[("account", &a.title())]), t("MailCtrl forgets this account, its password, its drafts and its message list. Your mail stays on the server."), t("Remove account"), true, move || {
+    let mut body = t("MailCtrl forgets this account, its password, its drafts and its message list. Your mail stays on the server.").to_string();
+    if accounts::has_kept() {
+        body += &format!("\n\n{}", t("A damaged list of accounts that MailCtrl kept is removed too, because this sign-in may be in it."));
+    }
+    confirm(fm.win.widget(), &f("Remove {account}?", &[("account", &a.title())]), &body, t("Remove account"), true, move || {
         let id = a.id.clone();
         // From the disk first: an account that comes back at the next start isn't removed.
         if !accounts::remove(&id) {

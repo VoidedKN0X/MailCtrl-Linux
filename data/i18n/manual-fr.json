@@ -92,5 +92,7 @@
  "It isn't clear whether the app lock is on, because its file couldn't be read. This phone's keyring knows, and MailCtrl goes on by itself as soon as it answers.": "Impossible de savoir si le verrouillage de l'appli est activé, car son fichier n'a pas pu être lu. Le trousseau de ce téléphone le sait, et MailCtrl continue tout seul dès qu'il répond.",
  "Unlocked, but this couldn't be saved. Is this phone's storage full?": "Déverrouillé, mais cela n'a pas pu être enregistré. Le stockage de ce téléphone est-il plein ?",
  "Something saved couldn't be read": "Quelque chose d'enregistré n'a pas pu être lu",
- "What couldn't be read was not deleted.": "Ce qui n'a pas pu être lu n'a pas été supprimé."
+ "What couldn't be read was not deleted.": "Ce qui n'a pas pu être lu n'a pas été supprimé.",
+ "A damaged list of accounts that MailCtrl kept is removed too, because this sign-in may be in it.": "Une liste de comptes endommagée que MailCtrl avait conservée est aussi supprimée, car cette connexion peut s'y trouver.",
+ "The list of waiting messages was damaged, so this one may have been sent already. MailCtrl can't tell, and doesn't send it by itself. If you do, it may arrive twice.": "La liste des messages en attente était endommagée, celui-ci a donc peut-être déjà été envoyé. MailCtrl ne peut pas le savoir et ne l'envoie pas tout seul. Si vous le faites, il arrivera peut-être deux fois."
 }

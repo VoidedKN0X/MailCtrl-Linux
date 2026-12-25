@@ -245,7 +245,8 @@ fn role_of(name: &str, attrs: &[String], delim: Option<&str>) -> FolderRole {
     super::folder_rules::role_of_name(&super::decode_mutf7(leaf))
 }
 
-async fn list_folders(imap: &mut Imap) -> Result<Vec<FolderInfo>, MailError> {
+/// [count]: with how many messages are in each.
+async fn list_folders(imap: &mut Imap, count: bool) -> Result<Vec<FolderInfo>, MailError> {
     imap.unselect().await;
     let entries = imap.list().await?;
     let mut infos = vec![];
@@ -254,7 +255,7 @@ async fn list_folders(imap: &mut Imap) -> Result<Vec<FolderInfo>, MailError> {
         let role = role_of(&e.name, &e.attributes, e.delimiter.as_deref());
         let (mut total, mut unread) = (0, 0);
         // One request per folder for both counts. Gmail's All Mail is skipped: counting it is slow.
-        if selectable && role != FolderRole::All {
+        if count && selectable && role != FolderRole::All {
             if let Ok((m, u)) = imap.status(&e.name).await {
                 total = m;
                 unread = u;
@@ -294,15 +295,31 @@ fn with_roles(mut a: Account, folders: &[FolderInfo]) -> Account {
 
 /// Every folder of the account, special folders first. Also remembers which folder is Sent, Trash and so on.
 pub async fn folders(account_id: &str) -> Result<Vec<FolderInfo>, MailError> {
-    let list = crate::with_imap!(account_id, Lane::Sync, |_, imap| { list_folders(imap).await })?;
+    let list = crate::with_imap!(account_id, Lane::Sync, |_, imap| { list_folders(imap, true).await })?;
+    remember_roles(account_id, &list);
+    Ok(list)
+}
+
+fn remember_roles(account_id: &str, list: &[FolderInfo]) {
     if let Some(a) = accounts::get(account_id) {
-        let updated = with_roles(a.clone(), &list);
+        let updated = with_roles(a.clone(), list);
         if updated != a {
             // (Only remembered: found again the next time when it can't be saved.)
-            accounts::remember(account_id, |x| *x = with_roles(x.clone(), &list));
+            accounts::remember(account_id, |x| *x = with_roles(x.clone(), list));
         }
     }
-    Ok(list)
+}
+
+/// The account's Trash ([which]: `|a| a.trash_folder`), Sent and so on. When it isn't known, the server is asked:
+/// the account may be new, or its row was damaged. None only when the server has none.
+pub async fn special(account_id: &str, which: fn(Account) -> Option<String>) -> Result<Option<String>, MailError> {
+    let a = get_account(account_id)?;
+    if let Some(f) = which(a.clone()) {
+        return Ok(Some(f));
+    }
+    let list = crate::with_imap!(account_id, Lane::User, |_, imap| { list_folders(imap, false).await })?;
+    remember_roles(account_id, &list);
+    Ok(which(with_roles(a, &list)))
 }
 
 /// Makes a folder [name] in [parent] (None: at the top).
@@ -335,7 +352,7 @@ pub async fn create_folder(account_id: &str, parent: Option<&str>, name: &str) -
 
 /// [folder] as the server has it now, when it's one of your own: the rules are checked again on the server's list.
 async fn own(imap: &mut Imap, folder: &str, allowed: fn(&FolderInfo, &[FolderInfo]) -> bool) -> Result<Option<FolderInfo>, MailError> {
-    let all = list_folders(imap).await?;
+    let all = list_folders(imap, false).await?;
     match all.iter().find(|f| f.full_name == folder) {
         None => Ok(None),
         Some(f) if allowed(f, &all) => Ok(Some(f.clone())),
@@ -375,7 +392,8 @@ pub async fn rename_folder(account_id: &str, folder: &str, name: &str) -> Result
 /// now, nothing happens.
 pub async fn delete_folder(account_id: &str, folder: &str, expected: u32) -> Result<(), MailError> {
     let mut tried = false;
-    crate::with_imap!(account_id, Lane::User, |a, imap| {
+    let trash = if expected > 0 { special(account_id, |a| a.trash_folder).await? } else { None };
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
         if own(imap, folder, super::folder_rules::may_delete).await?.is_none() {
             return if tried { Ok(()) } else { Err(folder_gone()) };
         }
@@ -384,7 +402,7 @@ pub async fn delete_folder(account_id: &str, folder: &str, expected: u32) -> Res
             return Err(folder_changed());
         }
         if n > 0 {
-            let Some(trash) = a.trash_folder.clone() else {
+            let Some(trash) = trash.clone() else {
                 return Err(MailError::other(t("This account has no Trash folder to put its messages in. Move or delete them first.")));
             };
             let uids = imap.uid_search("ALL").await?;
@@ -414,7 +432,7 @@ pub async fn count_in(account_id: &str, folder: &str) -> Result<u32, MailError> 
 /// Signs in to both servers with [password] and finds the special folders (adding or changing an account).
 pub async fn test(a: &Account, password: &str) -> Result<Account, MailError> {
     let mut imap = Imap::connect(&a.imap, &a.trusted_certs, password, READ_TIMEOUT).await?;
-    let found = list_folders(&mut imap).await;
+    let found = list_folders(&mut imap, false).await;
     imap.logout().await;
     let found = found?;
     let smtp = Smtp::connect(&a.smtp, &a.trusted_certs, password).await?;
@@ -1124,7 +1142,7 @@ pub async fn delete(account_id: &str, folder: &str, uids: &[u32], validity: u32,
     if uids.is_empty() {
         return Ok(());
     }
-    if let Some(trash) = accounts::get(account_id).and_then(|a| a.trash_folder).filter(|t| t != folder) {
+    if let Some(trash) = special(account_id, |a| a.trash_folder).await?.filter(|t| t != folder) {
         return move_to(account_id, folder, uids, validity, &trash, again).await;
     }
     let mut known = validity;
@@ -1254,7 +1272,7 @@ pub async fn save_copy(account_id: &str, raw: &[u8]) -> Result<bool, MailError> 
     if !a.save_sent {
         return Ok(true);
     }
-    let Some(sent) = a.sent_folder.clone() else { return Ok(false) };
+    let Some(sent) = special(account_id, |a| a.sent_folder).await? else { return Ok(false) };
     let id = mime::header_fields(raw).message_id;
     let mut tried = false;
     crate::with_imap!(account_id, Lane::Sync, |_, imap| {

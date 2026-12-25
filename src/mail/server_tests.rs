@@ -402,6 +402,52 @@ fn renumbered_folder() {
     });
 }
 
+/// Which folder is Trash or Sent got lost (or wasn't found yet): nothing is deleted for good, and no copy gets lost.
+#[test]
+#[ignore]
+fn roles_that_are_not_known() {
+    run(async {
+        let mut o = wipe("A").await;
+        let a = account("A");
+        fill(&mut o, INBOX, 1, 3).await;
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        let forget = || {
+            assert!(accounts::remember(&a.id, |x| {
+                x.sent_folder = None;
+                x.trash_folder = None;
+                x.junk_folder = None;
+                x.archive_folder = None;
+            }))
+        };
+        forget();
+        crate::actions::delete(vec![cache::messages(&a.id, INBOX).remove(0)]).await.unwrap();
+        o.unselect().await;
+        assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&name("Trash")).await.unwrap().0), (2, 1));
+        assert_eq!(accounts::get(&a.id).unwrap().trash_folder, Some(name("Trash")));
+        // In Trash itself, and not knowing that it is: that is for good, as always.
+        forget();
+        crate::actions::refresh(&a.id, &name("Trash")).await.unwrap();
+        crate::actions::delete(cache::messages(&a.id, &name("Trash"))).await.unwrap();
+        assert_eq!(o.status(&name("Trash")).await.unwrap().0, 0);
+        forget();
+        assert!(client::save_copy(&a.id, &note(9, "a copy")).await.unwrap());
+        assert_eq!(o.status(&name("Sent")).await.unwrap().0, 1);
+        // Deleting a folder of your own: what is in it goes to Trash first.
+        forget();
+        o.command("CREATE Work").await.unwrap();
+        fill(&mut o, "Work", 1, 2).await;
+        o.unselect().await;
+        crate::actions::delete_folder(&a.id, "Work", 2).await.unwrap();
+        assert_eq!(o.status(&name("Trash")).await.unwrap().0, 2);
+        // An account that is removed isn't left in a damaged list that was kept.
+        let kept = accounts::path().with_file_name("accounts.json.unreadable-1");
+        std::fs::write(&kept, "x").unwrap();
+        assert!(accounts::has_kept());
+        assert!(accounts::remove("another") && !kept.exists() && !accounts::has_kept());
+        wipe("A").await;
+    });
+}
+
 /// The keyring gives the key late: a refresh before that doesn't take what can't be read yet for "nothing there".
 #[test]
 #[ignore]
@@ -1283,6 +1329,26 @@ fn cut_while_sending() {
         assert!(crate::bg::send_one(&d.id).await.is_none());
         assert_eq!((smtp.taken.lock().unwrap().len(), later::all().unwrap().len()), (2, 0));
         assert_eq!(sent(&mut o).await, 1);
+        // The list got damaged, and with it what says that a message was sent, or was being handed over.
+        for field in ["copy", "handed"] {
+            let d = draft(field);
+            crate::actions::send(d.clone(), vec![], None, Some(now_ms() - 1)).await.unwrap_or_else(|e| panic!("{e}"));
+            let mut rows = serde_json::to_value(later::all().unwrap()).unwrap();
+            rows[0][field] = "tru".into();
+            let list = crate::data::secret::SealedJson::new("outbox");
+            assert!(list.write(&rows));
+            let v = later::settled().unwrap();
+            assert!(v.len() == 1 && v[0].error.is_some(), "{field}");
+            assert!(list.read_checked::<Vec<later::OutboxItem>>().unwrap() == (v, crate::data::intact::State::Good), "{field}: saved that way");
+            assert!(crate::bg::send_one(&d.id).await.is_none());
+            assert_eq!((smtp.taken.lock().unwrap().len(), sent(&mut o).await), (2, 1), "{field}: not sent");
+            // The same when it's sent without having been looked at first.
+            assert!(list.write(&rows));
+            assert!(crate::bg::send_one(&d.id).await.is_none());
+            assert_eq!(smtp.taken.lock().unwrap().len(), 2, "{field}");
+            assert_eq!(crate::actions::take_back(&d.id).unwrap().subject, field);
+            drafts::delete(&d.id);
+        }
         // The copy for Sent: the connection to the other server breaks, once and for longer.
         wipe("B").await;
         let Some((_, snip)) = snipped("B").await else { return };

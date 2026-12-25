@@ -413,9 +413,25 @@ pub fn remember(id: &str, f: impl FnOnce(&mut Account)) -> bool {
     })
 }
 
-/// False when it is still there: it couldn't be saved.
+/// A damaged list was kept as it was: the sign-in of an account that is removed may be in it.
+pub fn has_kept() -> bool {
+    !intact::complete(&path())
+}
+
+/// Deletes what was kept of a damaged list. False when some of it is left.
+fn drop_kept(path: &std::path::Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return true };
+    let start = format!("{}.unreadable-", name.to_string_lossy());
+    let Ok(rd) = std::fs::read_dir(dir) else { return !dir.exists() };
+    rd.map(|e| e.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with(&start) || super::reset::gone(&e.path()))).fold(true, |a, b| a && b)
+}
+
+/// Also what was kept of a damaged list goes, before that. False when it is still there: it couldn't be saved.
 #[must_use]
 pub fn remove(id: &str) -> bool {
+    if !drop_kept(&path()) {
+        return false;
+    }
     let ok = change(|l| l.retain(|a| a.id != id));
     if ok {
         forget_cached(id);
@@ -584,6 +600,13 @@ mod damaged_tests {
         assert_eq!(s, State::Damaged);
         assert_eq!(l, [one("a"), one("c")], "without its server a row is no account");
         assert!(!intact::complete(&p), "the file as it was is kept");
+        // An account that is removed doesn't stay in it. Other files are left alone.
+        let other = d.join("settings.json.unreadable-1");
+        std::fs::write(&other, "x").unwrap();
+        assert!(drop_kept(&p) && intact::complete(&p) && other.exists() && p.exists());
+        // A folder that can't be deleted stands for one that can't be removed.
+        std::fs::create_dir(d.join("accounts.json.unreadable-2")).unwrap();
+        assert!(!drop_kept(&p));
         std::fs::remove_dir_all(&d).unwrap();
         assert_eq!(read_in(&p), (vec![], State::Missing));
     }

@@ -12,7 +12,9 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::drafts::Draft;
+use super::intact::State;
 use super::secret::{self, SealedJson};
+use crate::i18n::t;
 use crate::mail::MessageHeader;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -74,13 +76,43 @@ pub fn items() -> Result<Vec<OutboxItem>, ()> {
 
 /// [items], and the sent messages whose copy still has to be saved.
 pub fn all() -> Result<Vec<OutboxItem>, ()> {
-    let mut v: Vec<OutboxItem> = index().read()?;
+    let mut v = read()?;
     v.sort_by_key(|i| i.send_at);
     Ok(v)
 }
 
+/// The saved list. Of a damaged one nothing goes out by itself: that a message was being handed over, was sent already
+/// or had failed may be just what got lost. So every message in it waits for "Send now" or "Cancel". (As long as the file
+/// is the damaged one it's read like this each time, and what is written over it has them waiting.)
+fn read() -> Result<Vec<OutboxItem>, ()> {
+    let (mut v, state) = index().read_checked::<Vec<OutboxItem>>()?;
+    if state == State::Damaged {
+        hold(&mut v);
+    }
+    Ok(v)
+}
+
+/// (One that is only there for its copy in Sent was sent for certain, and nothing sends it again.)
+fn hold(v: &mut [OutboxItem]) {
+    for i in v.iter_mut().filter(|i| !i.copy) {
+        i.error = Some(t("The list of waiting messages was damaged, so this one may have been sent already. MailCtrl can't tell, and doesn't send it by itself. If you do, it may arrive twice.").into());
+        i.waits = 0;
+        i.undo = false;
+    }
+}
+
+/// [all], for sending what is due: that a damaged list waits is saved first. Err when it can't be, and nothing goes out.
+pub fn settled() -> Result<Vec<OutboxItem>, ()> {
+    let _g = LOCK.lock().unwrap();
+    let (_, state) = index().read_checked::<Vec<OutboxItem>>()?;
+    if state == State::Damaged && !update(|_| {}) {
+        return Err(());
+    }
+    all()
+}
+
 fn update(f: impl FnOnce(&mut Vec<OutboxItem>)) -> bool {
-    let Ok(mut v) = index().read::<Vec<OutboxItem>>() else { return false };
+    let Ok(mut v) = read() else { return false };
     f(&mut v);
     index().write(&v)
 }
@@ -88,7 +120,7 @@ fn update(f: impl FnOnce(&mut Vec<OutboxItem>)) -> bool {
 /// Keeps [raw] and lists [item]. False when it can't be kept encrypted on the phone: then nothing was written.
 pub fn add(item: OutboxItem, raw: &[u8]) -> bool {
     let _g = LOCK.lock().unwrap();
-    if index().read::<Vec<OutboxItem>>().is_err() {
+    if read().is_err() {
         return false;
     }
     let Some(sealed) = secret::seal(MSG_LABEL, raw) else { return false };
@@ -410,5 +442,38 @@ mod tests {
         let minutes: Vec<i64> = (1..=super::MAX_WAITS).map(|n| super::pause(n) / 60_000).collect();
         assert_eq!(minutes, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300, 300]);
         assert_eq!(super::pause(0), 60_000);
+    }
+
+    /// What says that a message was sent, or may have been, is just what got lost: it isn't sent by itself.
+    #[test]
+    fn a_damaged_list_sends_nothing() {
+        use super::*;
+        use crate::data::intact;
+        let d = std::env::temp_dir().join(format!("mailctrl-outbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("outbox.bin");
+        let one = |id: &str| serde_json::json!({"id": id, "account_id": "a", "draft": Draft { id: id.into(), ..Default::default() }, "send_at": 5, "created": 1, "waits": 3});
+        let read = |v: Vec<serde_json::Value>| {
+            let (mut v, state) = intact::parse::<Vec<OutboxItem>>(&path, &serde_json::to_vec(&v).unwrap());
+            if state == State::Damaged {
+                hold(&mut v);
+            }
+            (v, state)
+        };
+        std::fs::write(&path, "as it was").unwrap();
+        let (v, state) = read(vec![one("1"), one("2")]);
+        assert!(state == State::Good && v.len() == 2 && v.iter().all(|i| i.error.is_none()));
+        for (field, bad) in [("copy", "tru"), ("handed", "yes"), ("error", "")] {
+            let mut row = one("1");
+            row[field] = if field == "error" { serde_json::json!([1]) } else { bad.into() };
+            let mut sent = one("3");
+            sent["copy"] = true.into();
+            let (v, state) = read(vec![row, one("2"), sent]);
+            assert_eq!((state, v.len()), (State::Damaged, 3), "{field}");
+            assert!(v[..2].iter().all(|i| i.error.is_some() && !i.copy && i.waits == 0), "{field}");
+            assert!(v[2].copy && v[2].error.is_none(), "{field}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
