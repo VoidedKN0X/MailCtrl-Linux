@@ -6,7 +6,7 @@ This file follows the release list in the app's AppStream metadata (`data/com.vk
 
 ## v1.0.24 (2026-12-25)
 
-a message you flag, unflag and flag again without a connection now ends up flagged on the server; the same for read and unread. If the keyring loses MailCtrl's key more than once, messages waiting to be sent that were put aside the time before are no longer deleted. After unlocking, the next key you type no longer replaces the text of the field you were in.
+a message you flag, unflag and flag again without a connection now ends up flagged on the server; the same for read and unread. If the keyring loses MailCtrl's key more than once, messages waiting to be sent that were put aside the time before are no longer deleted.
 
 ## v1.0.23 (2026-12-24)
 
