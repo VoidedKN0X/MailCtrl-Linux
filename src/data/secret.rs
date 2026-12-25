@@ -227,7 +227,12 @@ impl SealedJson {
 
     /// The value, or the default when there's none. Err(()) when the file is there but can't be opened.
     pub fn read<T: serde::de::DeserializeOwned + Default>(&self) -> Result<T, ()> {
-        let Ok(bytes) = std::fs::read(&self.path) else { return Ok(T::default()) };
+        let bytes = match std::fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+            // It's there: taken for empty, it would be written over.
+            Err(_) => return Err(()),
+        };
         let plain = open(&self.label, &bytes).ok_or(())?;
         serde_json::from_slice(&plain).map_err(|_| ())
     }
