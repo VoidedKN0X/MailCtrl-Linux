@@ -60,9 +60,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.24" date="2026-12-25">
+      <description>
+        <p>A message you flag, unflag and flag again without a connection now ends up flagged on the server; the same for read and unread. If the keyring loses MailCtrl's key more than once, messages waiting to be sent that were put aside the time before are no longer deleted. After unlocking, the next key you type no longer replaces the text of the field you were in.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.24</url>
+    </release>
     <release version="1.0.23" date="2026-12-24">
       <description>
-        <p>Security: while MailCtrl is locked, open menus and windows are hidden too; what you were writing is there again after your PIN. The question for a key's passphrase or a certificate file's password stays open while it's checked; after a slow check of a wrong one it could stop responding, going by the code.</p>
+        <p>The lock covers open windows and questions too (ui/cover.rs), and the app is locked before its window is shown again. The questions for a passphrase and a certificate file's password stay open while they are checked.</p>
       </description>
       <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.23</url>
     </release>
