@@ -371,7 +371,7 @@ fn renumbered_folder() {
         crate::actions::refresh(&a.id, "Work").await.unwrap();
         crate::mail::store::set_enabled(true);
         let h = cache::messages(&a.id, "Work").pop().unwrap();
-        crate::data::later::snooze(std::slice::from_ref(&h), crate::mail::now_ms() + 3_600_000);
+        assert!(crate::data::later::snooze(std::slice::from_ref(&h), crate::mail::now_ms() + 3_600_000));
         crate::actions::refresh(&a.id, "Work").await.unwrap();
         assert_eq!(crate::data::later::snoozed().len(), 1);
         assert!(client::open(&a.id, "Work", h.uid, false, Some(h.clone())).await.unwrap().text.unwrap().contains("number 1."));

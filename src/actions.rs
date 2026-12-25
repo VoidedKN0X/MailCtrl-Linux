@@ -196,8 +196,13 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
         match r {
             // Locked, or the password was refused: it waits as well.
             Err(e) if !matches!(e, MailError::Other(_)) => return Err(e),
-            // Refused (the folder is gone, say): the next refresh shows the truth.
-            _ => pending::done(&c),
+            // Refused (the folder is gone, say): the list is read again from the start, so it shows the truth.
+            Err(_) => {
+                cache::start_over(account, &c.folder);
+                pending::done(&c);
+                crate::events::emit(crate::events::Event::Refused);
+            }
+            Ok(()) => pending::done(&c),
         }
     }
     Ok(())
@@ -205,7 +210,10 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
 
 /// After a change on the server: when it's refused, the folder is read again so the list shows the truth.
 async fn on_server(account: &str, folder: &str, r: Result<(), MailError>) -> Result<(), MailError> {
-    if r.is_err() {
+    if let Err(e) = &r {
+        if matches!(e, MailError::Other(_)) {
+            cache::start_over(account, folder);
+        }
         let _ = refresh(account, folder).await;
     }
     r
@@ -485,12 +493,14 @@ pub fn send_now(id: &str) {
     crate::bg::outbox_changed();
 }
 
-/// Hides [headers] from the lists on this phone until [until]; a notification brings them back.
-pub fn snooze(headers: &[MessageHeader], until: i64) {
+/// Hides [headers] from the lists on this phone until [until]; a notification brings them back. Err says why not.
+pub fn snooze(headers: &[MessageHeader], until: i64) -> Result<(), &'static str> {
     if headers.is_empty() {
-        return;
+        return Ok(());
     }
-    later::snooze(headers, until);
+    if !later::snooze(headers, until) {
+        return Err(t("This phone can't keep what you snooze right now, so nothing was snoozed."));
+    }
     for h in headers {
         crate::bg::withdraw_message(h);
     }
@@ -498,6 +508,7 @@ pub fn snooze(headers: &[MessageHeader], until: i64) {
     for (a, f, _) in groups(headers) {
         crate::events::emit(crate::events::Event::List { account: a, folder: f });
     }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ filters on the server

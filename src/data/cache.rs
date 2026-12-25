@@ -9,7 +9,7 @@
 //! are kept in memory only. This is only a cache: a file that can't be opened is dropped, and the next
 //! refresh brings the list back from the server.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,29 @@ struct FolderList {
     exists: u32,
     /// Newest first (by uid).
     headers: Vec<MessageHeader>,
+    /// The server refused a change that is in the list already: it's read again from the start, as what was taken out
+    /// of its older part wouldn't come back otherwise.
+    #[serde(default)]
+    again: bool,
+}
+
+/// Lists that are there but couldn't be opened, and weren't read from the server since.
+static CLOSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn set_closed(k: &str, on: bool) {
+    let mut g = CLOSED.lock().unwrap();
+    let set = g.get_or_insert_with(HashSet::new);
+    if on {
+        set.insert(k.to_string());
+    } else {
+        set.remove(k);
+    }
+}
+
+/// The list of this folder can't be opened right now.
+pub fn is_closed(account: &str, folder: &str) -> bool {
+    with_list(account, folder, |_| ());
+    CLOSED.lock().unwrap().as_ref().is_some_and(|s| s.contains(&key(account, folder)))
 }
 
 static LISTS: Mutex<Option<HashMap<String, FolderList>>> = Mutex::new(None);
@@ -92,12 +115,11 @@ fn with_list<T>(account: &str, folder: &str, f: impl FnOnce(&mut FolderList) -> 
     let map = g.get_or_insert_with(HashMap::new);
     let k = key(account, folder);
     if !map.contains_key(&k) {
-        let loaded = std::fs::read(list_path(account, folder))
-            .ok()
-            .and_then(|b| secret::open(&label(account, folder), &b))
-            .and_then(|p| serde_json::from_slice::<FolderList>(&p).ok())
-            .unwrap_or_default();
-        map.insert(k.clone(), loaded);
+        let stored = std::fs::read(list_path(account, folder)).ok();
+        let there = stored.is_some();
+        let loaded = stored.and_then(|b| secret::open(&label(account, folder), &b)).and_then(|p| serde_json::from_slice::<FolderList>(&p).ok());
+        set_closed(&k, there && loaded.is_none());
+        map.insert(k.clone(), loaded.unwrap_or_default());
     }
     f(map.get_mut(&k).unwrap())
 }
@@ -155,7 +177,7 @@ pub fn oldest_uid(account: &str, folder: &str) -> Option<u32> {
 
 pub fn known(account: &str, folder: &str, limit: usize) -> Option<KnownRange> {
     with_list(account, folder, |l| {
-        if l.headers.is_empty() || l.validity == 0 {
+        if l.headers.is_empty() || l.validity == 0 || l.again {
             None
         } else {
             Some(KnownRange { uid_validity: l.validity, uids: l.headers.iter().take(limit).map(|h| h.uid).collect(), older: l.headers.iter().skip(limit).map(|h| h.uid).collect(), exists: l.exists })
@@ -166,6 +188,17 @@ pub fn known(account: &str, folder: &str, limit: usize) -> Option<KnownRange> {
 /// The server's numbering of a folder's messages (0: not known).
 pub fn validity(account: &str, folder: &str) -> u32 {
     with_list(account, folder, |l| l.validity)
+}
+
+/// The next refresh reads this folder's list from the start.
+pub fn start_over(account: &str, folder: &str) {
+    change(account, folder, |l| l.again = true);
+}
+
+/// The folders of an account whose list has to be read from the start.
+pub fn to_start_over(account: &str) -> Vec<String> {
+    let start = format!("{account}\n");
+    LISTS.lock().unwrap().iter().flatten().filter(|(_, l)| l.again).filter_map(|(k, _)| k.strip_prefix(&start).map(String::from)).collect()
 }
 
 /// Applies what changed on the server to a folder's list, all at once.
@@ -198,7 +231,9 @@ pub fn apply_sync(account: &str, folder: &str, s: &FolderSync) {
         }
         l.validity = s.uid_validity;
         l.exists = s.exists;
+        l.again &= !s.reset;
     });
+    set_closed(&key(account, folder), false);
 }
 
 /// Older messages ("Load more") or new ones a check found, added to what's cached.

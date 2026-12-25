@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::accounts::{self, Account};
 use crate::data::prefs::{self, NotificationContent};
 use crate::data::{cache, later, lock};
-use crate::i18n::{f, t};
+use crate::i18n::{f, plural, t};
 use crate::mail::{MailError, MessageHeader, client, now_ms};
 use crate::rt;
 
@@ -218,7 +218,10 @@ pub fn start(app: &adw::Application) {
         tick();
         glib::ControlFlow::Continue
     });
-    glib::timeout_add_local_once(Duration::from_secs(2), tick);
+    glib::timeout_add_local_once(Duration::from_secs(2), || {
+        tick();
+        notify_lost();
+    });
 }
 
 pub fn settings_changed() {
@@ -280,6 +283,9 @@ fn catch_up() {
             if !blocked().await {
                 for a in accounts {
                     let _ = crate::actions::catch_up(&a).await;
+                    for f in cache::to_start_over(&a) {
+                        let _ = crate::actions::refresh(&a, &f).await;
+                    }
                 }
             }
         })
@@ -433,6 +439,27 @@ pub fn notify_send_failed(a: &Account, subject: &str, reason: &str) {
         n.set_default_action("app.show");
         send(&format!("problem:{}", a.id), &n);
     });
+}
+
+/// Messages to send later went with the key this phone's keyring lost: said once, as they won't go out.
+pub fn notify_lost() {
+    // (Without the key it isn't known yet.)
+    if crate::data::secret::data_key().is_none() {
+        return;
+    }
+    let count = crate::data::unopened::news();
+    if count == 0 {
+        return;
+    }
+    let mut n = crate::ntfyctrl::Note::new(t("A message couldn't be sent"));
+    n.set_body(Some(&lost_messages(count)));
+    n.set_icon(&gio::ThemedIcon::new(crate::APP_ID));
+    n.set_default_action("app.show");
+    send("problem:lost", &n);
+}
+
+pub fn lost_messages(count: usize) -> String {
+    plural(count as i64, "{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.", "{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.", &[])
 }
 
 fn notify_snoozed_back(a: &Account, h: &MessageHeader, content: NotificationContent, many: bool) {

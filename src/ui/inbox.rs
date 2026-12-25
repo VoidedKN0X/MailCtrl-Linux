@@ -323,6 +323,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         }
         c.list.set_account_names(selected.is_none() && all.len() > 1);
         c.list.has_more.set(ids.iter().any(|id| c.has_more.borrow().get(id) != Some(&false)));
+        c.list.set_closed(ids.iter().any(|id| cache::is_closed(id, INBOX)));
         c.list.set_known(c.problems_box.first_child().is_none());
         c.list.set_headers(headers);
     }
@@ -498,6 +499,7 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
             let hs = cache::messages(&a, &f);
             mark_all.set_visible(hs.iter().any(|h| !h.seen));
             empty_btn.set_visible((role == FolderRole::Trash || role == FolderRole::Junk) && !hs.is_empty());
+            list.set_closed(cache::is_closed(&a, &f));
             list.set_headers(hs);
         })
     };
@@ -623,6 +625,7 @@ pub fn conversation_page(win: &Window, thread: Vec<MessageHeader>) -> adw::Navig
         Rc::new(move || {
             // As the list on the phone has them now (read, flagged, moved away).
             let hs: Vec<MessageHeader> = keys.iter().filter_map(|(a, f, u)| cache::header(a, f, *u)).collect();
+            list.set_closed(keys.iter().any(|(a, f, _)| cache::is_closed(a, f)));
             list.set_headers(hs);
         })
     };

@@ -756,5 +756,22 @@
 "This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Dieser Entwurf kann gerade nicht gespeichert werden. Er ist nur da, solange MailCtrl geöffnet bleibt.",
 "Waits for a connection. See You, “Scheduled and snoozed”": "Wartet auf Verbindung. Siehe Du, „Geplant und zurückgestellt“",
 "this phone can't keep it encrypted right now": "Das Telefon kann sie gerade nicht verschlüsselt speichern",
-"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Sie bleibt unter Du, „Geplant und zurückgestellt“, und wird erneut versucht."
+"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Sie bleibt unter Du, „Geplant und zurückgestellt“, und wird erneut versucht.",
+"A message couldn't be sent": "Eine Nachricht konnte nicht gesendet werden",
+"Don't show this again": "Nicht mehr anzeigen",
+"Some can't be opened any more": "Einige können nicht mehr geöffnet werden",
+"Some can't be opened right now": "Einige lassen sich gerade nicht öffnen",
+"The list of snoozed messages can't be opened on this phone right now. They show in their folders.": "Die Liste der zurückgestellten Nachrichten kann auf diesem Telefon gerade nicht geöffnet werden. Sie stehen in ihren Ordnern.",
+"This phone can't keep what you snooze right now, so nothing was snoozed.": "Dieses Telefon kann gerade nicht speichern, was du zurückstellst. Es wurde nichts zurückgestellt.",
+"This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Der Schlüsselbund dieses Telefons antwortet nicht. Deine Mail ist noch da, und MailCtrl versucht es weiter.",
+"Your list can't be opened right now": "Deine Liste lässt sich gerade nicht öffnen",
+"Your mail server refused something you did without a connection. The list shows what is on the server.": "Dein Mailserver hat etwas abgelehnt, das du ohne Verbindung getan hast. Die Liste zeigt, was auf dem Server ist.",
+"{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.": "{n} Entwurf kann nicht mehr geöffnet werden: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Er bleibt, wie er ist.",
+"{n} draft can't be opened on this phone right now. It is kept as it is, and MailCtrl tries again each time it starts.": "{n} Entwurf lässt sich auf diesem Telefon gerade nicht öffnen. Er bleibt unverändert erhalten, und MailCtrl versucht es bei jedem Start erneut.",
+"{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} Entwürfe können nicht mehr geöffnet werden: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleiben, wie sie sind.",
+"{n} drafts can't be opened on this phone right now. They are kept as they are, and MailCtrl tries again each time it starts.": "{n} Entwürfe lassen sich auf diesem Telefon gerade nicht öffnen. Sie bleiben unverändert erhalten, und MailCtrl versucht es bei jedem Start erneut.",
+"{n} message to send later can't be opened on this phone right now, so it isn't sent. It is kept as it is, and MailCtrl tries again each time it starts.": "{n} später zu sendende Nachricht kann auf diesem Telefon gerade nicht geöffnet werden und wird deshalb nicht gesendet. Sie bleibt unverändert erhalten, und MailCtrl versucht es bei jedem Start erneut.",
+"{n} messages to send later can't be opened on this phone right now, so they aren't sent. They are kept as they are, and MailCtrl tries again each time it starts.": "{n} später zu sendende Nachrichten können auf diesem Telefon gerade nicht geöffnet werden und werden deshalb nicht gesendet. Sie bleiben unverändert erhalten, und MailCtrl versucht es bei jedem Start erneut.",
+"{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.": "{n} später zu sendende Nachricht kann nicht mehr geöffnet werden und wird nicht gesendet: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleibt, wie sie ist.",
+"{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.": "{n} später zu sendende Nachrichten können nicht mehr geöffnet werden und werden nicht gesendet: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleiben, wie sie sind."
 }

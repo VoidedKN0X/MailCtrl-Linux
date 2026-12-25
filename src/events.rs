@@ -23,6 +23,8 @@ pub enum Event {
     Push,
     /// Something you did to mail waits for a connection.
     Offline,
+    /// The server refused something you did to mail without a connection.
+    Refused,
     /// Something couldn't be kept, as the keyring hasn't given the key for it.
     NotKept,
     /// A message is held for the Undo seconds (or not any more).

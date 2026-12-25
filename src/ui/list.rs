@@ -60,6 +60,7 @@ pub struct MessageList {
     spinner_top: adw::Spinner,
     spinner_bottom: adw::Spinner,
     empty_holder: gtk::Box,
+    closed: Cell<bool>,
     sel_bar: gtk::Box,
     headers: RefCell<Vec<MessageHeader>>,
     rows: RefCell<Vec<Vec<MessageHeader>>>,
@@ -90,6 +91,9 @@ impl MessageList {
         }
         let empty_holder = vbox(0);
         empty_holder.append(empty);
+        let closed = crate::ui::widgets::empty("system-lock-screen-symbolic", t("Your list can't be opened right now"), t("This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying."));
+        closed.set_visible(false);
+        empty_holder.append(&closed);
         empty_holder.set_visible(false);
         empty_holder.set_vexpand(true);
         let spinner_bottom = adw::Spinner::builder().width_request(22).height_request(22).halign(gtk::Align::Center).margin_top(16).margin_bottom(16).visible(false).build();
@@ -126,6 +130,7 @@ impl MessageList {
             spinner_top,
             spinner_bottom,
             empty_holder,
+            closed: Cell::new(false),
             sel_bar,
             headers: RefCell::new(vec![]),
             rows: RefCell::new(vec![]),
@@ -224,7 +229,18 @@ impl MessageList {
     /// Whether an empty list means that there's nothing: not when the server couldn't be asked.
     pub fn set_known(&self, on: bool) {
         if let Some(e) = self.empty_holder.first_child() {
+            e.set_visible(on && !self.closed.get());
+        }
+    }
+
+    /// An empty list says that it can't be opened, rather than that there's nothing.
+    pub fn set_closed(&self, on: bool) {
+        self.closed.set(on);
+        if let Some(e) = self.empty_holder.last_child() {
             e.set_visible(on);
+        }
+        if on {
+            self.set_known(false);
         }
     }
 
@@ -713,7 +729,9 @@ impl MessageList {
                 let me2 = me.clone();
                 crate::ui::when::pick(&me.win, t("Snooze"), move |until| {
                     me2.clear_selection();
-                    crate::actions::snooze(&items, until);
+                    if let Err(why) = crate::actions::snooze(&items, until) {
+                        me2.win.toast_long(why);
+                    }
                 });
             })));
         }

@@ -64,5 +64,14 @@
  "This account has no Trash folder to put its messages in. Move or delete them first.": "Ce compte n'a pas de corbeille où mettre ses messages. Déplacez-les ou supprimez-les d'abord.",
  "Your mail server can't send to or from an address with letters like these: {address}": "Votre serveur de messagerie ne peut pas utiliser une adresse avec de telles lettres : {address}",
  "This draft can't be saved right now. It goes on waiting.": "Ce brouillon ne peut pas être enregistré pour l'instant. Le message reste en attente.",
- "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Il reste dans Vous, « Programmés et reportés », et un nouvel essai suivra."
+ "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Il reste dans Vous, « Programmés et reportés », et un nouvel essai suivra.",
+ "This phone can't keep what you snooze right now, so nothing was snoozed.": "Ce téléphone ne peut pas garder ce que vous reportez pour le moment : rien n'a été reporté.",
+ "Your mail server refused something you did without a connection. The list shows what is on the server.": "Votre serveur de messagerie a refusé quelque chose que vous avez fait sans connexion. La liste montre ce qui est sur le serveur.",
+ "{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.": "{n} message à envoyer plus tard ne peut plus être ouvert et n'est pas envoyé : le trousseau de ce téléphone a perdu sa clé. Il est conservé tel quel.",
+ "{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.": "{n} messages à envoyer plus tard ne peuvent plus être ouverts et ne sont pas envoyés : le trousseau de ce téléphone a perdu leur clé. Ils sont conservés tels quels.",
+ "{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.": "{n} brouillon ne peut plus être ouvert : le trousseau de ce téléphone a perdu sa clé. Il est conservé tel quel.",
+ "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} brouillons ne peuvent plus être ouverts : le trousseau de ce téléphone a perdu leur clé. Ils sont conservés tels quels.",
+ "Some can't be opened any more": "Certains ne peuvent plus être ouverts",
+ "Don't show this again": "Ne plus afficher",
+ "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Le trousseau de ce téléphone ne répond pas. Vos messages sont toujours là, et MailCtrl continue d'essayer."
 }

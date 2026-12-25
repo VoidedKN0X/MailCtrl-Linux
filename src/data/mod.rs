@@ -19,6 +19,7 @@ pub mod prefs;
 pub mod reset;
 pub mod secret;
 pub mod smimecerts;
+pub mod unopened;
 
 use std::path::PathBuf;
 

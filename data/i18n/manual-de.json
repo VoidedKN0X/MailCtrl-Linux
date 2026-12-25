@@ -64,5 +64,14 @@
  "This account has no Trash folder to put its messages in. Move or delete them first.": "Dieses Konto hat keinen Papierkorb für die Nachrichten. Verschiebe oder lösche sie zuerst.",
  "Your mail server can't send to or from an address with letters like these: {address}": "Dein Mailserver kann nicht an oder von einer Adresse mit solchen Buchstaben senden: {address}",
  "This draft can't be saved right now. It goes on waiting.": "Dieser Entwurf kann gerade nicht gespeichert werden. Die Nachricht wartet weiter.",
- "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Sie bleibt unter Du, „Geplant und zurückgestellt“, und wird erneut versucht."
+ "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Sie bleibt unter Du, „Geplant und zurückgestellt“, und wird erneut versucht.",
+ "This phone can't keep what you snooze right now, so nothing was snoozed.": "Dieses Telefon kann gerade nicht speichern, was du zurückstellst. Es wurde nichts zurückgestellt.",
+ "Your mail server refused something you did without a connection. The list shows what is on the server.": "Dein Mailserver hat etwas abgelehnt, das du ohne Verbindung getan hast. Die Liste zeigt, was auf dem Server ist.",
+ "{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.": "{n} später zu sendende Nachricht kann nicht mehr geöffnet werden und wird nicht gesendet: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleibt, wie sie ist.",
+ "{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.": "{n} später zu sendende Nachrichten können nicht mehr geöffnet werden und werden nicht gesendet: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleiben, wie sie sind.",
+ "{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.": "{n} Entwurf kann nicht mehr geöffnet werden: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Er bleibt, wie er ist.",
+ "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} Entwürfe können nicht mehr geöffnet werden: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleiben, wie sie sind.",
+ "Some can't be opened any more": "Einige können nicht mehr geöffnet werden",
+ "Don't show this again": "Nicht mehr anzeigen",
+ "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Der Schlüsselbund dieses Telefons antwortet nicht. Deine Mail ist noch da, und MailCtrl versucht es weiter."
 }

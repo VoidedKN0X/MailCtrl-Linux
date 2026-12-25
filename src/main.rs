@@ -151,7 +151,10 @@ fn key_came() {
         events::emit(Event::Folders { account: a.id });
     }
     std::thread::spawn(check_lock);
-    gtk::glib::MainContext::default().invoke(bg::outbox_changed);
+    gtk::glib::MainContext::default().invoke(|| {
+        bg::outbox_changed();
+        bg::notify_lost();
+    });
 }
 
 fn main() -> glib::ExitCode {

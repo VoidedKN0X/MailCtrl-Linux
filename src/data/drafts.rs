@@ -224,6 +224,16 @@ pub fn count() -> usize {
     all().len()
 }
 
+/// Drafts that can't be opened now though MailCtrl isn't locked.
+pub fn unopened() -> usize {
+    if lock::enabled() && !lock::is_open() {
+        return 0;
+    }
+    let unsaved = unsaved_ids();
+    let stored = std::fs::read_dir(dir()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin"));
+    stored.filter(|p| !unsaved.iter().any(|id| file(id) == *p) && inner(p).and_then(|s| decode(&s)).is_none()).count()
+}
+
 /// False when one couldn't be written, or read for want of the data key.
 fn rewrite(f: impl Fn(&str) -> Option<String>) -> bool {
     let _g = UNSAVED.lock().unwrap();

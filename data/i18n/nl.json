@@ -756,5 +756,22 @@
 "This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Dit concept kan nu niet bewaard worden. Het is er alleen zolang MailCtrl open blijft.",
 "Waits for a connection. See You, “Scheduled and snoozed”": "Wacht op verbinding. Zie Jij, “Gepland en uitgesteld”",
 "this phone can't keep it encrypted right now": "deze telefoon kan het nu niet versleuteld bewaren",
-"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Het blijft staan bij Jij, “Gepland en uitgesteld”, en wordt opnieuw geprobeerd."
+"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Het blijft staan bij Jij, “Gepland en uitgesteld”, en wordt opnieuw geprobeerd.",
+"A message couldn't be sent": "Een bericht kon niet verzonden worden",
+"Don't show this again": "Dit niet meer tonen",
+"Some can't be opened any more": "Sommige kunnen niet meer geopend worden",
+"Some can't be opened right now": "Sommige kunnen nu niet worden geopend",
+"The list of snoozed messages can't be opened on this phone right now. They show in their folders.": "De lijst met uitgestelde berichten kan nu niet geopend worden op deze telefoon. Ze staan gewoon in hun mappen.",
+"This phone can't keep what you snooze right now, so nothing was snoozed.": "Deze telefoon kan nu niet bewaren wat je uitstelt, dus er is niets uitgesteld.",
+"This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "De sleutelbos van deze telefoon antwoordt niet. Je mail is er nog, en MailCtrl blijft het proberen.",
+"Your list can't be opened right now": "Je lijst kan nu niet geopend worden",
+"Your mail server refused something you did without a connection. The list shows what is on the server.": "Je mailserver weigerde iets wat je zonder verbinding deed. De lijst toont wat er op de server staat.",
+"{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.": "{n} concept kan niet meer geopend worden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Het blijft bewaard zoals het is.",
+"{n} draft can't be opened on this phone right now. It is kept as it is, and MailCtrl tries again each time it starts.": "{n} concept kan nu niet worden geopend op deze telefoon. Het blijft bewaard zoals het is, en MailCtrl probeert het opnieuw bij elke start.",
+"{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} concepten kunnen niet meer geopend worden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Ze blijven bewaard zoals ze zijn.",
+"{n} drafts can't be opened on this phone right now. They are kept as they are, and MailCtrl tries again each time it starts.": "{n} concepten kunnen nu niet worden geopend op deze telefoon. Ze blijven bewaard zoals ze zijn, en MailCtrl probeert het opnieuw bij elke start.",
+"{n} message to send later can't be opened on this phone right now, so it isn't sent. It is kept as it is, and MailCtrl tries again each time it starts.": "{n} later te verzenden bericht kan nu niet geopend worden op deze telefoon en wordt dus niet verzonden. Het blijft bewaard zoals het is, en MailCtrl probeert het bij elke start opnieuw.",
+"{n} messages to send later can't be opened on this phone right now, so they aren't sent. They are kept as they are, and MailCtrl tries again each time it starts.": "{n} later te verzenden berichten kunnen nu niet geopend worden op deze telefoon en worden dus niet verzonden. Ze blijven bewaard zoals ze zijn, en MailCtrl probeert het bij elke start opnieuw.",
+"{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.": "{n} later te verzenden bericht kan niet meer geopend worden en wordt niet verzonden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Het blijft bewaard zoals het is.",
+"{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.": "{n} later te verzenden berichten kunnen niet meer geopend worden en worden niet verzonden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Ze blijven bewaard zoals ze zijn."
 }

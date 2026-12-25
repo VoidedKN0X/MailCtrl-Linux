@@ -756,5 +756,22 @@
 "This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Ce brouillon ne peut pas être enregistré pour le moment. Il n'existe que tant que MailCtrl reste ouvert.",
 "Waits for a connection. See You, “Scheduled and snoozed”": "En attente de connexion. Voir Vous, « Programmés et reportés »",
 "this phone can't keep it encrypted right now": "ce téléphone ne peut pas le garder chiffré pour le moment",
-"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Il reste dans Vous, « Programmés et reportés », et un nouvel essai suivra."
+"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Il reste dans Vous, « Programmés et reportés », et un nouvel essai suivra.",
+"A message couldn't be sent": "Un message n'a pas pu être envoyé",
+"Don't show this again": "Ne plus afficher",
+"Some can't be opened any more": "Certains ne peuvent plus être ouverts",
+"Some can't be opened right now": "Certains ne peuvent pas être ouverts pour le moment",
+"The list of snoozed messages can't be opened on this phone right now. They show in their folders.": "La liste des messages reportés ne peut pas être ouverte sur ce téléphone pour le moment. Ils apparaissent dans leurs dossiers.",
+"This phone can't keep what you snooze right now, so nothing was snoozed.": "Ce téléphone ne peut pas garder ce que vous reportez pour le moment : rien n'a été reporté.",
+"This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Le trousseau de ce téléphone ne répond pas. Vos messages sont toujours là, et MailCtrl continue d'essayer.",
+"Your list can't be opened right now": "Votre liste ne peut pas être ouverte pour le moment",
+"Your mail server refused something you did without a connection. The list shows what is on the server.": "Votre serveur de messagerie a refusé quelque chose que vous avez fait sans connexion. La liste montre ce qui est sur le serveur.",
+"{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.": "{n} brouillon ne peut plus être ouvert : le trousseau de ce téléphone a perdu sa clé. Il est conservé tel quel.",
+"{n} draft can't be opened on this phone right now. It is kept as it is, and MailCtrl tries again each time it starts.": "{n} brouillon ne peut pas être ouvert sur ce téléphone pour le moment. Il est conservé tel quel, et MailCtrl réessaie à chaque démarrage.",
+"{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} brouillons ne peuvent plus être ouverts : le trousseau de ce téléphone a perdu leur clé. Ils sont conservés tels quels.",
+"{n} drafts can't be opened on this phone right now. They are kept as they are, and MailCtrl tries again each time it starts.": "{n} brouillons ne peuvent pas être ouverts sur ce téléphone pour le moment. Ils sont conservés tels quels, et MailCtrl réessaie à chaque démarrage.",
+"{n} message to send later can't be opened on this phone right now, so it isn't sent. It is kept as it is, and MailCtrl tries again each time it starts.": "{n} message à envoyer plus tard ne peut pas être ouvert sur ce téléphone pour le moment et n'est donc pas envoyé. Il est conservé tel quel, et MailCtrl réessaie à chaque démarrage.",
+"{n} messages to send later can't be opened on this phone right now, so they aren't sent. They are kept as they are, and MailCtrl tries again each time it starts.": "{n} messages à envoyer plus tard ne peuvent pas être ouverts sur ce téléphone pour le moment et ne sont donc pas envoyés. Ils sont conservés tels quels, et MailCtrl réessaie à chaque démarrage.",
+"{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.": "{n} message à envoyer plus tard ne peut plus être ouvert et n'est pas envoyé : le trousseau de ce téléphone a perdu sa clé. Il est conservé tel quel.",
+"{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.": "{n} messages à envoyer plus tard ne peuvent plus être ouverts et ne sont pas envoyés : le trousseau de ce téléphone a perdu leur clé. Ils sont conservés tels quels."
 }

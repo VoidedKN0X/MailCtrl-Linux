@@ -4,6 +4,7 @@
 
 use adw::prelude::*;
 
+use crate::data::unopened::{self, Kind};
 use crate::data::{accounts, drafts, later};
 use crate::events::Event;
 use crate::i18n::{f, plural, t};
@@ -61,7 +62,7 @@ pub fn open_named(w: &Window, name: &str) {
             // snooze:<uid> of the first account's inbox, for one minute.
             if let (Some(a), Ok(uid)) = (accounts::all().first(), n[7..].parse::<u32>()) {
                 if let Some(h) = crate::data::cache::header(&a.id, "INBOX", uid) {
-                    crate::actions::snooze(&[h], crate::mail::now_ms() + 60_000);
+                    let _ = crate::actions::snooze(&[h], crate::mail::now_ms() + 60_000);
                 }
             }
         }
@@ -71,6 +72,18 @@ pub fn open_named(w: &Window, name: &str) {
             }
         }
         _ => w.push(&page(w)),
+    }
+}
+
+/// The line under "Drafts on this phone" and "Scheduled and snoozed", with a word about what can't be opened.
+pub fn some_unopened(line: String, kind: Kind) -> String {
+    let snoozes = kind == Kind::Messages && later::read_snoozed().is_err();
+    if unopened::now(kind) > 0 || snoozes {
+        format!("{line}\n{}", t("Some can't be opened right now"))
+    } else if unopened::lost(kind) > 0 {
+        format!("{line}\n{}", t("Some can't be opened any more"))
+    } else {
+        line
     }
 }
 
@@ -123,9 +136,9 @@ pub fn page(win: &Window) -> adw::NavigationPage {
             let now = crate::mail::now_ms();
             let waiting = later::items().unwrap_or_default().iter().filter(|i| !i.undo || i.error.is_some() || i.send_at <= now || i.waits > 0).count();
             let w2 = w.clone();
-            g.add(&nav_row(t("Scheduled and snoozed"), Some(&f("{scheduled} to send later, {snoozed} snoozed", &[("scheduled", &waiting), ("snoozed", &later::snoozed().len())])), Some("mailctrl-schedule-symbolic"), move || w2.push(&crate::ui::later::later_page(&w2))));
+            g.add(&nav_row(t("Scheduled and snoozed"), Some(&some_unopened(f("{scheduled} to send later, {snoozed} snoozed", &[("scheduled", &waiting), ("snoozed", &later::snoozed().len())]), Kind::Messages)), Some("mailctrl-schedule-symbolic"), move || w2.push(&crate::ui::later::later_page(&w2))));
             let w2 = w.clone();
-            g.add(&nav_row(t("Drafts on this phone"), Some(&f("{n} kept, encrypted on the phone", &[("n", &drafts::count())])), Some("mailctrl-drafts-symbolic"), move || w2.push(&crate::ui::later::drafts_page(&w2))));
+            g.add(&nav_row(t("Drafts on this phone"), Some(&some_unopened(f("{n} kept, encrypted on the phone", &[("n", &drafts::count())]), Kind::Drafts)), Some("mailctrl-drafts-symbolic"), move || w2.push(&crate::ui::later::drafts_page(&w2))));
             let w2 = w.clone();
             g.add(&nav_row(t("OpenPGP keys"), Some(t("Your keys and your contacts' keys, to encrypt and sign mail")), Some("mailctrl-key-symbolic"), move || w2.push(&crate::ui::pgp::keys_page(&w2))));
             let w2 = w.clone();

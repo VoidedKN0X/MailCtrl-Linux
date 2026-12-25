@@ -280,6 +280,9 @@ impl Window {
             if matches!(e, crate::events::Event::NotKept) {
                 w.toast_long(t("This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking."));
             }
+            if matches!(e, crate::events::Event::Refused) {
+                w.toast_long(t("Your mail server refused something you did without a connection. The list shows what is on the server."));
+            }
             if matches!(e, crate::events::Event::Offline) {
                 w.toast(t("No connection. The server gets this as soon as there is one."));
             }

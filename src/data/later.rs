@@ -297,7 +297,7 @@ pub fn snoozed() -> Vec<Snoozed> {
 }
 
 /// Err when the list can't be read now: then it isn't changed either.
-fn read_snoozed() -> Result<Vec<Snoozed>, ()> {
+pub fn read_snoozed() -> Result<Vec<Snoozed>, ()> {
     let mut v: Vec<Snoozed> = snoozed_file().read()?;
     v.sort_by_key(|s| s.until);
     Ok(v)
@@ -308,9 +308,11 @@ pub fn hidden() -> HashSet<String> {
     snoozed().into_iter().map(|s| s.key()).collect()
 }
 
-pub fn snooze(headers: &[MessageHeader], until: i64) {
+/// False when that can't be kept now.
+#[must_use]
+pub fn snooze(headers: &[MessageHeader], until: i64) -> bool {
     let keys: HashSet<String> = headers.iter().map(|h| h.key()).collect();
-    let Ok(mut v) = read_snoozed() else { return };
+    let Ok(mut v) = read_snoozed() else { return false };
     v.retain(|s| !keys.contains(&s.key()));
     v.extend(headers.iter().map(|h| Snoozed {
         account_id: h.account_id.clone(),
@@ -324,7 +326,7 @@ pub fn snooze(headers: &[MessageHeader], until: i64) {
     if n > 500 {
         v.drain(..n - 500);
     }
-    snoozed_file().write(&v);
+    snoozed_file().write(&v)
 }
 
 /// Shows messages again now.

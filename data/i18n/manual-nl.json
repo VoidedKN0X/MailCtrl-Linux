@@ -64,5 +64,14 @@
  "This account has no Trash folder to put its messages in. Move or delete them first.": "Dit account heeft geen prullenbak om de berichten in te leggen. Verplaats of verwijder ze eerst.",
  "Your mail server can't send to or from an address with letters like these: {address}": "Je mailserver kan niet versturen naar of vanaf een adres met zulke letters: {address}",
  "This draft can't be saved right now. It goes on waiting.": "Dit concept kan nu niet bewaard worden. Het bericht blijft wachten.",
- "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Het blijft staan bij Jij, “Gepland en uitgesteld”, en wordt opnieuw geprobeerd."
+ "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Het blijft staan bij Jij, “Gepland en uitgesteld”, en wordt opnieuw geprobeerd.",
+ "This phone can't keep what you snooze right now, so nothing was snoozed.": "Deze telefoon kan nu niet bewaren wat je uitstelt, dus er is niets uitgesteld.",
+ "Your mail server refused something you did without a connection. The list shows what is on the server.": "Je mailserver weigerde iets wat je zonder verbinding deed. De lijst toont wat er op de server staat.",
+ "{n} message to send later can't be opened any more and isn't sent: this phone's keyring lost the key for it. It's kept as it is.": "{n} later te verzenden bericht kan niet meer geopend worden en wordt niet verzonden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Het blijft bewaard zoals het is.",
+ "{n} messages to send later can't be opened any more and aren't sent: this phone's keyring lost the key for them. They're kept as they are.": "{n} later te verzenden berichten kunnen niet meer geopend worden en worden niet verzonden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Ze blijven bewaard zoals ze zijn.",
+ "{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.": "{n} concept kan niet meer geopend worden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Het blijft bewaard zoals het is.",
+ "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} concepten kunnen niet meer geopend worden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Ze blijven bewaard zoals ze zijn.",
+ "Some can't be opened any more": "Sommige kunnen niet meer geopend worden",
+ "Don't show this again": "Dit niet meer tonen",
+ "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "De sleutelbos van deze telefoon antwoordt niet. Je mail is er nog, en MailCtrl blijft het proberen."
 }

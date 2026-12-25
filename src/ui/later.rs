@@ -4,9 +4,10 @@
 use adw::prelude::*;
 use gtk::glib;
 
+use crate::data::unopened::{self, Kind};
 use crate::data::{drafts, later};
 use crate::events::Event;
-use crate::i18n::{f, t};
+use crate::i18n::{f, plural, t};
 use crate::ui::fmt;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
@@ -19,6 +20,10 @@ pub fn drafts_page(win: &Window) -> adw::NavigationPage {
         move || {
             clear(&col);
             let list = drafts::all();
+            let said = say_unopened(&col, Kind::Drafts);
+            if list.is_empty() && said {
+                return;
+            }
             if list.is_empty() {
                 col.append(&empty("mailctrl-drafts-symbolic", t("No drafts"), t("Messages you start but don't send are kept here, with their attachments.")));
                 return;
@@ -61,6 +66,34 @@ pub fn drafts_page(win: &Window) -> adw::NavigationPage {
     page
 }
 
+/// How many can't be opened now, and how many never again. True when there are any.
+fn say_unopened(col: &gtk::Box, kind: Kind) -> bool {
+    let (now, lost) = (unopened::now(kind), unopened::lost(kind));
+    if now > 0 {
+        let text = match kind {
+            Kind::Drafts => plural(now as i64, "{n} draft can't be opened on this phone right now. It is kept as it is, and MailCtrl tries again each time it starts.", "{n} drafts can't be opened on this phone right now. They are kept as they are, and MailCtrl tries again each time it starts.", &[]),
+            Kind::Messages => plural(now as i64, "{n} message to send later can't be opened on this phone right now, so it isn't sent. It is kept as it is, and MailCtrl tries again each time it starts.", "{n} messages to send later can't be opened on this phone right now, so they aren't sent. They are kept as they are, and MailCtrl tries again each time it starts.", &[]),
+        };
+        col.append(&label(&text, &["banner-error"]));
+    }
+    if lost > 0 {
+        let text = match kind {
+            Kind::Drafts => plural(lost as i64, "{n} draft can't be opened any more: this phone's keyring lost the key for it. It's kept as it is.", "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.", &[]),
+            Kind::Messages => crate::bg::lost_messages(lost),
+        };
+        let b = vbox(6);
+        b.append(&label(&text, &["banner-error"]));
+        let ok = gtk::Button::builder().label(t("Don't show this again")).css_classes(["flat"]).halign(gtk::Align::End).build();
+        ok.connect_clicked(move |_| {
+            unopened::seen(kind);
+            crate::events::emit(Event::Later);
+        });
+        b.append(&ok);
+        col.append(&b);
+    }
+    now + lost > 0
+}
+
 pub fn later_page(win: &Window) -> adw::NavigationPage {
     let col = column();
     let build = {
@@ -69,12 +102,21 @@ pub fn later_page(win: &Window) -> adw::NavigationPage {
             clear(&col);
             let items = later::items();
             let snoozed = later::snoozed();
+            let mut said = say_unopened(&col, Kind::Messages);
+            if later::read_snoozed().is_err() {
+                col.append(&label(t("The list of snoozed messages can't be opened on this phone right now. They show in their folders."), &["banner-error"]));
+                said = true;
+            }
+            if said && items.as_ref().is_ok_and(|v| v.is_empty()) && snoozed.is_empty() {
+                return;
+            }
             if items.as_ref().is_ok_and(|v| v.is_empty()) && snoozed.is_empty() {
                 col.append(&empty("mailctrl-schedule-symbolic", t("Nothing scheduled or snoozed"), t("Messages you send later and messages you snooze show here.")));
                 return;
             }
             match &items {
-                Err(()) => col.append(&label(t("The saved list of messages to send later can't be read on this phone right now. It's left as it is, and nothing new can be scheduled."), &["banner-error"])),
+                // (Said above.)
+                Err(()) => {}
                 Ok(v) if !v.is_empty() => {
                     let g = group(Some(t("Sent later")), Some(t("Kept on this phone exactly as they will be sent, encrypted with a key from your keyring (not with the app PIN, so they can go out while MailCtrl is locked). MailCtrl sends them while it runs, also with its window closed; one may go out a little late while the phone sleeps.")));
                     let now = crate::mail::now_ms();

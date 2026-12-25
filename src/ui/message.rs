@@ -845,8 +845,10 @@ fn more(st: &Rc<State>) {
         acts.push(("mailctrl-snooze-symbolic", t("Snooze"), Rc::new(move || {
             let (st3, h3) = (st2.clone(), h2.clone());
             crate::ui::when::pick(&st2.win, t("Snooze"), move |until| {
-                crate::actions::snooze(std::slice::from_ref(&h3), until);
-                leave(&st3.win);
+                match crate::actions::snooze(std::slice::from_ref(&h3), until) {
+                    Ok(()) => leave(&st3.win),
+                    Err(why) => st3.win.toast_long(why),
+                }
             });
         })));
     }

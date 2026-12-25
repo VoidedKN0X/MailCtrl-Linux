@@ -50,7 +50,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
             }
             let n = drafts::count();
             let w2 = w.clone();
-            top.add(&nav_row(t("Drafts on this phone"), Some(&f("{n} kept, encrypted on the phone", &[("n", &n)])), Some("mailctrl-drafts-symbolic"), move || w2.push(&crate::ui::later::drafts_page(&w2))));
+            top.add(&nav_row(t("Drafts on this phone"), Some(&crate::ui::you::some_unopened(f("{n} kept, encrypted on the phone", &[("n", &n)]), crate::data::unopened::Kind::Drafts)), Some("mailctrl-drafts-symbolic"), move || w2.push(&crate::ui::later::drafts_page(&w2))));
             col.append(&top);
             for a in &all {
                 let folders = cache::folders(&a.id);
