@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.25 (2026-12-25)
+
+a message you send without a connection now waits by itself and goes out once there is one; before, it became a draft. **Fixed:** when the phone's storage could not be written while a message was going out, it could be sent twice; now it is only handed over once that is noted, and nothing is sent that cannot be kept. A draft that cannot be saved is said, stays in the list and is tried again. When a message may already have arrived, MailCtrl now also says that sending it again may deliver it twice.
+
 ## v1.0.24 (2026-12-25)
 
 a message you flag, unflag and flag again without a connection now ends up flagged on the server; the same for read and unread. If the keyring loses MailCtrl's key more than once, messages waiting to be sent that were put aside the time before are no longer deleted.
