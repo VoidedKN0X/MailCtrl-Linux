@@ -137,7 +137,11 @@ impl Window {
     pub fn toast_long(&self, text: &str) {
         self.note(text, 7);
     }
-    fn note(&self, text: &str, seconds: u32) {
+    /// Until its result is there: the caller dismisses it then, as the next message would wait for it.
+    pub fn toast_busy(&self, text: &str) -> adw::Toast {
+        self.note(text, 4)
+    }
+    fn note(&self, text: &str, seconds: u32) -> adw::Toast {
         let toast = adw::Toast::new("");
         // A long text wraps instead of being cut off at the edge of the message. Fewer characters a line when the
         // text is large, or the message is measured wider than the screen, too low for its lines, and the first and
@@ -153,7 +157,8 @@ impl Window {
         toast.set_custom_title(Some(&label));
         toast.set_timeout(seconds);
         self.lift_toasts();
-        self.0.toasts.add_toast(toast);
+        self.0.toasts.add_toast(toast.clone());
+        toast
     }
     /// A toast with Undo: [commit] runs once it's gone without Undo (also when it's pushed away by
     /// another toast), [undo] when Undo is tapped.

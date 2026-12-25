@@ -994,9 +994,7 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
     // Kept as a draft until the message is in the outbox: reading the attachments can take a while.
     let _ = drafts::save(&d);
     fm.finished.set(true);
-    if at.is_none() {
-        fm.win.toast(t("Sending…"));
-    }
+    let busy = at.is_none().then(|| fm.win.toast_busy(t("Sending…")));
     let w = fm.win.clone();
     // Its attachments stay until it's in the outbox, sent, or a draft again.
     let held = draft_files::hold(&d.id);
@@ -1047,6 +1045,9 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
         .await;
         drop(held);
         std::thread::spawn(draft_files::tidy);
+        if let Some(b) = busy {
+            b.dismiss();
+        }
         match r {
             Ok(crate::actions::SendOutcome::Sent { copy_saved }) => w.toast(if copy_saved { t("Sent") } else { t("Sent, but no copy could be put in the Sent folder") }),
             Ok(crate::actions::SendOutcome::Waiting { at, undo }) => {
