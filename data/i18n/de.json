@@ -690,7 +690,6 @@
 "Leave it in the Inbox": "Im Posteingang lassen",
 "It's deleted from the server and can't be brought back.": "Es wird vom Server gelöscht und kann nicht wiederhergestellt werden.",
 "Look in": "Suchen in",
-"MailCtrl was stopped while this was being sent. Check your Sent folder before you send it again.": "MailCtrl wurde beendet, während dies gesendet wurde. Sieh im Ordner „Gesendet“ nach, bevor du es noch einmal sendest.",
 "Mailing list": "Mailingliste",
 "Move to {folder}": "Verschieben nach {folder}",
 "Move up": "Nach oben verschieben",
@@ -718,7 +717,6 @@
 "Subject (optional)": "Betreff (optional)",
 "Text to look for": "Gesuchter Text",
 "The text": "Der Text",
-"The connection broke at the very end, so this message may have been sent. Ask the recipient or check your Sent folder before you send it again.": "Die Verbindung brach ganz am Ende ab, diese Nachricht wurde also vielleicht gesendet. Frag den Empfänger oder sieh im Ordner „Gesendet“ nach, bevor du sie noch einmal sendest.",
 "The filter service of this server has no encryption, so MailCtrl doesn't sign in to it.": "Der Filterdienst dieses Servers hat keine Verschlüsselung, deshalb meldet sich MailCtrl dort nicht an.",
 "The filters were changed somewhere else in the meantime. Here they are as they are now.": "Die Filter wurden inzwischen woanders geändert. So sind sie jetzt.",
 "The rules below this one don't look at the message any more": "Die Regeln darunter sehen sich die Nachricht nicht mehr an",
@@ -749,5 +747,13 @@
 "Not encrypted": "Nicht verschlüsselt",
 "Can't be read any more. Add it again, or remove it.": "Kann nicht mehr gelesen werden. Füge es erneut hinzu oder entferne es.",
 "It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.": "Sie wird wieder zum Entwurf. Hatte sie Anhänge, füge sie vor dem Senden erneut hinzu: Eine frühere Version von MailCtrl hat sie nicht mit aufbewahrt.",
-"Adding a file…": "Datei wird hinzugefügt…"
+"Adding a file…": "Datei wird hinzugefügt…",
+"MailCtrl couldn't write to this phone's storage, so it stopped before the message went out": "MailCtrl konnte nicht in den Speicher dieses Telefons schreiben und hat angehalten, bevor die Nachricht hinausging",
+"MailCtrl was stopped while this was being sent, so it may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.": "MailCtrl wurde beendet, während dies gesendet wurde, die Nachricht ist also vielleicht schon angekommen. MailCtrl kann das nicht wissen und sendet sie nicht von selbst noch einmal. Wenn du es tust, kommt sie vielleicht zweimal an.",
+"Not sent: {reason}. The draft is only there as long as MailCtrl stays open.": "Nicht gesendet: {reason}. Der Entwurf ist nur da, solange MailCtrl geöffnet bleibt.",
+"The connection was lost at the very end, so this may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.": "Die Verbindung brach ganz am Ende ab, die Nachricht ist also vielleicht schon angekommen. MailCtrl kann das nicht wissen und sendet sie nicht von selbst noch einmal. Wenn du es tust, kommt sie vielleicht zweimal an.",
+"This draft can't be saved right now. It goes on waiting.": "Dieser Entwurf kann gerade nicht gespeichert werden. Die Nachricht wartet weiter.",
+"This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Dieser Entwurf kann gerade nicht gespeichert werden. Er ist nur da, solange MailCtrl geöffnet bleibt.",
+"Waits for a connection. See You, “Scheduled and snoozed”": "Wartet auf Verbindung. Siehe Du, „Geplant und zurückgestellt“",
+"this phone can't keep it encrypted right now": "Das Telefon kann sie gerade nicht verschlüsselt speichern"
 }

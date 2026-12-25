@@ -62,5 +62,6 @@
  "The {n} messages in it go to Trash first.": "Die {n} Nachrichten darin kommen zuerst in den Papierkorb.",
  "There is a folder with that name already": "Es gibt schon einen Ordner mit diesem Namen",
  "This account has no Trash folder to put its messages in. Move or delete them first.": "Dieses Konto hat keinen Papierkorb für die Nachrichten. Verschiebe oder lösche sie zuerst.",
- "Your mail server can't send to or from an address with letters like these: {address}": "Dein Mailserver kann nicht an oder von einer Adresse mit solchen Buchstaben senden: {address}"
+ "Your mail server can't send to or from an address with letters like these: {address}": "Dein Mailserver kann nicht an oder von einer Adresse mit solchen Buchstaben senden: {address}",
+ "This draft can't be saved right now. It goes on waiting.": "Dieser Entwurf kann gerade nicht gespeichert werden. Die Nachricht wartet weiter."
 }

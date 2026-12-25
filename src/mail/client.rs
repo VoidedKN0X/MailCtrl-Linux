@@ -1199,7 +1199,7 @@ pub fn prepare(account_id: &str, out: &OutgoingMessage) -> Result<Vec<u8>, MailE
 }
 
 /// Sends a message made by [prepare], exactly as it is. [handing_over]: see [Smtp::send].
-pub async fn transmit(account_id: &str, raw: &[u8], handing_over: impl FnOnce()) -> Result<(), MailError> {
+pub async fn transmit(account_id: &str, raw: &[u8], handing_over: impl FnOnce() -> bool) -> Result<(), MailError> {
     let a = get_account(account_id)?;
     let (from, rcpt) = mime::envelope_of(raw);
     if rcpt.is_empty() {
@@ -1257,7 +1257,7 @@ pub async fn save_copy_late(account_id: &str, raw: &[u8]) -> Result<bool, MailEr
 #[cfg(test)]
 pub async fn send_prepared(account_id: &str, raw: &[u8]) -> Result<bool, MailError> {
     let raw = mime::with_date_now(raw);
-    transmit(account_id, &raw, || {}).await?;
+    transmit(account_id, &raw, || true).await?;
     Ok(save_copy(account_id, &raw).await.unwrap_or(false))
 }
 

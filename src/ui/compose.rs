@@ -435,7 +435,11 @@ impl Form {
         let changed = self.to.text() != s.to || self.cc.text() != s.cc || self.bcc.text() != s.bcc || self.subject.text() != s.subject || self.body_text() != s.body
             || *self.files.borrow() != *self.first_files.borrow() || *self.forwarded.borrow() != s.forwarded;
         if changed || s.draft_id.is_some() {
-            drafts::save(&self.draft());
+            let before = drafts::is_unsaved(&self.draft_id);
+            // Said once. (Locked: it's saved right after the unlock.)
+            if !drafts::save(&self.draft()) && !before && (!crate::data::lock::enabled() || crate::data::lock::is_open()) {
+                self.win.toast_long(t("This draft can't be saved right now. It's only there as long as MailCtrl stays open."));
+            }
             self.kept.set(true);
         } else if self.kept.take() {
             drafts::delete(&self.draft_id);
@@ -988,7 +992,7 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
     let fwd = fm.forwarded.borrow().clone();
     let (fwd_folder, fwd_uid) = (fm.start.forward_folder.clone(), fm.start.forward_uid);
     // Kept as a draft until the message is in the outbox: reading the attachments can take a while.
-    drafts::save(&d);
+    let _ = drafts::save(&d);
     fm.finished.set(true);
     if at.is_none() {
         fm.win.toast(t("Sending…"));
@@ -996,6 +1000,7 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
     let w = fm.win.clone();
     // Its attachments stay until it's in the outbox, sent, or a draft again.
     let held = draft_files::hold(&d.id);
+    let id = d.id.clone();
     w.pop();
     rt::spawn_local(async move {
         let d2 = d.clone();
@@ -1008,13 +1013,13 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
                     Some(b) => b,
                     None => {
                         let reason = f("Couldn't read {file}", &[("file", &p.name)]);
-                        drafts::save(&d2);
+                        let _ = drafts::save(&d2);
                         return Err(reason);
                     }
                 };
                 total += bytes.len() as u64;
                 if total > MAX_TOTAL {
-                    drafts::save(&d2);
+                    let _ = drafts::save(&d2);
                     return Err(t("The attachments are too big together (25 MB at most)").to_string());
                 }
                 out.push(OutgoingAttachment { name: p.name.clone(), mime_type: mime_of(&p.name), bytes });
@@ -1025,13 +1030,13 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
                         Ok(bytes) => {
                             total += bytes.len() as u64;
                             if total > MAX_TOTAL {
-                                drafts::save(&d2);
+                                let _ = drafts::save(&d2);
                                 return Err(t("The attachments are too big together (25 MB at most)").to_string());
                             }
                             out.push(OutgoingAttachment { name: att.name.clone(), mime_type: att.mime_type.clone(), bytes });
                         }
                         Err(e) => {
-                            drafts::save(&d2);
+                            let _ = drafts::save(&d2);
                             return Err(e.message());
                         }
                     }
@@ -1050,6 +1055,8 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
                 }
             }
             Ok(crate::actions::SendOutcome::Maybe(reason)) => w.toast_long(&reason),
+            Ok(crate::actions::SendOutcome::NoConnection) => w.toast_long(t("Waits for a connection. See You, “Scheduled and snoozed”")),
+            Err(reason) if drafts::is_unsaved(&id) => w.toast_long(&f("Not sent: {reason}. The draft is only there as long as MailCtrl stays open.", &[("reason", &reason)])),
             Err(reason) => w.toast_long(&f("Not sent: {reason}. It's kept in your drafts.", &[("reason", &reason)])),
         }
     });

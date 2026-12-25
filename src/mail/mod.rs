@@ -317,7 +317,7 @@ impl MailError {
             MailError::Untrusted(_) => t("The server's certificate isn't trusted").to_string(),
             MailError::Auth(m) | MailError::Other(m) => m.clone(),
             MailError::Net { msg, .. } => msg.clone(),
-            MailError::MaybeSent => t("The connection broke at the very end, so this message may have been sent. Ask the recipient or check your Sent folder before you send it again.").to_string(),
+            MailError::MaybeSent => t("The connection was lost at the very end, so this may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.").to_string(),
             MailError::Locked => t("MailCtrl is locked. Unlock it to check this account.").to_string(),
             MailError::Keyring => t("This phone's keyring didn't answer, so the password couldn't be read.").to_string(),
             MailError::PasswordNeeded => t("The password for this account is needed again").to_string(),

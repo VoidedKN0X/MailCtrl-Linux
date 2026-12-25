@@ -328,8 +328,11 @@ pub enum SendOutcome {
     Sent { copy_saved: bool },
     /// Waiting (Send later, or the Undo seconds).
     Waiting { at: i64, undo: bool },
-    /// The connection broke at the very end: it may have gone out. It waits under "Scheduled and snoozed".
+    /// It's under "Scheduled and snoozed", for this reason: the connection broke at the very end, so it may have gone
+    /// out (or it didn't, and couldn't be made a draft again).
     Maybe(String),
+    /// The server couldn't be reached: it waits there too, and goes out by itself.
+    NoConnection,
 }
 
 /// Sends a message (or puts it in the outbox for later). Until it's gone it stays a draft; if it fails, the
@@ -337,7 +340,7 @@ pub enum SendOutcome {
 pub async fn send(draft: Draft, attachments: Vec<OutgoingAttachment>, signer: Option<UnlockedKey>, send_at: Option<i64>) -> Result<SendOutcome, String> {
     let r = send_inner(&draft, attachments, signer, send_at).await;
     if let Err(reason) = &r {
-        drafts::save(&draft);
+        let _ = drafts::save(&draft);
         if let Some(a) = accounts::get(&draft.account_id) {
             crate::bg::notify_send_failed(&a, &draft.subject, reason);
         }
@@ -373,7 +376,7 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
     if let Some(at) = at {
         let raw = client::prepare(&draft.account_id, &out).map_err(|e| e.message())?;
         let undo = send_at.is_none();
-        let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: at, created: now, undo, error: None, handed: false, copy: false, tries: 0 };
+        let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: at, created: now, undo, error: None, handed: false, copy: false, tries: 0, waits: 0 };
         if later::add(item, &raw) {
             drafts::delete(&draft.id);
             if undo {
@@ -390,27 +393,35 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
     // Kept like a message sent later while it goes out, so that it's never lost and never sent twice, whatever
     // happens to the connection, to MailCtrl or to the phone meanwhile.
     let raw = client::prepare(&draft.account_id, &out).map_err(|e| e.message())?;
-    let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: now, created: now, undo: true, error: None, handed: false, copy: false, tries: 0 };
-    let kept = later::add_claimed(item.clone(), &raw);
-    if kept {
-        drafts::delete(&draft.id);
+    let item = OutboxItem { id: draft.id.clone(), account_id: draft.account_id.clone(), draft: draft.clone(), send_at: now, created: now, undo: true, error: None, handed: false, copy: false, tries: 0, waits: 0 };
+    if !later::add_claimed(item.clone(), &raw) {
+        return Err(t("this phone can't keep it encrypted right now").into());
     }
+    drafts::delete(&draft.id);
     match transmit(&item, &raw).await {
         Ok(copy_saved) => {
             drafts::delete(&draft.id);
             after_sent(draft).await;
             Ok(SendOutcome::Sent { copy_saved })
         }
-        Err(MailError::MaybeSent) if kept => {
+        Err(MailError::MaybeSent) => {
             let reason = MailError::MaybeSent.message();
             later::finish(&draft.id, false, Some(reason.clone()));
             Ok(SendOutcome::Maybe(reason))
         }
+        Err(e) if e.never_connected() && later::wait(&draft.id, crate::bg::online()) => {
+            crate::bg::outbox_changed();
+            Ok(SendOutcome::NoConnection)
+        }
         Err(e) => {
             // Kept as a draft first (see [send]).
-            drafts::save(draft);
-            later::finish(&draft.id, true, None);
-            Err(e.message())
+            let _ = drafts::save(draft);
+            if later::finish(&draft.id, true, None) {
+                return Err(e.message());
+            }
+            // It can't be taken off the list now, so it goes out by itself later: not a draft as well.
+            drafts::delete(&draft.id);
+            Ok(SendOutcome::Maybe(e.message()))
         }
     }
 }
@@ -453,9 +464,9 @@ pub fn take_back(id: &str) -> Result<Draft, &'static str> {
     let item = later::items().ok().and_then(|v| v.into_iter().find(|i| i.id == id)).ok_or_else(gone)?;
     // A draft first: a message that can't be kept as one goes on waiting.
     let held = crate::data::draft_files::hold(id);
-    drafts::save(&item.draft);
-    if !drafts::exists(id) {
-        return Err(t("Something went wrong"));
+    if !drafts::save(&item.draft) {
+        drafts::delete(id);
+        return Err(t("This draft can't be saved right now. It goes on waiting."));
     }
     if later::cancel(id).is_none() {
         drafts::delete(id);

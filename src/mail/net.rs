@@ -80,6 +80,10 @@ pub async fn tls<S: AsyncRead + AsyncWrite + Unpin + Send>(stream: S, host: &str
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
             debug(&format!("TLS handshake failed: {e}"));
+            // The connection broke meanwhile: the server didn't refuse anything.
+            if e.io_error().is_some() {
+                return Err(MailError::Net { msg: tls_error().message(), never_connected: true });
+            }
             return Err(tls_error());
         }
         Err(_) => return Err(MailError::timeout()),

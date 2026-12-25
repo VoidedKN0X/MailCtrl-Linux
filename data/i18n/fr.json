@@ -690,7 +690,6 @@
 "Leave it in the Inbox": "Laisser dans la boîte de réception",
 "It's deleted from the server and can't be brought back.": "Il est supprimé du serveur et ne peut pas être récupéré.",
 "Look in": "Chercher dans",
-"MailCtrl was stopped while this was being sent. Check your Sent folder before you send it again.": "MailCtrl a été arrêté pendant l'envoi. Vérifiez votre dossier Envoyés avant de le renvoyer.",
 "Mailing list": "Liste de diffusion",
 "Move to {folder}": "Déplacer vers {folder}",
 "Move up": "Déplacer vers le haut",
@@ -718,7 +717,6 @@
 "Subject (optional)": "Objet (facultatif)",
 "Text to look for": "Texte à chercher",
 "The text": "Le texte",
-"The connection broke at the very end, so this message may have been sent. Ask the recipient or check your Sent folder before you send it again.": "La connexion a été coupée tout à la fin : ce message a peut-être été envoyé. Demandez au destinataire ou vérifiez votre dossier Envoyés avant de le renvoyer.",
 "The filter service of this server has no encryption, so MailCtrl doesn't sign in to it.": "Le service de filtres de ce serveur n'a pas de chiffrement, MailCtrl ne s'y connecte donc pas.",
 "The filters were changed somewhere else in the meantime. Here they are as they are now.": "Les filtres ont été modifiés ailleurs entre-temps. Les voici tels qu'ils sont maintenant.",
 "The rules below this one don't look at the message any more": "Les règles en dessous n'examinent plus le message",
@@ -749,5 +747,13 @@
 "Not encrypted": "Non chiffré",
 "Can't be read any more. Add it again, or remove it.": "Ne peut plus être lu. Ajoutez-le à nouveau ou retirez-le.",
 "It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.": "Il redevient un brouillon. S'il avait des pièces jointes, ajoutez-les à nouveau avant de l'envoyer : une version précédente de MailCtrl ne les gardait pas avec lui.",
-"Adding a file…": "Ajout d'un fichier…"
+"Adding a file…": "Ajout d'un fichier…",
+"MailCtrl couldn't write to this phone's storage, so it stopped before the message went out": "MailCtrl n'a pas pu écrire dans la mémoire de ce téléphone et s'est arrêté avant le départ du message",
+"MailCtrl was stopped while this was being sent, so it may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.": "MailCtrl a été arrêté pendant l'envoi : le message est peut-être déjà arrivé. MailCtrl ne peut pas le savoir et ne le renvoie pas de lui-même. Si vous le renvoyez, il arrivera peut-être deux fois.",
+"Not sent: {reason}. The draft is only there as long as MailCtrl stays open.": "Non envoyé : {reason}. Le brouillon n'existe que tant que MailCtrl reste ouvert.",
+"The connection was lost at the very end, so this may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.": "La connexion a été perdue tout à la fin : le message est peut-être déjà arrivé. MailCtrl ne peut pas le savoir et ne le renvoie pas de lui-même. Si vous le renvoyez, il arrivera peut-être deux fois.",
+"This draft can't be saved right now. It goes on waiting.": "Ce brouillon ne peut pas être enregistré pour l'instant. Le message reste en attente.",
+"This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Ce brouillon ne peut pas être enregistré pour le moment. Il n'existe que tant que MailCtrl reste ouvert.",
+"Waits for a connection. See You, “Scheduled and snoozed”": "En attente de connexion. Voir Vous, « Programmés et reportés »",
+"this phone can't keep it encrypted right now": "ce téléphone ne peut pas le garder chiffré pour le moment"
 }

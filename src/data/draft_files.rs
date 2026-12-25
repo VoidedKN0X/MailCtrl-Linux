@@ -126,8 +126,12 @@ pub fn remove(f: &DraftFile) {
 
 /// Removes the copies whose message was sent or thrown away.
 pub fn tidy() {
-    // The drafts first: one that is being sent is in the outbox before it stops being a draft.
-    tidy_in(&dir(), || Some(names(&super::drafts::dir())?.into_iter().chain(names(&super::later::dir())?).collect()));
+    // The drafts first: one that is being sent is in the outbox before it stops being a draft (and those that
+    // couldn't be written before that: they're written before they leave that list).
+    tidy_in(&dir(), || {
+        let unsaved = super::drafts::unsaved_ids();
+        Some(names(&super::drafts::dir())?.into_iter().chain(names(&super::later::dir())?).chain(unsaved).collect())
+    });
 }
 
 /// The names in [dir] without what comes after the dot; None when it can't be looked at.

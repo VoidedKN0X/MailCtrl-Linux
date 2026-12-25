@@ -690,7 +690,6 @@
 "Leave it in the Inbox": "In de inbox laten",
 "It's deleted from the server and can't be brought back.": "Het wordt van de server verwijderd en kan niet teruggehaald worden.",
 "Look in": "Zoeken in",
-"MailCtrl was stopped while this was being sent. Check your Sent folder before you send it again.": "MailCtrl werd gestopt terwijl dit verstuurd werd. Kijk in je map Verzonden voordat je het opnieuw verstuurt.",
 "Mailing list": "Mailinglijst",
 "Move to {folder}": "Verplaatsen naar {folder}",
 "Move up": "Omhoog verplaatsen",
@@ -718,7 +717,6 @@
 "Subject (optional)": "Onderwerp (optioneel)",
 "Text to look for": "Tekst om te zoeken",
 "The text": "De tekst",
-"The connection broke at the very end, so this message may have been sent. Ask the recipient or check your Sent folder before you send it again.": "De verbinding viel helemaal op het einde weg, dus dit bericht is misschien verstuurd. Vraag het aan de ontvanger of kijk in je map Verzonden voordat je het opnieuw verstuurt.",
 "The filter service of this server has no encryption, so MailCtrl doesn't sign in to it.": "De filterdienst van deze server heeft geen versleuteling, dus MailCtrl meldt zich er niet aan.",
 "The filters were changed somewhere else in the meantime. Here they are as they are now.": "De filters zijn intussen ergens anders gewijzigd. Dit is hoe ze nu zijn.",
 "The rules below this one don't look at the message any more": "De regels hieronder kijken niet meer naar het bericht",
@@ -749,5 +747,13 @@
 "Not encrypted": "Niet versleuteld",
 "Can't be read any more. Add it again, or remove it.": "Kan niet meer gelezen worden. Voeg het opnieuw toe, of verwijder het.",
 "It becomes a draft again. If it had attachments, add them again before you send it: an earlier version of MailCtrl didn't keep them with it.": "Het wordt weer een concept. Had het bijlagen, voeg ze dan opnieuw toe voor je het verzendt: een eerdere versie van MailCtrl bewaarde ze er niet bij.",
-"Adding a file…": "Bestand toevoegen…"
+"Adding a file…": "Bestand toevoegen…",
+"MailCtrl couldn't write to this phone's storage, so it stopped before the message went out": "MailCtrl kon niet naar de opslag van deze telefoon schrijven en stopte voor het bericht vertrok",
+"MailCtrl was stopped while this was being sent, so it may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.": "MailCtrl werd gestopt terwijl dit verzonden werd, dus het kan al aangekomen zijn. MailCtrl kan dat niet weten en verstuurt het niet vanzelf opnieuw. Doe je dat zelf, dan komt het misschien twee keer aan.",
+"Not sent: {reason}. The draft is only there as long as MailCtrl stays open.": "Niet verzonden: {reason}. Het concept is er alleen zolang MailCtrl open blijft.",
+"The connection was lost at the very end, so this may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.": "De verbinding viel op het allerlaatste weg, dus dit kan al aangekomen zijn. MailCtrl kan dat niet weten en verstuurt het niet vanzelf opnieuw. Doe je dat zelf, dan komt het misschien twee keer aan.",
+"This draft can't be saved right now. It goes on waiting.": "Dit concept kan nu niet bewaard worden. Het bericht blijft wachten.",
+"This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Dit concept kan nu niet bewaard worden. Het is er alleen zolang MailCtrl open blijft.",
+"Waits for a connection. See You, “Scheduled and snoozed”": "Wacht op verbinding. Zie Jij, “Gepland en uitgesteld”",
+"this phone can't keep it encrypted right now": "deze telefoon kan het nu niet versleuteld bewaren"
 }

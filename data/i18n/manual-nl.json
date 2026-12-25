@@ -62,5 +62,6 @@
  "The {n} messages in it go to Trash first.": "De {n} berichten erin gaan eerst naar de prullenbak.",
  "There is a folder with that name already": "Er is al een map met die naam",
  "This account has no Trash folder to put its messages in. Move or delete them first.": "Dit account heeft geen prullenbak om de berichten in te leggen. Verplaats of verwijder ze eerst.",
- "Your mail server can't send to or from an address with letters like these: {address}": "Je mailserver kan niet versturen naar of vanaf een adres met zulke letters: {address}"
+ "Your mail server can't send to or from an address with letters like these: {address}": "Je mailserver kan niet versturen naar of vanaf een adres met zulke letters: {address}",
+ "This draft can't be saved right now. It goes on waiting.": "Dit concept kan nu niet bewaard worden. Het bericht blijft wachten."
 }

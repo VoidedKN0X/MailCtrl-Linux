@@ -732,7 +732,7 @@ fn draft_to_sent() {
             reply_uid: Some(h.uid),
             ..Default::default()
         };
-        crate::data::drafts::save(&d);
+        assert!(crate::data::drafts::save(&d));
         assert_eq!(crate::data::drafts::get(&d.id).unwrap().body, "Antwort");
         let mut bad = d.clone();
         bad.to = vec![Address::new("", "nobody@example.org")];
@@ -1111,20 +1111,29 @@ fn cut_while_sending() {
         accounts::put(a.clone());
         let draft = |s: &str| {
             let d = drafts::Draft { account_id: a.id.clone(), to: vec![Address::new("", "bob@example.org")], subject: s.into(), body: "x\n".repeat(2000), ..Default::default() };
-            drafts::save(&d);
+            assert!(drafts::save(&d));
             d
         };
         let sent = async |o: &mut Imap| {
             o.unselect().await;
             o.status(&name("Sent")).await.unwrap().0
         };
-        // Before the end of the message: not sent, still a draft, nothing left behind that would send it.
+        // Before the end of the message: not sent. A refusal makes it a draft again.
         for how in ["greeting", "EHLO", "AUTH", "MAIL", "RCPT", "DATA", "busy"] {
             *smtp.how.lock().unwrap() = how;
             let d = draft(how);
-            assert!(crate::actions::send(d.clone(), vec![], None, None).await.is_err(), "{how}");
-            assert_eq!(drafts::get(&d.id).map(|d| d.subject).as_deref(), Some(how));
-            assert!(later::all().unwrap().is_empty());
+            let r = crate::actions::send(d.clone(), vec![], None, None).await;
+            if how == "busy" {
+                assert!(r.is_err());
+                assert_eq!(drafts::get(&d.id).map(|d| d.subject).as_deref(), Some(how));
+                assert!(later::all().unwrap().is_empty());
+            } else {
+                // Without a connection it waits, and goes out by itself.
+                assert!(matches!(r, Ok(SendOutcome::NoConnection)), "{how}");
+                let i = later::items().unwrap().remove(0);
+                assert!(drafts::get(&d.id).is_none() && i.waits == 1 && i.error.is_none() && !i.handed, "{how}");
+                assert_eq!(crate::actions::take_back(&d.id).unwrap().subject, how);
+            }
             // Sent later instead: tried again by itself, except when the server refuses it.
             crate::actions::send(d.clone(), vec![], None, Some(now_ms() - 1)).await.unwrap_or_else(|e| panic!("{e}"));
             assert!(drafts::get(&d.id).is_none());
@@ -1148,7 +1157,7 @@ fn cut_while_sending() {
         *smtp.how.lock().unwrap() = "text";
         let d = draft("text");
         match crate::actions::send(d.clone(), vec![], None, None).await {
-            Ok(SendOutcome::Maybe(_)) => later::finish(&d.id, true, None),
+            Ok(SendOutcome::Maybe(_) | SendOutcome::NoConnection) => assert!(later::finish(&d.id, true, None)),
             r => assert!(r.is_err() && drafts::get(&d.id).is_some()),
         }
         drafts::delete(&d.id);
@@ -1157,7 +1166,7 @@ fn cut_while_sending() {
         *smtp.how.lock().unwrap() = "";
         let d = draft("killed");
         crate::actions::send(d.clone(), vec![], None, Some(now_ms() - 1)).await.unwrap_or_else(|e| panic!("{e}"));
-        later::handing_over(&d.id);
+        assert!(later::handing_over(&d.id));
         assert!(crate::bg::send_one(&d.id).await.is_some(), "you're told");
         assert_eq!(smtp.taken.lock().unwrap().len(), 1, "not sent again");
         // "Send now" sends it.

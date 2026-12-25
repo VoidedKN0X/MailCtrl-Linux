@@ -3,6 +3,10 @@
 //! Each is encrypted with the data key; with the app lock on it's also sealed with the app PIN inside
 //! that, so it can't be read while MailCtrl is locked.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 use crate::mail::Address;
@@ -96,6 +100,11 @@ fn file(id: &str) -> std::path::PathBuf {
 
 const LABEL: &str = "mailctrl:draft";
 
+/// Drafts that couldn't be written (no key from the keyring, no room, or MailCtrl is locked): they stay here, listed
+/// like the others, and it's tried again until it works. Held during every change, so that a draft that is thrown
+/// away isn't written again after that.
+static UNSAVED: LazyLock<Mutex<HashMap<String, Draft>>> = LazyLock::new(Default::default);
+
 /// The stored text of a draft: its JSON, or the JSON sealed with the vault ("vault1:...").
 fn inner(path: &std::path::Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
@@ -114,47 +123,92 @@ fn write_inner(id: &str, text: &str) -> bool {
 
 /// The drafts that can be read now (all of them while unlocked), newest first.
 pub fn all() -> Vec<Draft> {
-    let Ok(rd) = std::fs::read_dir(dir()) else { return vec![] };
-    let mut v: Vec<Draft> = rd.flatten().filter_map(|e| inner(&e.path())).filter_map(|s| decode(&s)).collect();
+    let unsaved = UNSAVED.lock().unwrap();
+    let stored = std::fs::read_dir(dir()).into_iter().flatten().flatten().filter_map(|e| inner(&e.path())).filter_map(|s| decode(&s));
+    let mut v: Vec<Draft> = stored.filter(|d| !unsaved.contains_key(&d.id)).chain(unsaved.values().cloned()).collect();
     v.sort_by(|a, b| b.updated.cmp(&a.updated));
     v
 }
 
 pub fn get(id: &str) -> Option<Draft> {
+    if let Some(d) = UNSAVED.lock().unwrap().get(id) {
+        return Some(d.clone());
+    }
     inner(&file(id)).and_then(|s| decode(&s))
 }
 
-/// Whether there is one, also when it can't be read now.
-pub fn exists(id: &str) -> bool {
-    file(id).is_file()
-}
-
-/// Saves [d] (an empty one is deleted). While locked with the app lock on it can't be sealed, and storing
-/// it plainly would break the promise: then nothing is written.
-pub fn save(d: &Draft) {
+/// Saves [d] (an empty one is deleted). False when it couldn't be written: it's then only there as long as MailCtrl
+/// stays open, and it's tried again.
+#[must_use]
+pub fn save(d: &Draft) -> bool {
     if d.is_empty() {
         delete(&d.id);
-        return;
+        return true;
     }
     let mut d = d.clone();
     d.updated = crate::mail::now_ms();
-    let Ok(json) = serde_json::to_string(&d) else { return };
-    let text = if !lock::enabled() {
-        json
-    } else if lock::is_open() {
-        match lock::seal(&json) {
-            Some(s) => s,
-            None => return,
-        }
-    } else {
-        return;
-    };
-    if !write_inner(&d.id, &text) {
-        crate::events::emit(crate::events::Event::NotKept);
+    let mut unsaved = UNSAVED.lock().unwrap();
+    if write(&d) {
+        unsaved.remove(&d.id);
+        return true;
     }
+    let first = unsaved.is_empty();
+    unsaved.insert(d.id.clone(), d);
+    drop(unsaved);
+    if first {
+        keep_trying();
+        crate::bg::hold_changed();
+    }
+    false
+}
+
+/// While locked with the app lock on it can't be sealed, and storing it plainly would break the promise: then
+/// nothing is written.
+fn write(d: &Draft) -> bool {
+    let Ok(json) = serde_json::to_string(d) else { return false };
+    let text = if !lock::enabled() { Some(json) } else if lock::is_open() { lock::seal(&json) } else { None };
+    text.is_some_and(|t| write_inner(&d.id, &t))
+}
+
+/// This draft is only there as long as MailCtrl stays open.
+pub fn is_unsaved(id: &str) -> bool {
+    UNSAVED.lock().unwrap().contains_key(id)
+}
+
+pub fn unsaved_ids() -> Vec<String> {
+    UNSAVED.lock().unwrap().keys().cloned().collect()
+}
+
+/// Tries again to write what couldn't be written before. True when nothing is left.
+pub fn retry() -> bool {
+    let mut unsaved = UNSAVED.lock().unwrap();
+    let before = unsaved.len();
+    unsaved.retain(|_, d| !write(d));
+    let left = unsaved.len();
+    drop(unsaved);
+    if left != before {
+        crate::events::emit(crate::events::Event::Later);
+        crate::bg::hold_changed();
+    }
+    left == 0
+}
+
+fn keep_trying() {
+    std::thread::spawn(|| {
+        let mut pause = 2;
+        loop {
+            std::thread::sleep(Duration::from_secs(pause));
+            if retry() {
+                break;
+            }
+            pause = (pause * 2).min(60);
+        }
+    });
 }
 
 pub fn delete(id: &str) {
+    let mut unsaved = UNSAVED.lock().unwrap();
+    unsaved.remove(id);
     let _ = std::fs::remove_file(file(id));
 }
 
@@ -172,6 +226,7 @@ pub fn count() -> usize {
 
 /// False when one couldn't be written, or read for want of the data key.
 fn rewrite(f: impl Fn(&str) -> Option<String>) -> bool {
+    let _g = UNSAVED.lock().unwrap();
     let Ok(rd) = std::fs::read_dir(dir()) else { return true };
     let mut ok = secret::data_key().is_some();
     for e in rd.flatten() {
@@ -199,6 +254,24 @@ pub fn unseal_all() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A draft that can't be written is still there, and isn't written again once it's thrown away.
+    #[test]
+    fn a_draft_that_cannot_be_written_stays() {
+        // (No data key in this test: nothing can be sealed.)
+        if secret::data_key().is_some() {
+            return;
+        }
+        let d = Draft { subject: "plan".into(), ..Default::default() };
+        assert!(!save(&d));
+        assert!(is_unsaved(&d.id) && all().iter().any(|x| x.id == d.id) && !retry());
+        assert_eq!(get(&d.id).map(|x| x.subject).as_deref(), Some("plan"));
+        assert!(!save(&Draft { subject: "plan 2".into(), ..d.clone() }));
+        assert_eq!(all().iter().filter(|x| x.id == d.id).map(|x| x.subject.as_str()).collect::<Vec<_>>(), ["plan 2"]);
+        delete(&d.id);
+        assert!(!is_unsaved(&d.id) && get(&d.id).is_none());
+        assert!(save(&Draft::default()), "an empty one needs nothing");
+    }
 
     #[test]
     fn a_draft_keeps_its_attachments_and_what_was_typed() {

@@ -39,7 +39,14 @@ pub struct OutboxItem {
     pub copy: bool,
     #[serde(default)]
     pub tries: u32,
+    /// How often the server couldn't be reached for it. More than 0: it waits for a connection.
+    #[serde(default)]
+    pub waits: u32,
 }
+
+/// So often it's tried again by itself while the phone is online, with ever longer pauses: about a day. Then you're
+/// told.
+const MAX_WAITS: u32 = 12;
 
 static SENDING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static LOCK: Mutex<()> = Mutex::new(());
@@ -109,10 +116,57 @@ pub fn add_claimed(item: OutboxItem, raw: &[u8]) -> bool {
 }
 
 /// Right before the end of the message goes to the server. From here on, only the server's answer says whether
-/// it was sent.
-pub fn handing_over(id: &str) {
+/// it was sent. False when that couldn't be noted: then it must not go out, as after a restart it would be sent again.
+#[must_use]
+pub fn handing_over(id: &str) -> bool {
     let _g = LOCK.lock().unwrap();
-    update(|v| v.iter_mut().filter(|x| x.id == id).for_each(|x| x.handed = true));
+    let mut there = false;
+    update(|v| {
+        v.iter_mut().filter(|x| x.id == id).for_each(|x| {
+            x.handed = true;
+            there = true;
+        })
+    }) && there
+}
+
+/// After [begin]: the server couldn't be reached, so it certainly wasn't sent and goes out by itself later. [online]:
+/// the phone had a network, so it counts as a try. False when it was tried often enough: nothing was done then.
+pub fn wait(id: &str, online: bool) -> bool {
+    let _g = LOCK.lock().unwrap();
+    let mut on = true;
+    update(|v| {
+        if let Some(x) = v.iter_mut().find(|x| x.id == id) {
+            if online && x.waits >= MAX_WAITS {
+                on = false;
+                return;
+            }
+            x.waits = if online { x.waits + 1 } else { x.waits.max(1) };
+            x.send_at = crate::mail::now_ms() + pause(x.waits);
+            x.error = None;
+            x.handed = false;
+        }
+    });
+    if on {
+        if let Some(s) = SENDING.lock().unwrap().as_mut() {
+            s.remove(id);
+        }
+    }
+    on
+}
+
+/// 1, 2, 4… minutes, five hours at most.
+fn pause(waits: u32) -> i64 {
+    60_000 * (1i64 << (waits.max(1) - 1).min(9)).min(300)
+}
+
+/// The network changed: what waits for a connection is tried now.
+pub fn try_now() {
+    let _g = LOCK.lock().unwrap();
+    let now = crate::mail::now_ms();
+    let due = |x: &OutboxItem| x.waits > 0 && x.error.is_none() && x.send_at > now;
+    if all().is_ok_and(|v| v.iter().any(due)) {
+        update(|v| v.iter_mut().filter(|x| due(x)).for_each(|x| x.send_at = now));
+    }
 }
 
 /// It was sent, but the copy for Sent wasn't saved: that is tried again later, with [raw] as it went out.
@@ -153,22 +207,26 @@ pub fn begin(id: &str) -> Option<(OutboxItem, Option<Vec<u8>>)> {
     Some((item, raw))
 }
 
-/// After [begin]: [sent] removes the message; otherwise it stays, with [error] when there is one.
-pub fn finish(id: &str, sent: bool, error: Option<String>) {
+/// After [begin]: [sent] removes the message; otherwise it stays, with [error] when there is one. False when that
+/// couldn't be written: then the message is still there, as it was.
+pub fn finish(id: &str, sent: bool, error: Option<String>) -> bool {
     let _g = LOCK.lock().unwrap();
     if let Some(s) = SENDING.lock().unwrap().as_mut() {
         s.remove(id);
     }
     if sent {
-        update(|v| v.retain(|x| x.id != id));
-        let _ = std::fs::remove_file(msg_file(id));
+        let ok = update(|v| v.retain(|x| x.id != id));
+        if ok {
+            let _ = std::fs::remove_file(msg_file(id));
+        }
+        ok
     } else {
         update(|v| {
             if let Some(x) = v.iter_mut().find(|x| x.id == id) {
                 x.error = error;
                 x.handed = false;
             }
-        });
+        })
     }
 }
 
@@ -178,6 +236,7 @@ pub fn reschedule(id: &str, send_at: i64) {
     update(|v| {
         if let Some(x) = v.iter_mut().find(|x| x.id == id) {
             x.send_at = send_at;
+            x.waits = 0;
             x.error = None;
             x.handed = false;
         }
@@ -340,4 +399,14 @@ pub fn presets() -> Vec<(Preset, i64)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn it_waits_longer_each_time() {
+        let minutes: Vec<i64> = (1..=super::MAX_WAITS).map(|n| super::pause(n) / 60_000).collect();
+        assert_eq!(minutes, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300, 300]);
+        assert_eq!(super::pause(0), 60_000);
+    }
 }

@@ -8,6 +8,11 @@ use super::net::{self, Conn, Wire};
 use super::{MailError, Security, ServerConfig, auth_error};
 use crate::i18n::{f, t};
 
+/// A server that doesn't do TLS the way it's set won't do it later either: said, rather than tried again.
+fn refused(e: MailError) -> MailError {
+    if e == net::tls_error() { MailError::other(e.message()) } else { e }
+}
+
 pub struct Smtp {
     conn: Conn,
     ext: Vec<String>,
@@ -23,7 +28,7 @@ impl Smtp {
     pub async fn connect(cfg: &ServerConfig, pinned: &[String], password: &str) -> Result<Smtp, MailError> {
         let tcp = net::tcp(&cfg.host, cfg.port).await?;
         let wire = match cfg.security {
-            Security::Ssl => Wire::Tls(net::tls(tcp, &cfg.host, pinned).await?),
+            Security::Ssl => Wire::Tls(net::tls(tcp, &cfg.host, pinned).await.map_err(refused)?),
             _ => Wire::Plain(tcp),
         };
         let mut s = Smtp { conn: Conn::new(wire, Duration::from_secs(30)), ext: vec![] };
@@ -34,13 +39,13 @@ impl Smtp {
         s.ehlo().await?;
         if cfg.security == Security::StartTls {
             if !s.has("STARTTLS") {
-                return Err(MailError::Net { msg: t("The server doesn't offer STARTTLS. Pick SSL/TLS or another port.").into(), never_connected: false });
+                return Err(MailError::other(t("The server doesn't offer STARTTLS. Pick SSL/TLS or another port.")));
             }
             let r = s.cmd("STARTTLS").await?;
             if r.code != 220 {
-                return Err(MailError::Net { msg: t("The server doesn't offer STARTTLS. Pick SSL/TLS or another port.").into(), never_connected: false });
+                return Err(MailError::other(t("The server doesn't offer STARTTLS. Pick SSL/TLS or another port.")));
             }
-            s.conn.upgrade(&cfg.host, pinned).await?;
+            s.conn.upgrade(&cfg.host, pinned).await.map_err(refused)?;
             s.ehlo().await?;
         }
         s.login(&cfg.username, password).await?;
@@ -130,10 +135,13 @@ impl Smtp {
     /// Sends [data] (CRLF line ends) from [from] to [to]. A refusal is reported with what the server said. A
     /// message only counts once the line that ends it is there: a connection that breaks before that is safe to
     /// try again ([MailError::never_connected]), one that breaks after it is [MailError::MaybeSent].
-    /// [handing_over] is called right before that line goes out.
-    pub async fn send(&mut self, from: &str, to: &[String], data: &[u8], handing_over: impl FnOnce()) -> Result<(), MailError> {
+    /// [handing_over] is called right before that line goes out; when it says false, it doesn't go out.
+    pub async fn send(&mut self, from: &str, to: &[String], data: &[u8], handing_over: impl FnOnce() -> bool) -> Result<(), MailError> {
         self.send_text(from, to, data).await.map_err(MailError::not_sent)?;
-        handing_over();
+        if !handing_over() {
+            // Closed without that line, the server drops what it has.
+            return Err(MailError::other(t("MailCtrl couldn't write to this phone's storage, so it stopped before the message went out")));
+        }
         let r = async {
             self.conn.send(b".\r\n").await?;
             self.reply().await
@@ -196,7 +204,7 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     /// A stand-in server that takes everything; returns the commands it got.
-    async fn talk(offers: &'static str, to: &str) -> (Result<(), MailError>, Vec<String>) {
+    async fn talk(offers: &'static str, to: &str, noted: bool) -> (Result<(), MailError>, Vec<String>) {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
         let server = tokio::spawn(async move {
@@ -221,7 +229,7 @@ mod tests {
         });
         let cfg = ServerConfig { host: "127.0.0.1".into(), port, security: Security::None, username: "a".into() };
         let mut s = Smtp::connect(&cfg, &[], "b").await.unwrap();
-        let r = s.send("alice@example.org", &[to.to_string()], b"Subject: x\r\n\r\nhi\r\n", || ()).await;
+        let r = s.send("alice@example.org", &[to.to_string()], b"Subject: x\r\n\r\nhi\r\n", || noted).await;
         s.quit().await;
         (r, server.await.unwrap())
     }
@@ -230,16 +238,19 @@ mod tests {
     fn letters_beyond_ascii_only_when_offered() {
         crate::rt::rt().block_on(async {
             let mail = |v: &[String]| v.iter().find(|c| c.starts_with("MAIL")).cloned();
-            let (r, got) = talk("250-SMTPUTF8\r\n", "jürgen@example.org").await;
+            let (r, got) = talk("250-SMTPUTF8\r\n", "jürgen@example.org", true).await;
             assert!(r.is_ok());
             assert!(mail(&got).unwrap().ends_with(" SMTPUTF8"), "{got:?}");
             // An ordinary address doesn't ask for it.
-            let (r, got) = talk("250-SMTPUTF8\r\n", "bob@example.org").await;
+            let (r, got) = talk("250-SMTPUTF8\r\n", "bob@example.org", true).await;
             assert!(r.is_ok() && !mail(&got).unwrap().contains("SMTPUTF8"), "{got:?}");
             // Not offered: said so, and nothing was sent.
-            let (r, got) = talk("", "jürgen@example.org").await;
+            let (r, got) = talk("", "jürgen@example.org", true).await;
             assert!(matches!(&r, Err(MailError::Other(m)) if m.contains("jürgen@example.org")), "{r:?}");
             assert!(mail(&got).is_none(), "{got:?}");
+            // It can't be noted that it's being handed over: the line that ends it never goes out.
+            let (r, got) = talk("", "bob@example.org", false).await;
+            assert!(matches!(&r, Err(MailError::Other(_))) && got.iter().any(|c| c == "DATA") && !got.iter().any(|c| c == "."), "{r:?} {got:?}");
         });
     }
 }

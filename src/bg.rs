@@ -116,15 +116,27 @@ fn waiting() -> bool {
     later::all().is_ok_and(|v| !v.is_empty()) || !crate::data::pending::all().is_empty() || !later::snoozed().is_empty()
 }
 
+/// [update_hold], from any thread.
+pub fn hold_changed() {
+    glib::idle_add_once(update_hold);
+}
+
+/// The phone has a network.
+pub fn online() -> bool {
+    gio::NetworkMonitor::default().is_network_available()
+}
+
 pub fn update_hold() {
     let want = wanted();
+    // A draft that couldn't be written is gone when MailCtrl ends.
+    let hold = want || !crate::data::drafts::unsaved_ids().is_empty();
     APP.with(|a| {
         let Some(app) = a.borrow().clone() else { return };
         HOLD.with(|h| {
             let mut h = h.borrow_mut();
-            if want && h.is_none() {
+            if hold && h.is_none() {
                 *h = Some(app.hold());
-            } else if !want {
+            } else if !hold {
                 *h = None;
             }
         });
@@ -196,6 +208,7 @@ pub fn start(app: &adw::Application) {
             client::close_all();
             restart_idle();
             CATCH_UP.set((0, 0));
+            later::try_now();
             outbox_changed();
             let _ = &app2;
         });
@@ -533,18 +546,22 @@ pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
                 Err(_) => {
                     later::keep_for_copy(id, &raw);
                 }
-                Ok(_) => later::finish(id, true, None),
+                Ok(_) => {
+                    later::finish(id, true, None);
+                }
             },
             Some(raw) => {
                 later::keep_for_copy(id, &raw);
             }
-            None => later::finish(id, true, None),
+            None => {
+                later::finish(id, true, None);
+            }
         }
         return None;
     }
     if item.handed && item.error.is_none() {
         // MailCtrl ended (or the phone went off) while the server was taking it.
-        let reason = t("MailCtrl was stopped while this was being sent. Check your Sent folder before you send it again.").to_string();
+        let reason = t("MailCtrl was stopped while this was being sent, so it may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.").to_string();
         later::finish(id, false, Some(reason.clone()));
         return accounts::get(&item.account_id).map(|a| (a, item.draft.subject.clone(), reason));
     }
@@ -572,10 +589,7 @@ pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
                 String::new()
             }
             // Only when it can't have been handed over is another try certain not to send it twice.
-            Err(e) if e.never_connected() => {
-                retry = true;
-                t("Waiting for a connection; it goes out as soon as the phone is online").into()
-            }
+            Err(e) if e.never_connected() && later::wait(id, online()) => return None,
             Err(e) => e.message(),
         },
     };
@@ -585,12 +599,16 @@ pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
         later::reschedule(id, now_ms() + 60_000);
         return None;
     }
-    later::finish(id, false, Some(reason.clone()));
+    if !later::finish(id, false, Some(reason.clone())) {
+        // Not noted, so it's tried again.
+        return None;
+    }
     account.map(|a| (a, item.draft.subject.clone(), reason))
 }
 
 /// Messages that waited while the passwords were sealed go out once MailCtrl is unlocked.
 pub fn unlocked() {
+    crate::data::drafts::retry();
     let locked = t("Waiting until you unlock MailCtrl: the password is sealed with the app PIN.");
     let now = now_ms();
     for i in later::items().unwrap_or_default() {
