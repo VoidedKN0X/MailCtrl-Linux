@@ -160,6 +160,7 @@ pub fn hide(win: &adw::ApplicationWindow) {
     if !c.locked.replace(false) {
         return;
     }
+    keep_cursors();
     // A question of the lock that nobody answered ("Forgot PIN?", then the fingerprint): it goes.
     for d in c.own.take() {
         d.force_close();
@@ -191,6 +192,26 @@ pub fn hide(win: &adw::ApplicationWindow) {
         }
     }
     c.focus.set(gtk::Widget::NONE);
+}
+
+/// For 2 s a text field that gets the focus keeps its cursor and selection; normally GTK selects all its
+/// text then, and the next key would erase it.
+fn keep_cursors() {
+    thread_local! {
+        /// GTK's setting as it was, and how many unlockings are still in their 2 s.
+        static BEFORE: Cell<(bool, u32)> = const { Cell::new((true, 0)) };
+    }
+    let Some(s) = gtk::Settings::default() else { return };
+    let (before, n) = BEFORE.get();
+    BEFORE.set((if n == 0 { s.is_gtk_entry_select_on_focus() } else { before }, n + 1));
+    s.set_gtk_entry_select_on_focus(false);
+    glib::timeout_add_local_once(std::time::Duration::from_secs(2), move || {
+        let (before, n) = BEFORE.get();
+        BEFORE.set((before, n - 1));
+        if n == 1 {
+            s.set_gtk_entry_select_on_focus(before);
+        }
+    });
 }
 
 /// For the lock's own questions: a dialog or window that `f` opens shows, also while locked.

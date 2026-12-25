@@ -52,12 +52,28 @@ pub fn add(c: Change) -> bool {
     if c.validity == 0 {
         return false;
     }
-    if !v.contains(&c) {
-        v.push(c);
-    }
+    after(&mut v, c);
     let n = v.len().saturating_sub(MAX);
     v.drain(..n);
     file().write(&v)
+}
+
+/// [c] is done after what is in [v]. Of what undoes or repeats each other (flagged and not, read and unread, moved
+/// and deleted) only the last counts, for each message.
+fn after(v: &mut Vec<Change>, c: Change) {
+    let now: HashSet<u32> = c.uids.iter().copied().collect();
+    for x in v.iter_mut().filter(|x| x.account == c.account && x.folder == c.folder && x.validity == c.validity) {
+        let same = match (&x.what, &c.what) {
+            (What::Flag { flag: a, .. }, What::Flag { flag: b, .. }) => a == b,
+            (What::Flag { .. }, _) | (_, What::Flag { .. }) => false,
+            _ => true,
+        };
+        if same {
+            x.uids.retain(|u| !now.contains(u));
+        }
+    }
+    v.retain(|x| !x.uids.is_empty());
+    v.push(c);
 }
 
 pub fn done(c: &Change) {
@@ -82,4 +98,74 @@ pub fn forget_account(account: &str) {
 /// The messages of a folder that are gone from it once the changes are done.
 pub fn leaving(account: &str, folder: &str) -> HashSet<u32> {
     of(account).into_iter().filter(|c| c.folder == folder && !matches!(c.what, What::Flag { .. })).flat_map(|c| c.uids).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn change(uids: &[u32], what: What) -> Change {
+        Change { account: "a".into(), folder: "INBOX".into(), validity: 1, uids: uids.to_vec(), what }
+    }
+
+    fn flag(uids: &[u32], name: &str, on: bool) -> Change {
+        change(uids, What::Flag { flag: name.into(), on })
+    }
+
+    fn listed(all: impl IntoIterator<Item = Change>) -> Vec<Change> {
+        let mut v = vec![];
+        all.into_iter().for_each(|c| after(&mut v, c));
+        v
+    }
+
+    /// The flags on the server once all of [v] is done, one after the other.
+    fn flags(v: &[Change]) -> BTreeMap<u32, BTreeSet<String>> {
+        let mut m: BTreeMap<u32, BTreeSet<String>> = BTreeMap::new();
+        for c in v {
+            let What::Flag { flag, on } = &c.what else { continue };
+            for u in &c.uids {
+                let f = m.entry(*u).or_default();
+                if *on { f.insert(flag.clone()) } else { f.remove(flag) };
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn the_last_of_opposite_changes_counts() {
+        for name in ["\\Flagged", "\\Seen"] {
+            for n in 1..7 {
+                for first in [true, false] {
+                    let last = if n % 2 == 1 { first } else { !first };
+                    let v = listed((0..n).map(|i| flag(&[5], name, (i % 2 == 0) == first)));
+                    assert_eq!(flags(&v)[&5].contains(name), last, "{name}, {n} times, {first} first");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_for_the_messages_it_is_about() {
+        let v = listed([flag(&[1, 2, 3], "\\Seen", true), flag(&[2], "\\Seen", false), flag(&[2], "\\Flagged", true), flag(&[1, 2], "\\Seen", true), flag(&[3], "\\Seen", false)]);
+        let f = flags(&v);
+        assert!(f[&1].contains("\\Seen") && f[&2].contains("\\Seen") && f[&2].contains("\\Flagged") && !f[&3].contains("\\Seen"));
+        // The same number in another folder, account or numbering is another message.
+        for other in [Change { folder: "Work".into(), ..flag(&[5], "\\Seen", false) }, Change { account: "b".into(), ..flag(&[5], "\\Seen", false) }, Change { validity: 2, ..flag(&[5], "\\Seen", false) }] {
+            let one = flag(&[5], "\\Seen", true);
+            assert_eq!(listed([one.clone(), other.clone()]), [one, other]);
+        }
+    }
+
+    /// A message moved twice before the server heard of it goes where it was moved last, whatever was marked before.
+    #[test]
+    fn the_last_move_counts() {
+        let to = |t: &str| change(&[5], What::Move { target: t.into() });
+        let (read, unread, delete) = (flag(&[5], "\\Seen", true), flag(&[5], "\\Seen", false), change(&[5], What::Delete));
+        assert_eq!(listed([read.clone(), to("Work")]), [read.clone(), to("Work")]);
+        assert_eq!(listed([read, unread.clone(), to("Work"), to("Archive"), to("Work")]), [unread, to("Work")]);
+        assert_eq!(listed([to("Work"), delete.clone()]), [delete.clone()]);
+        assert_eq!(listed([delete, to("Work")]), [to("Work")]);
+        assert_eq!(listed([change(&[5, 6], What::Move { target: "Work".into() }), to("Archive")]), [change(&[6], What::Move { target: "Work".into() }), to("Archive")]);
+    }
 }

@@ -74,16 +74,25 @@ async fn get_or_make(ask: impl AsyncFn(Secret) -> Result<Option<Vec<u8>>, ()>) -
 async fn init() -> bool {
     let Ok((key, new)) = get_or_make(async |what| guard::keyring(crate::app_id(), DATA, what).await).await else { return false };
     if new {
-        // Files made with an earlier key can't be read any more. They're put aside, not deleted.
-        let dir = crate::data::data_dir().join("sealed");
-        if dir.is_dir() {
-            let aside = crate::data::data_dir().join("sealed-unreadable");
-            let _ = std::fs::remove_dir_all(&aside);
-            let _ = std::fs::rename(&dir, &aside);
-        }
+        // Files made with an earlier key can't be read any more. They're put aside, never deleted.
+        put_aside(&crate::data::data_dir());
     }
     *DATA_KEY.lock().unwrap() = Some(key);
     true
+}
+
+/// Everything sealed in [data] gets out of the way of what is made with a new key, under a name of its own: what was
+/// put aside before may hold the only copy of a waiting message.
+fn put_aside(data: &Path) {
+    let dir = data.join("sealed");
+    if !dir.is_dir() {
+        return;
+    }
+    let free = |p: &PathBuf| std::fs::symlink_metadata(p).is_err();
+    let names = std::iter::once("sealed-unreadable".to_string()).chain((2..).map(|n| format!("sealed-unreadable-{n}")));
+    if let Some(aside) = names.map(|n| data.join(n)).find(free) {
+        let _ = std::fs::rename(&dir, &aside);
+    }
 }
 
 /// The start of MailCtrl is still waiting for the data key.
@@ -249,5 +258,30 @@ mod keyring_tests {
             let k = Fake::new(None, &[true, true, false]);
             assert_eq!(get_or_make(async |w| k.ask(w)).await, Err(()));
         });
+    }
+}
+
+#[cfg(test)]
+mod aside_tests {
+    use super::*;
+
+    /// A key that is lost again and again: what was put aside before is never touched.
+    #[test]
+    fn what_was_put_aside_stays() {
+        let d = std::env::temp_dir().join(format!("mailctrl-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        put_aside(&d);
+        assert!(!d.exists(), "nothing there, nothing made");
+        for n in 0..4 {
+            let msg = d.join("sealed/outbox").join("w-1.msg");
+            std::fs::create_dir_all(msg.parent().unwrap()).unwrap();
+            std::fs::write(&msg, format!("waiting {n}")).unwrap();
+            put_aside(&d);
+            assert!(!d.join("sealed").exists());
+        }
+        let mut kept: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| std::fs::read_to_string(e.path().join("outbox/w-1.msg")).unwrap()).collect();
+        kept.sort();
+        assert_eq!(kept, ["waiting 0", "waiting 1", "waiting 2", "waiting 3"]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
