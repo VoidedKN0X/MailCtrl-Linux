@@ -323,7 +323,10 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         }
         c.list.set_account_names(selected.is_none() && all.len() > 1);
         c.list.has_more.set(ids.iter().any(|id| c.has_more.borrow().get(id) != Some(&false)));
-        c.list.set_closed(ids.iter().any(|id| cache::is_closed(id, INBOX)));
+        let closed = ids.iter().any(|id| cache::is_closed(id, INBOX));
+        // "0 unread" wouldn't be true.
+        c.hero.root.set_visible(!(closed && headers.is_empty()));
+        c.list.set_closed(closed);
         c.list.set_known(c.problems_box.first_child().is_none());
         c.list.set_headers(headers);
     }
