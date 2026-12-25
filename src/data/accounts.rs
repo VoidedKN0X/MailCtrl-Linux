@@ -4,11 +4,13 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use crate::mail::{Security, ServerConfig};
 
+use super::intact::{self, State};
 use super::secret;
 
 /// Another address (and name) you can send from with the same account.
@@ -320,24 +322,63 @@ pub fn smtp_port(security: Security, current: u16) -> u16 {
 
 // ------------------------------------------------------------------ the list
 
-fn path() -> std::path::PathBuf {
+pub fn path() -> std::path::PathBuf {
     super::config_dir().join("accounts.json")
 }
 
 static LIST: Mutex<Option<Vec<Account>>> = Mutex::new(None);
 
+/// The list is there, but can't be read in this run: that there are no accounts isn't known then.
+static UNREADABLE: AtomicBool = AtomicBool::new(false);
+
+pub fn unreadable() -> bool {
+    with(|_| ());
+    UNREADABLE.load(Ordering::SeqCst)
+}
+
 fn with<T>(f: impl FnOnce(&mut Vec<Account>) -> T) -> T {
     let mut g = LIST.lock().unwrap();
     if g.is_none() {
-        *g = Some(std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+        let (list, state) = read_in(&path());
+        UNREADABLE.store(state == State::Untouchable, Ordering::SeqCst);
+        if state == State::Damaged {
+            // (The file as it was is kept.) What a row got anew, like its id, stays the same from now on.
+            persist(&list);
+        }
+        *g = Some(list);
     }
     f(g.as_mut().unwrap())
 }
 
-fn persist(list: &[Account]) {
-    if let Ok(j) = serde_json::to_vec_pretty(list) {
-        let _ = secret::write_atomic(&path(), &j);
+fn read_in(path: &std::path::Path) -> (Vec<Account>, State) {
+    let (mut list, state) = intact::load_checked::<Vec<Account>>(path);
+    if state.suspect() {
+        // What is left of a damaged row without its address or its servers is no account.
+        list.retain(|a| !a.email.is_empty() && [&a.imap, &a.smtp].iter().all(|s| !s.host.is_empty() && s.port != 0));
     }
+    (list, state)
+}
+
+fn persist(list: &[Account]) -> bool {
+    serde_json::to_vec_pretty(list).is_ok_and(|j| intact::write(&path(), &j).is_ok())
+}
+
+/// On the disk first; false when that isn't possible: nothing changed then.
+fn change(f: impl FnOnce(&mut Vec<Account>)) -> bool {
+    let ok = with(|l| {
+        let mut new = l.clone();
+        f(&mut new);
+        if new == *l {
+            return true;
+        }
+        let ok = persist(&new);
+        if ok {
+            *l = new;
+        }
+        ok
+    });
+    crate::bg::accounts_changed();
+    ok
 }
 
 pub fn all() -> Vec<Account> {
@@ -348,36 +389,38 @@ pub fn get(id: &str) -> Option<Account> {
     with(|l| l.iter().find(|a| a.id == id).cloned())
 }
 
-/// Adds [a], or replaces the account with the same id.
-pub fn put(a: Account) {
-    with(|l| {
-        if let Some(x) = l.iter_mut().find(|x| x.id == a.id) {
-            *x = a;
-        } else {
-            l.push(a);
-        }
-        persist(l);
-    });
-    crate::bg::accounts_changed();
+/// Adds [a], or replaces the account with the same id. False when it couldn't be saved.
+#[must_use]
+pub fn put(a: Account) -> bool {
+    change(|l| match l.iter_mut().find(|x| x.id == a.id) {
+        Some(x) => *x = a,
+        None => l.push(a),
+    })
 }
 
+/// [remember], for something you chose: said when it couldn't be saved.
 pub fn update(id: &str, f: impl FnOnce(&mut Account)) {
-    with(|l| {
+    if !remember(id, f) {
+        crate::events::emit(crate::events::Event::NotSaved);
+    }
+}
+
+pub fn remember(id: &str, f: impl FnOnce(&mut Account)) -> bool {
+    change(|l| {
         if let Some(x) = l.iter_mut().find(|x| x.id == id) {
             f(x);
         }
-        persist(l);
-    });
-    crate::bg::accounts_changed();
+    })
 }
 
-pub fn remove(id: &str) {
-    with(|l| {
-        l.retain(|a| a.id != id);
-        persist(l);
-    });
-    forget_cached(id);
-    crate::bg::accounts_changed();
+/// False when it is still there: it couldn't be saved.
+#[must_use]
+pub fn remove(id: &str) -> bool {
+    let ok = change(|l| l.retain(|a| a.id != id));
+    if ok {
+        forget_cached(id);
+    }
+    ok
 }
 
 // ------------------------------------------------------------------ passwords
@@ -411,7 +454,7 @@ pub fn forget_secrets() {
 /// are off (background checks need the password while MailCtrl is locked).
 pub fn seal_policy() -> bool {
     let p = super::prefs::load();
-    p.app_lock && !p.notify_enabled
+    super::lock::enabled() && (!p.notify_enabled || super::prefs::unreadable())
 }
 
 /// What's stored for the account: the password, or the password sealed with the vault ("vault1:...").
@@ -467,6 +510,10 @@ pub async fn any_sealed() -> bool {
 /// Seals or unseals every password to match the policy (needs the vault open). False when the keyring
 /// didn't answer for one of them: that one is as it was.
 pub async fn apply_sealing(seal: bool) -> bool {
+    if unreadable() {
+        // Which passwords there are isn't known: one may be sealed.
+        return false;
+    }
     let mut ok = true;
     for a in all() {
         let s = match stored_secret(&a.id).await {
@@ -481,6 +528,8 @@ pub async fn apply_sealing(seal: bool) -> bool {
         let new = if seal && !sealed {
             super::lock::seal(&s)
         } else if !seal && sealed {
+            // (With the key there it was sealed with another PIN: no use with or without the lock.)
+            ok &= super::lock::is_open();
             super::lock::open(&s)
         } else {
             None
@@ -511,5 +560,31 @@ mod private_host_tests {
         assert_eq!(refused_unencrypted(&a, Some(&a.clone())), None);
         a.imap = server("10.0.0.5", Security::None);
         assert_eq!(refused_unencrypted(&a, None), None);
+    }
+}
+
+#[cfg(test)]
+mod damaged_tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_row_costs_only_itself() {
+        let d = std::env::temp_dir().join(format!("mailctrl-accounts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("accounts.json");
+        let server = |h: &str| ServerConfig { host: h.into(), port: 993, security: Security::Ssl, username: "alice".into() };
+        let one = |id: &str| Account { id: id.into(), email: format!("{id}@example.org"), imap: server("imap.example.org"), smtp: server("smtp.example.org"), ..Default::default() };
+        let mut v = serde_json::to_value([one("a"), one("b"), one("c"), one("d")]).unwrap();
+        v[1]["imap"]["host"] = 7.into();
+        v[2]["color"] = "blue".into();
+        v[3]["smtp"] = serde_json::Value::Null;
+        std::fs::write(&p, v.to_string()).unwrap();
+        let (l, s) = read_in(&p);
+        assert_eq!(s, State::Damaged);
+        assert_eq!(l, [one("a"), one("c")], "without its server a row is no account");
+        assert!(!intact::complete(&p), "the file as it was is kept");
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(read_in(&p), (vec![], State::Missing));
     }
 }

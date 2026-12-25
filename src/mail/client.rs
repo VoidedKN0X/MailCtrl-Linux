@@ -298,7 +298,8 @@ pub async fn folders(account_id: &str) -> Result<Vec<FolderInfo>, MailError> {
     if let Some(a) = accounts::get(account_id) {
         let updated = with_roles(a.clone(), &list);
         if updated != a {
-            accounts::update(account_id, |x| *x = with_roles(x.clone(), &list));
+            // (Only remembered: found again the next time when it can't be saved.)
+            accounts::remember(account_id, |x| *x = with_roles(x.clone(), &list));
         }
     }
     Ok(list)
@@ -463,8 +464,9 @@ async fn newest(account: &str, folder: &str, imap: &mut Imap, count: u32) -> Res
 }
 
 /// Brings a folder's list up to date: only what changed is downloaded. The first time, or when the server
-/// renumbered the folder, it starts over with the newest [count].
-pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, count: u32) -> Result<FolderSync, MailError> {
+/// renumbered the folder, it starts over with the newest [count]. [no_key]: what is known couldn't be read, so no copy
+/// kept on the phone is removed because of it.
+pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, count: u32, no_key: bool) -> Result<FolderSync, MailError> {
     let r = crate::with_imap!(account_id, Lane::Sync, |_, imap| {
         let validity = imap.select_now(folder, false).await?.uid_validity;
         let known = known.clone();
@@ -508,7 +510,7 @@ pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, cou
             has_more: false,
         })
     })?;
-    kept_sync(account_id, folder, &r);
+    kept_sync(account_id, folder, &r, no_key);
     Ok(r)
 }
 
@@ -675,7 +677,7 @@ fn kept_flag(a: &str, f: &str, uids: &[u32], flag: &str, value: bool) {
     });
 }
 
-fn kept_sync(account: &str, folder: &str, s: &FolderSync) {
+fn kept_sync(account: &str, folder: &str, s: &FolderSync, no_key: bool) {
     if s.reset {
         let prefix = format!("{account}|{folder}|");
         mem(|m| {
@@ -686,7 +688,9 @@ fn kept_sync(account: &str, folder: &str, s: &FolderSync) {
                 m.raws.remove(&k);
             }
         });
-        super::store::clear_folder(account, folder);
+        if !no_key {
+            super::store::clear_folder(account, folder);
+        }
         return;
     }
     forget_memory(account, folder, &s.removed);

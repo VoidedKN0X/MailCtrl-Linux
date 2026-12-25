@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::data::{guard, lock, prefs, secret};
 
+/// The lock's own files (intact.rs): they go last.
+const KEEP: [&str; 5] = ["lock.json", "lock.json.copy", "lock.json.tries", "lock.json.writer", "reset-started"];
 /// The last try left something behind (the lock screen says so).
 static FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -74,10 +76,17 @@ pub fn finish() {
         FAILED.store(true, Ordering::SeqCst);
         return;
     }
+    super::forget_unreadable();
     prefs::save(&prefs::Prefs::default());
     test_kill("unlocked");
     let _ = std::fs::remove_file(marker());
     sync_dir(&super::data_dir());
+}
+
+/// Deletes [file]. True when it isn't there any more.
+pub(super) fn gone(file: &Path) -> bool {
+    let _ = std::fs::remove_file(file);
+    file.symlink_metadata().is_err()
 }
 
 /// Deletes what is in [dir] except [keep]. True when nothing else is left.
@@ -102,7 +111,7 @@ fn empty(dir: &Path, keep: &[&str]) -> bool {
 async fn erase() -> bool {
     // Without the data key nothing in the sealed files can be read, even from a copy of the disk.
     let keys = secret::kr_erase("data-key").await & secret::kr_erase("password").await;
-    let files = empty(&super::data_dir(), &["lock.json", "reset-started"]) & empty(&super::cache_dir(), &[]) & empty(&super::config_dir(), &["settings.json"]);
+    let files = empty(&super::data_dir(), &KEEP) & empty(&super::cache_dir(), &[]) & empty(&super::config_dir(), &["settings.json"]);
     keys && files
 }
 

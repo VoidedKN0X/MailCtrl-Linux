@@ -20,6 +20,14 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::SeqCst)
 }
 
+/// At the start. Copies from before "Keep messages" was turned off go, unless it may only be off because the settings
+/// couldn't be read.
+pub fn start(on: bool) {
+    if on || crate::intact::complete(&crate::data::prefs::path()) {
+        set_enabled(on);
+    }
+}
+
 /// "Keep messages on this phone": turning it off removes every copy at once.
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::SeqCst);

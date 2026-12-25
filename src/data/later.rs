@@ -92,7 +92,7 @@ pub fn add(item: OutboxItem, raw: &[u8]) -> bool {
         return false;
     }
     let Some(sealed) = secret::seal(MSG_LABEL, raw) else { return false };
-    if secret::write_atomic(&msg_file(&item.id), &sealed).is_err() {
+    if super::intact::write(&msg_file(&item.id), &sealed).is_err() {
         return false;
     }
     let id = item.id.clone();
@@ -175,7 +175,7 @@ pub fn keep_for_copy(id: &str, raw: &[u8]) -> bool {
     if let Some(s) = SENDING.lock().unwrap().as_mut() {
         s.remove(id);
     }
-    let kept = secret::seal(MSG_LABEL, raw).is_some_and(|b| secret::write_atomic(&msg_file(id), &b).is_ok());
+    let kept = secret::seal(MSG_LABEL, raw).is_some_and(|b| super::intact::write(&msg_file(id), &b).is_ok());
     let mut more = false;
     update(|v| {
         if let Some(x) = v.iter_mut().find(|x| x.id == id) {

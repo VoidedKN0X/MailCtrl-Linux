@@ -21,6 +21,7 @@ pub mod setup;
 pub mod sheet;
 pub mod smime;
 pub mod when;
+pub mod unreadable;
 pub mod widgets;
 pub mod window;
 pub mod you;

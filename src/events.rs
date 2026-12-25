@@ -27,6 +27,8 @@ pub enum Event {
     Refused,
     /// Something couldn't be kept, as the keyring hasn't given the key for it.
     NotKept,
+    /// Something you changed couldn't be written on this phone, and is as it was.
+    NotSaved,
     /// A message is held for the Undo seconds (or not any more).
     Undo,
 }

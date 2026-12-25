@@ -238,6 +238,28 @@ impl Window {
         crate::rt::rt().spawn(crate::mail::client::warm_up(ids));
         self.run_pending();
         crate::events::emit(crate::events::Event::Later);
+        self.tell_unreadable();
+    }
+
+    /// Says once what of MailCtrl's own files couldn't be read.
+    fn tell_unreadable(&self) {
+        // (Not behind the lock: unlocking calls this again.)
+        if lock::is_locked() || crate::ui::cover::shown(&self.0.win) {
+            return;
+        }
+        let sealed = |name: &str| crate::data::sealed_dir().join(format!("{name}.bin"));
+        crate::ui::unreadable::tell(&self.0.win, &[
+            (accounts::path(), t("Accounts: some may be missing, or have lost a setting. Your mail is still on the server. Add them again.")),
+            (sealed("pgp_keys"), t("OpenPGP keys: some may be missing. Import them again to read mail that was encrypted to them.")),
+            (sealed("smime_certs"), t("S/MIME certificates: some may be missing. Import them again to read mail that was encrypted to them.")),
+            (sealed("outbox"), t("Messages waiting to be sent: some may be missing, and aren't sent by themselves.")),
+            (sealed("pending"), t("What you did to mail without a connection: some of it may not reach your mail server. Look at those folders again.")),
+            (sealed("snoozed"), t("Snoozed messages: some are back in their list already.")),
+            (sealed("picture_senders"), t("Senders whose pictures always load: some may be missing.")),
+            (sealed("mailed_addresses"), t("Addresses you mailed: some may not be suggested any more.")),
+            (crate::data::prefs::path(), t("Settings: what couldn't be read is set to the careful side. Notifications name nobody, pictures stay blocked, a swipe does nothing, and no copies of messages are added. Check them.")),
+            (lock::lost_file(), t("App lock: what it saved was damaged, so the lock is off now. Set a PIN again.")),
+        ]);
     }
 
     /// A notification, a mailto: link or the "Write" shortcut: opened once MailCtrl is unlocked.
@@ -279,6 +301,9 @@ impl Window {
             }
             if matches!(e, crate::events::Event::NotKept) {
                 w.toast_long(t("This phone's keyring isn't answering, so nothing could be kept on this phone. MailCtrl keeps asking."));
+            }
+            if matches!(e, crate::events::Event::NotSaved) {
+                w.toast_long(t("This couldn't be saved on this phone, so nothing changed. Is its storage full?"));
             }
             if matches!(e, crate::events::Event::Refused) {
                 w.toast_long(t("Your mail server refused something you did without a connection. The list shows what is on the server."));

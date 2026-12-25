@@ -17,6 +17,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use rand::RngCore;
 
 use super::guard::{self, Secret};
+use super::intact::{self, State};
 
 static DATA_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
@@ -169,6 +170,11 @@ pub fn test_data_key() {
     *DATA_KEY.lock().unwrap() = Some([7; 32]);
 }
 
+#[cfg(test)]
+pub fn test_no_key() {
+    *DATA_KEY.lock().unwrap() = None;
+}
+
 pub fn data_key() -> Option<[u8; 32]> {
     *DATA_KEY.lock().unwrap()
 }
@@ -204,7 +210,8 @@ pub fn open(label: &str, data: &[u8]) -> Option<Vec<u8>> {
     open_with(&k, label.as_bytes(), data)
 }
 
-/// Writes [bytes] to [path] in one step (a temporary file, then renamed), readable by you only.
+/// Writes [bytes] to [path] in one step (a temporary file, then renamed), readable by you only. For what can be had
+/// again (lists and copies of messages); the rest with intact::write.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -229,22 +236,28 @@ impl SealedJson {
         Self { path: crate::data::data_dir().join("sealed").join(format!("{name}.bin")), label: format!("mailctrl:{name}") }
     }
 
-    /// The value, or the default when there's none. Err(()) when the file is there but can't be opened.
-    pub fn read<T: serde::de::DeserializeOwned + Default>(&self) -> Result<T, ()> {
-        let bytes = match std::fs::read(&self.path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
-            // It's there: taken for empty, it would be written over.
-            Err(_) => return Err(()),
+    /// The value, or the default when there's none. Err(()) when the file is there but can't be opened now. What is
+    /// damaged is kept, and the rest of it is the value (intact.rs).
+    pub fn read<T: serde::de::DeserializeOwned + serde::Serialize + Default>(&self) -> Result<T, ()> {
+        // (Without the key nothing is known about it.)
+        self.read_with(data_key())
+    }
+
+    fn read_with<T: serde::de::DeserializeOwned + serde::Serialize + Default>(&self, key: Option<[u8; 32]>) -> Result<T, ()> {
+        // One that is there but can't be read: taken for empty, it would be written over.
+        let Some(bytes) = intact::bytes(&self.path).map_err(|_| ())? else { return Ok(T::default()) };
+        let (v, state) = match open_with(&key.ok_or(())?, self.label.as_bytes(), &bytes) {
+            Some(plain) => intact::parse(&self.path, &plain),
+            // The key is there and doesn't open it: damaged. Kept as it is, and gone on without it.
+            None => (T::default(), intact::damaged(&self.path)),
         };
-        let plain = open(&self.label, &bytes).ok_or(())?;
-        serde_json::from_slice(&plain).map_err(|_| ())
+        if state == State::Untouchable { Err(()) } else { Ok(v) }
     }
 
     pub fn write<T: serde::Serialize>(&self, v: &T) -> bool {
         let Ok(json) = serde_json::to_vec(v) else { return false };
         let Some(sealed) = seal(&self.label, &json) else { return false };
-        write_atomic(&self.path, &sealed).is_ok()
+        intact::write(&self.path, &sealed).is_ok()
     }
 }
 
@@ -277,6 +290,32 @@ mod keyring_tests {
             }
             Ok(None)
         }
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_and_a_closed_one_left_alone() {
+        let d = std::env::temp_dir().join(format!("mailctrl-sealed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (key, f) = ([5; 32], SealedJson { path: d.join("list.bin"), label: "mailctrl:list".into() });
+        let read = |k| f.read_with::<Vec<(String, u32)>>(k);
+        let put = |json: &[u8]| std::fs::write(&f.path, seal_with(&key, f.label.as_bytes(), json)).unwrap();
+        assert_eq!(read(None), Ok(vec![]), "there is none");
+        put(br#"[["a",1]]"#);
+        // No key yet: nothing is known, and nothing is said about it.
+        assert_eq!(read(None), Err(()));
+        assert!(intact::complete(&f.path));
+        assert_eq!(read(Some(key)), Ok(vec![("a".into(), 1)]));
+        // A row that makes no sense costs only itself.
+        put(br#"[["a",1],["b","x"],["c",3]]"#);
+        assert_eq!(read(Some(key)), Ok(vec![("a".into(), 1), ("c".into(), 3)]));
+        assert!(!intact::complete(&f.path));
+        // Doesn't open with the key: kept as it is.
+        std::fs::write(&f.path, "nonsense").unwrap();
+        assert_eq!(read(Some(key)), Ok(vec![]));
+        let kept: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".unreadable-")).filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect();
+        assert_eq!(kept, ["nonsense"], "and the other one, which isn't text");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

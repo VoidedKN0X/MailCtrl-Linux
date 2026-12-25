@@ -86,6 +86,9 @@ pub fn is_closed(account: &str, folder: &str) -> bool {
 }
 
 static LISTS: Mutex<Option<HashMap<String, FolderList>>> = Mutex::new(None);
+/// Lists that were looked for while the keyring hadn't given the key: what is on the phone still counts, and is read
+/// as soon as the key is there.
+static NO_KEY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static FOLDERS: Mutex<Option<HashMap<String, Vec<FolderInfo>>>> = Mutex::new(None);
 
 fn key(account: &str, folder: &str) -> String {
@@ -114,11 +117,18 @@ fn with_list<T>(account: &str, folder: &str, f: impl FnOnce(&mut FolderList) -> 
     let mut g = LISTS.lock().unwrap();
     let map = g.get_or_insert_with(HashMap::new);
     let k = key(account, folder);
+    let has_key = secret::data_key().is_some();
+    if has_key && NO_KEY.lock().unwrap().as_mut().is_some_and(|s| s.remove(&k)) {
+        map.remove(&k);
+    }
     if !map.contains_key(&k) {
         let stored = std::fs::read(list_path(account, folder)).ok();
         let there = stored.is_some();
         let loaded = stored.and_then(|b| secret::open(&label(account, folder), &b)).and_then(|p| serde_json::from_slice::<FolderList>(&p).ok());
         set_closed(&k, there && loaded.is_none());
+        if there && !has_key {
+            NO_KEY.lock().unwrap().get_or_insert_with(HashSet::new).insert(k.clone());
+        }
         map.insert(k.clone(), loaded.unwrap_or_default());
     }
     f(map.get_mut(&k).unwrap())

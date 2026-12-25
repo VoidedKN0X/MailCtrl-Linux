@@ -42,7 +42,7 @@ pub fn now(kind: Kind) -> usize {
 }
 
 /// What was put aside, in [data].
-fn asides(data: &Path) -> Vec<PathBuf> {
+pub(super) fn asides(data: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(data).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("sealed-unreadable")).map(|e| e.path()).collect()
 }
 

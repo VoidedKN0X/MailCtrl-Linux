@@ -526,6 +526,10 @@ fn show_error(fm: &Form, e: &str) {
     });
 }
 
+fn not_saved() -> &'static str {
+    t("This couldn't be saved on this phone, so nothing changed. Is its storage full?")
+}
+
 fn submit(fm: &Rc<Form>) {
     if fm.busy.get() {
         return;
@@ -564,7 +568,9 @@ fn submit(fm: &Rc<Form>) {
     }
     if !needs_test {
         // Only names, signature or switches changed: no need to sign in again.
-        accounts::put(a);
+        if !accounts::put(a) {
+            return show_error(fm, not_saved());
+        }
         finish(fm);
         return;
     }
@@ -593,7 +599,12 @@ fn submit(fm: &Rc<Form>) {
                 let id = stored.id.clone();
                 let new = fm2.existing.is_none();
                 crate::mail::client::close(&id);
-                accounts::put(stored);
+                if !accounts::put(stored) {
+                    if new {
+                        rt::rt().spawn(async move { accounts::delete_password(&id).await });
+                    }
+                    return show_error(&fm2, not_saved());
+                }
                 if new {
                     crate::bg::forget_account(&id);
                 }
@@ -720,6 +731,10 @@ fn remove_account(fm: &Rc<Form>) {
     let fm2 = fm.clone();
     confirm(fm.win.widget(), &f("Remove {account}?", &[("account", &a.title())]), t("MailCtrl forgets this account, its password, its drafts and its message list. Your mail stays on the server."), t("Remove account"), true, move || {
         let id = a.id.clone();
+        // From the disk first: an account that comes back at the next start isn't removed.
+        if !accounts::remove(&id) {
+            return fm2.win.toast_long(not_saved());
+        }
         crate::mail::client::close(&id);
         crate::bg::forget_account(&id);
         drafts::delete_for_account(&id);
@@ -729,7 +744,9 @@ fn remove_account(fm: &Rc<Form>) {
         crate::data::pending::forget_account(&id);
         cache::clear_account(&id);
         crate::mail::store::clear_account(&id);
-        accounts::remove(&id);
+        if accounts::all().is_empty() {
+            crate::data::forget_unreadable();
+        }
         if prefs::load().default_account == id {
             prefs::update(|p| p.default_account.clear());
         }

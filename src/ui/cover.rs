@@ -92,6 +92,17 @@ pub fn install(win: &adw::ApplicationWindow, content: &impl IsA<gtk::Widget>) {
         });
     });
     c.dialogs.replace(Some(dialogs));
+    // A dialog from before the window was on the screen opens only when it is.
+    let weak = Rc::downgrade(&c);
+    win.connect_map(move |_| {
+        let weak = weak.clone();
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(c) = weak.upgrade().filter(|c| c.locked.get()) {
+                c.hide_dialogs();
+            }
+            glib::ControlFlow::Break
+        });
+    });
     // Windows that open later. Not the application's list: a dialog that finds no window to lie in makes
     // one of its own, which isn't on that.
     let (weak, before) = (Rc::downgrade(&c), RefCell::new(Vec::<glib::WeakRef<gtk::Window>>::new()));
@@ -183,15 +194,31 @@ pub fn hide(win: &adw::ApplicationWindow) {
             w.set_visible(true);
         }
     }
-    if let Some(f) = c.focus.upgrade().filter(|f| f.is_mapped()) {
-        // (A text field would select all its text, and the next key would erase it.)
-        if let Some(x) = f.downcast_ref::<gtk::Text>() {
-            x.grab_focus_without_selecting();
-        } else {
-            f.grab_focus();
+    if let Some(f) = c.focus.upgrade() {
+        if f.is_mapped() {
+            focus_back(&f);
         }
+        // A dialog that comes back takes the focus itself a moment later, or isn't on the screen yet.
+        let c = c.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+            let Some(win) = c.win.upgrade().filter(|_| !c.locked.get()) else { return };
+            let now = gtk::prelude::GtkWindowExt::focus(&win);
+            let typing = now.as_ref().is_some_and(|n| n.is::<gtk::Text>() || n.is::<gtk::TextView>());
+            if f.is_mapped() && !typing && now.as_ref() != Some(&f) {
+                focus_back(&f);
+            }
+        });
     }
     c.focus.set(gtk::Widget::NONE);
+}
+
+/// (A text field would select all its text, and the next key would erase it.)
+fn focus_back(f: &gtk::Widget) {
+    if let Some(x) = f.downcast_ref::<gtk::Text>() {
+        x.grab_focus_without_selecting();
+    } else {
+        f.grab_focus();
+    }
 }
 
 /// For 2 s a text field that gets the focus keeps its cursor and selection; normally GTK selects all its
@@ -269,6 +296,16 @@ impl Cover {
         }
         // An open dialog makes what's under it unreachable; a hidden one mustn't do that to the lock.
         self.reachable(self.own.borrow().is_empty());
+        // The same under a hidden dialog that opened later: the lock's question on top can be answered.
+        let top = self.own.borrow().last().cloned();
+        let mut w = top.as_ref().and_then(|d| d.child());
+        while let Some(p) = w.filter(|p| !p.is::<gtk::Window>()) {
+            if !(p.can_target() && p.can_focus()) {
+                p.set_can_target(true);
+                p.set_can_focus(true);
+            }
+            w = p.parent();
+        }
     }
 
     /// Whether the window's content can be tapped and focused. Under an open dialog libadwaita switches

@@ -13,6 +13,8 @@ pub mod later;
 pub mod lists;
 pub mod guard;
 pub mod lock;
+#[allow(dead_code)]
+pub mod lockstate;
 pub mod pending;
 pub mod pgpkeys;
 pub mod prefs;
@@ -20,6 +22,8 @@ pub mod reset;
 pub mod secret;
 pub mod smimecerts;
 pub mod unopened;
+
+pub(crate) use crate::intact;
 
 use std::path::PathBuf;
 
@@ -36,4 +40,16 @@ pub fn config_dir() -> PathBuf {
 /// ~/.cache/mailctrl: attachment files written to open or save them.
 pub fn cache_dir() -> PathBuf {
     gtk::glib::user_cache_dir().join("mailctrl")
+}
+
+/// ~/.local/share/mailctrl/sealed: what is encrypted with the data key.
+pub fn sealed_dir() -> PathBuf {
+    data_dir().join("sealed")
+}
+
+/// No account is left, or everything was erased: what was kept of files that couldn't be read goes too.
+pub fn forget_unreadable() {
+    for d in [config_dir(), data_dir(), sealed_dir()] {
+        intact::forget(&d);
+    }
 }

@@ -94,8 +94,10 @@ fn build(win: &Window, col: &gtk::Box) {
         prefs::update(|p| p.mark_read_on_open = on);
     }));
     g.add(&switch_row(t("Keep messages on this phone"), Some(t("New messages are downloaded with the list and saved encrypted, so they open without waiting. Off: messages are only kept in memory, and the saved ones are removed.")), Some("folder-download-symbolic"), p.keep_messages, |on| {
-        prefs::update(|p| p.keep_messages = on);
-        crate::mail::store::set_enabled(on);
+        // (Not when that couldn't be saved: turning it off deletes what is there.)
+        if prefs::update(|p| p.keep_messages = on).keep_messages == on {
+            crate::mail::store::set_enabled(on);
+        }
     }));
     g.add(&switch_row(t("All inboxes"), Some(t("The Inbox tab can show every account's inbox together, newest first. Each account chooses whether it's in it")), Some("mailctrl-all-inbox-symbolic"), p.unified_inbox, |on| {
         prefs::update(|p| p.unified_inbox = on);
@@ -193,21 +195,22 @@ fn build(win: &Window, col: &gtk::Box) {
     col.append(&g);
 
     // Privacy and security
-    let footer = if p.app_lock && p.notify_enabled {
+    let lock_on = lock::enabled();
+    let footer = if lock_on && p.notify_enabled {
         t("Notifications are on, so background checks can sign in while MailCtrl is locked: passwords are then only encrypted in your keyring, as without the app lock. Turn off notifications to seal them with your PIN too. MailCtrl has no analytics or tracking.")
     } else {
         t("MailCtrl has no analytics or tracking. It only connects to your own mail servers.")
     };
     let g = group(Some(t("Privacy and security")), Some(footer));
     let w = win.clone();
-    g.add(&switch_row(t("App lock"), Some(t("Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN.")), Some("system-lock-screen-symbolic"), p.app_lock, move |on| {
+    g.add(&switch_row(t("App lock"), Some(t("Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN.")), Some("system-lock-screen-symbolic"), lock_on, move |on| {
         if on {
             crate::ui::lock::enable(&w);
         } else {
             crate::ui::lock::disable(&w);
         }
     }));
-    if p.app_lock {
+    if lock_on {
         let w = win.clone();
         g.add(&nav_row(t("Change app PIN"), Some(&f("At least {n} digits, separate from your phone's PIN", &[("n", &lock::PIN_MIN)])), Some("dialog-password-symbolic"), move || crate::ui::lock::change(&w)));
         let fp = switch_row(t("Unlock with fingerprint"), Some(t("Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.")), Some("auth-fingerprint-symbolic"), p.app_lock_fingerprint, {
@@ -255,7 +258,7 @@ fn build(win: &Window, col: &gtk::Box) {
     });
     hr.set_sensitive(false);
     g.add(&hr);
-    let content = p.notification_content_for(p.app_lock);
+    let content = p.notification_content_for(lock_on);
     g.add(&choice_row(
         t("Notification content"),
         vec![
@@ -332,6 +335,10 @@ fn json_filter() -> gio::ListStore {
 }
 
 fn export(win: &Window) {
+    if prefs::unreadable() || accounts::unreadable() {
+        // A file with the careful settings, or without accounts, would look like a good copy.
+        return win.toast(t("Couldn't save the settings file"));
+    }
     let now = glib::DateTime::now_local().ok();
     let date = now.as_ref().and_then(|d| d.format("%Y-%m-%d").ok()).map(|s| s.to_string()).unwrap_or_default();
     let created = now.as_ref().and_then(|d| d.format_iso8601().ok()).map(|s| s.to_string()).unwrap_or_default();
@@ -377,16 +384,18 @@ fn import(win: &Window, col: &gtk::Box) {
             let (w3, c3, file, plan) = (w2.clone(), c2.clone(), file.clone(), plan.clone());
             let plan_c = plan.clone();
             let apply = move |with_unencrypted: bool| {
-                for a in &plan.updated {
-                    accounts::put(a.clone());
-                }
-                for a in &plan.added {
-                    if !a.unencrypted() || with_unencrypted {
-                        accounts::put(a.clone());
-                    }
+                let added = plan.added.iter().filter(|a| !a.unencrypted() || with_unencrypted);
+                // (Settings that can't be written now would leave half of the file restored.)
+                if prefs::unreadable() || !plan.updated.iter().chain(added).all(|a| accounts::put(a.clone())) {
+                    w3.toast_long(t("This couldn't be saved on this phone. Is its storage full?"));
+                    rebuild(&w3, &c3);
+                    return;
                 }
                 let p = backup::settings(&file, &prefs::load(), &accounts::all());
-                prefs::save(&p);
+                if !prefs::save(&p) {
+                    rebuild(&w3, &c3);
+                    return;
+                }
                 crate::mail::store::set_enabled(p.keep_messages);
                 crate::bg::settings_changed();
                 w3.toast(if plan.added.is_empty() { t("Settings restored") } else { t("Settings restored. Open each added account and type its password.") });

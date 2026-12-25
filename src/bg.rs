@@ -141,6 +141,10 @@ pub fn update_hold() {
             }
         });
     });
+    // Not known what you want, or which accounts there are: whatever starts MailCtrl stays as it is.
+    if prefs::unreadable() || accounts::unreadable() {
+        return;
+    }
     if !prefs::load().run_in_background {
         // "Run in the background" off: nothing starts MailCtrl, and it ends with its window.
         crate::ntfyctrl::unregister();
@@ -540,6 +544,9 @@ fn notification_action(kind: u8, s: &str) {
 
 /// Sends the waiting messages whose time has come.
 fn send_due() {
+    if accounts::unreadable() {
+        return;
+    }
     let Ok(items) = later::all() else { return };
     let now = now_ms();
     for item in items.into_iter().filter(|i| i.send_at <= now && i.error.is_none()) {
@@ -565,6 +572,10 @@ fn send_due() {
 
 /// Sends one waiting message; returns what to tell you when it failed.
 pub(crate) async fn send_one(id: &str) -> Option<(Account, String, String)> {
+    if accounts::unreadable() {
+        // Nothing is wrong with the message: it stays as it is, and goes when the accounts can be read again.
+        return None;
+    }
     let (item, raw) = later::begin(id)?;
     if item.copy {
         // Sent already: only its copy is missing. Quietly, whatever comes of it.
@@ -648,6 +659,9 @@ pub fn unlocked() {
 
 /// Shows the snoozed messages whose time has come again, and notifies about them.
 fn wake_snoozed() {
+    if accounts::unreadable() {
+        return;
+    }
     let due = later::take_due(now_ms());
     if due.is_empty() {
         return;

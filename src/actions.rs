@@ -3,7 +3,7 @@
 //! half of AppContainer.kt). Changes show straight away; when the server refuses, the folder is read again
 //! so the list shows the truth. These run on the Tokio runtime.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -52,8 +52,16 @@ pub fn folders_fresh(account: &str) -> bool {
 /// Brings a folder's list up to date with the server, downloading only what changed.
 pub async fn refresh(account: &str, folder: &str) -> Result<(), MailError> {
     catch_up(account).await?;
-    let known = cache::known(account, folder, SYNC_WINDOW);
-    let mut sync = client::sync(account, folder, known, PAGE).await?;
+    let mut sync = loop {
+        // The keyring hasn't given the key yet: the list on this phone can't be read, and that nothing is known says nothing.
+        let no_key = crate::data::secret::data_key().is_none();
+        let known = cache::known(account, folder, SYNC_WINDOW);
+        let sync = client::sync(account, folder, known, PAGE, no_key).await?;
+        // (It often gives the key and the password at the same moment.)
+        if !no_key || crate::data::secret::data_key().is_none() {
+            break sync;
+        }
+    };
     // The connection may have gone meanwhile, and something done to mail that the server doesn't know of yet.
     let leaving = pending::leaving(account, folder);
     if !leaving.is_empty() {
@@ -181,10 +189,18 @@ async fn apply(c: &Change, again: bool) -> Result<(), MailError> {
 
 static CATCHING_UP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Folders with something back in them that you had taken out: the server refused that. Also after the list was read
+/// again: you may have been asked about emptying it before that.
+static LOOK_AGAIN: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+
 /// Does on the server what was kept for it. An error means it can't be reached (still).
 pub async fn catch_up(account: &str) -> Result<(), MailError> {
     if pending::of(account).is_empty() {
         return Ok(());
+    }
+    if accounts::unreadable() {
+        // Not a refusal: it waits until the accounts can be read again.
+        return Err(MailError::no_account());
     }
     let _one = CATCHING_UP.lock().await;
     for c in pending::of(account) {
@@ -199,6 +215,7 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
             // Refused (the folder is gone, say): the list is read again from the start, so it shows the truth.
             Err(_) => {
                 cache::start_over(account, &c.folder);
+                LOOK_AGAIN.lock().unwrap().insert((account.into(), c.folder.clone()));
                 pending::done(&c);
                 crate::events::emit(crate::events::Event::Refused);
             }
@@ -302,9 +319,12 @@ pub async fn junk(headers: Vec<MessageHeader>) -> Result<(), MailError> {
 
 pub async fn empty_folder(account: &str, folder: &str) -> Result<(), MailError> {
     // Asked first: this can't wait for a connection (other mail may be in there by then).
-    // What you took out of it without a connection goes out first. Refused: it's still in there, so you look again.
-    let r = match catch_up(account).await {
-        Ok(()) if cache::to_start_over(account).iter().any(|f| f == folder) => Err(client::folder_changed()),
+    // What you took out of it without a connection goes out first. Refused (also a moment ago, in the background):
+    // it's still in there, so you look again.
+    let caught_up = catch_up(account).await;
+    let again = caught_up.is_ok() && LOOK_AGAIN.lock().unwrap().remove(&(account.to_string(), folder.to_string()));
+    let r = match caught_up {
+        Ok(()) if again || cache::to_start_over(account).iter().any(|f| f == folder) => Err(client::folder_changed()),
         Ok(()) => client::empty_folder(account, folder).await,
         Err(e) => Err(e),
     };

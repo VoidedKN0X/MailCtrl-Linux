@@ -130,8 +130,17 @@ pub fn tidy() {
     // couldn't be written before that: they're written before they leave that list).
     tidy_in(&dir(), || {
         let unsaved = super::drafts::unsaved_ids();
-        Some(names(&super::drafts::dir())?.into_iter().chain(names(&super::later::dir())?).chain(unsaved).collect())
+        Some(names(&super::drafts::dir())?.into_iter().chain(names(&super::later::dir())?).chain(unsaved).chain(put_aside(&super::data_dir())?).collect())
     });
+}
+
+/// Drafts that were put aside because they don't open ([secret]): kept, and so are their files. None when it can't be
+/// looked at.
+fn put_aside(data: &Path) -> Option<HashSet<String>> {
+    super::unopened::asides(data).iter().try_fold(HashSet::new(), |mut all, a| {
+        all.extend(names(&a.join("drafts"))?);
+        Some(all)
+    })
 }
 
 /// The names in [dir] without what comes after the dot; None when it can't be looked at.
@@ -221,5 +230,22 @@ mod tests {
         tidy_in(&store, || Some(HashSet::from(["t-1".to_string()])));
         assert!(there(&kept) && !there(&writing));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Every folder MailCtrl puts things aside in counts, not only the first.
+    #[test]
+    fn files_of_a_draft_that_was_put_aside_stay() {
+        let d = std::env::temp_dir().join(format!("mailctrl-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let put = |f: &str| {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), "x").unwrap();
+        };
+        for f in ["sealed-unreadable/drafts/a.bin", "sealed-unreadable-2/drafts/b.bin", "sealed-unreadable-3/outbox.bin", "files/a_1.bin", "files/b_1.bin", "files/c_1.bin"] {
+            put(f);
+        }
+        tidy_in(&d.join("files"), || put_aside(&d));
+        assert_eq!(names(&d.join("files")).unwrap(), HashSet::from(["a_1".to_string(), "b_1".to_string()]));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

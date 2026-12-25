@@ -33,6 +33,9 @@ mod events;
 mod haptic;
 mod http;
 mod i18n;
+// (Shared with the other apps: each uses the part it needs.)
+#[allow(dead_code)]
+mod intact;
 mod mail;
 mod ntfyctrl;
 mod rt;
@@ -132,11 +135,28 @@ pub fn parse_mailto(url: &str) -> ComposeRequest {
 }
 
 fn check_lock() {
-    if data::lock::reconcile() {
-        gtk::glib::MainContext::default().invoke(|| match ui::window::Window::current() {
-            Some(w) => w.show_lock(),
-            None => data::lock::lock(),
-        });
+    let settled = data::lock::reconcile();
+    gtk::glib::MainContext::default().invoke(move || {
+        data::prefs::repair();
+        lock_settled(settled);
+    });
+}
+
+/// What the keyring said about the app lock.
+pub fn lock_settled(s: data::lock::Settled) {
+    use data::lock::Settled;
+    match (s, ui::window::Window::current()) {
+        (Settled::Nothing, _) => {}
+        (Settled::TurnedOn, Some(w)) => {
+            if !ui::lock::answered(&w) {
+                w.show_lock();
+            }
+        }
+        (Settled::TurnedOn, None) => data::lock::lock(),
+        (Settled::Open, Some(w)) => {
+            ui::lock::answered(&w);
+        }
+        (Settled::Open, None) => data::lock::unlocked(),
     }
 }
 
@@ -164,6 +184,7 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
     data::guard::harden_process();
+    data::lock::init();
     let _ = rt::rt();
     // "Forgot PIN?": what it started is finished before anything shows.
     data::reset::finish();
@@ -196,7 +217,7 @@ fn main() -> glib::ExitCode {
         if !ok {
             eprintln!("MailCtrl: the keyring doesn't answer yet; what is kept on this phone can't be read until it does");
         }
-        mail::store::set_enabled(p.keep_messages);
+        mail::store::start(p.keep_messages);
         // Attachment files from an earlier run are removed (decrypted ones too).
         mail::store::prune_attachments(0);
         // And copies of attachments whose message is gone, when MailCtrl ended before that was done.

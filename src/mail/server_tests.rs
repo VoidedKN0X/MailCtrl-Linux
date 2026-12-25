@@ -52,13 +52,15 @@ fn run<F: Future<Output = ()>>(f: F) {
     for d in [crate::data::config_dir(), crate::data::data_dir()] {
         assert!(d.to_string_lossy().contains("mailctrl-server-tests"), "run this through scripts/server-tests.sh, not with {}", d.display());
     }
+    // As at a real start: first of all, while the folders are still empty.
+    crate::data::lock::init();
     assert!(std::env::var("DBUS_SESSION_BUS_ADDRESS").is_ok_and(|v| v.contains("nonexistent")));
     secret::test_data_key();
     crate::rt::rt().block_on(async {
         f.await;
         for a in accounts::all() {
             client::close(&a.id);
-            accounts::remove(&a.id);
+            let _ = accounts::remove(&a.id);
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     });
@@ -75,7 +77,7 @@ fn account(who: &str) -> Account {
         ..Default::default()
     };
     accounts::test_password(&a.id, &pw);
-    accounts::put(a.clone());
+    let _ = accounts::put(a.clone());
     a
 }
 
@@ -400,6 +402,64 @@ fn renumbered_folder() {
     });
 }
 
+/// The keyring gives the key late: a refresh before that doesn't take what can't be read yet for "nothing there".
+#[test]
+#[ignore]
+fn key_comes_late() {
+    use crate::data::secret;
+    use crate::mail::store;
+    run(async {
+        let mut o = wipe("A").await;
+        let a = account("A");
+        fill(&mut o, INBOX, 1, 3).await;
+        store::set_enabled(true);
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let uid = cache::messages(&a.id, INBOX).pop().unwrap().uid;
+        let kept = || store::get(&a.id, INBOX, uid).is_some_and(|b| b == b"the copy that was here");
+        store::put(&a.id, INBOX, uid, b"the copy that was here");
+        assert!(kept());
+        // As at a start with a keyring that doesn't answer.
+        let start = || {
+            cache::reload();
+            secret::test_no_key();
+            client::close_all();
+        };
+        start();
+        assert!(cache::messages(&a.id, INBOX).is_empty() && cache::is_closed(&a.id, INBOX));
+        // No key at all: the server's list shows, and nothing on the phone is touched.
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        assert_eq!(subjects(&a, INBOX), ["Message 3", "Message 2", "Message 1"]);
+        assert!(!cache::is_closed(&a.id, INBOX) && store::has(&a.id, INBOX, uid));
+        secret::test_data_key();
+        assert_eq!(cache::messages(&a.id, INBOX).len(), 3);
+        assert!(kept(), "a refresh without the key");
+        // It comes while the refresh runs. What was loaded further down than a refresh from the start reads, stays.
+        fill(&mut o, INBOX, 4, 60).await;
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        assert_eq!(cache::messages(&a.id, INBOX).len(), 63);
+        start();
+        assert!(cache::messages(&a.id, INBOX).is_empty());
+        fill(&mut o, INBOX, 64, 1).await;
+        let late = async {
+            tokio::time::sleep(Duration::from_millis(3)).await;
+            secret::test_data_key();
+        };
+        tokio::join!(async { crate::actions::refresh(&a.id, INBOX).await.unwrap() }, late);
+        let now = subjects(&a, INBOX);
+        assert_eq!((now.len(), now[0].as_str(), now[63].as_str()), (64, "Message 64", "Message 1"));
+        assert!(kept(), "the key came during the refresh");
+        // And the next refresh, with the key, still knows the list.
+        start();
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        secret::test_data_key();
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        assert!(kept() && cache::validity(&a.id, INBOX) != 0);
+        store::set_enabled(false);
+        wipe("A").await;
+    });
+}
+
 #[test]
 #[ignore]
 fn search_and_open() {
@@ -538,7 +598,7 @@ fn idle() {
         fill(&mut o, INBOX, 1, 3).await;
         let relay = Relay::new(port("IMAPS")).await;
         a.imap.port = relay.port;
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         // The loop MailCtrl runs in the background, with what it reports.
         let (tx, rx) = async_channel::unbounded();
         let task = tokio::spawn(crate::bg::idle_loop(a.id.clone(), tx));
@@ -591,7 +651,7 @@ fn dropped_between_actions() {
         let relay = Relay::new(port("IMAPS")).await;
         a.imap.port = relay.port;
         a.archive_folder = Some("Archive".into());
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         crate::actions::refresh(&a.id, INBOX).await.unwrap();
         let hs = cache::messages(&a.id, INBOX);
         crate::actions::set_seen(hs.clone(), true).await.unwrap();
@@ -612,7 +672,7 @@ fn dropped_between_actions() {
         // For good this time.
         drop(relay);
         a.imap.port = 1;
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         assert!(crate::actions::refresh(&a.id, INBOX).await.unwrap_err().never_connected());
         wipe("A").await;
     });
@@ -634,7 +694,7 @@ fn send() {
         let long = "Ein ziemlich langer Betreff mit Umlauten äöü ß, damit er über mehr als eine Zeile gefaltet werden muss – 日本語も";
         for (n, (p, s)) in [("SMTPS", Security::Ssl), ("SMTP", Security::StartTls)].into_iter().enumerate() {
             a.smtp = cfg(p, s, "A");
-            accounts::put(a.clone());
+            let _ = accounts::put(a.clone());
             let out = OutgoingMessage {
                 to: vec![Address::new("Bøb \"B\" (home), Jr.", &user("B").0)],
                 bcc: vec![Address::new("Geheim", &user("A").0)],
@@ -825,17 +885,19 @@ struct Snip {
     down: Arc<std::sync::atomic::AtomicBool>,
     /// As a server without MOVE.
     old: Arc<std::sync::atomic::AtomicBool>,
+    /// As a server that says NO to commands with this in it.
+    no: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl Snip {
     async fn new(to: u16) -> Snip {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let s = Snip { port: l.local_addr().unwrap().port(), rule: Default::default(), down: Default::default(), old: Default::default() };
-        let (rule, down, old, host) = (s.rule.clone(), s.down.clone(), s.old.clone(), env("HOST"));
+        let s = Snip { port: l.local_addr().unwrap().port(), rule: Default::default(), down: Default::default(), old: Default::default(), no: Default::default() };
+        let (rule, down, old, no, host) = (s.rule.clone(), s.down.clone(), s.old.clone(), s.no.clone(), env("HOST"));
         tokio::spawn(async move {
             while let Ok((c, _)) = l.accept().await {
-                let (rule, down, old, host) = (rule.clone(), down.clone(), old.clone(), host.clone());
+                let (rule, down, old, no, host) = (rule.clone(), down.clone(), old.clone(), no.clone(), host.clone());
                 tokio::spawn(async move {
                     if down.load(Ordering::SeqCst) {
                         return;
@@ -857,6 +919,12 @@ impl Snip {
                                         return;
                                     }
                                     None => {}
+                                }
+                                let refused = no.lock().unwrap().is_some_and(|w| text.contains(w));
+                                if refused {
+                                    let tag = text.split(' ').next().unwrap_or("");
+                                    if cw.write_all(format!("{tag} NO not here\r\n").as_bytes()).await.is_err() { return }
+                                    continue;
                                 }
                                 if sw.write_all(&up[..n]).await.is_err() { return }
                             }
@@ -888,6 +956,9 @@ impl Snip {
     fn used(&self) -> bool {
         self.rule.lock().unwrap().is_none()
     }
+    fn no(&self, what: Option<&'static str>) {
+        *self.no.lock().unwrap() = what;
+    }
     fn off(&self, v: bool) {
         self.down.store(v, Ordering::SeqCst);
     }
@@ -898,7 +969,7 @@ async fn snipped(who: &str) -> Option<(Account, Snip)> {
     let snip = Snip::new(port("IMAP")).await;
     let mut a = account(who);
     a.imap = ServerConfig { port: snip.port, security: Security::None, ..a.imap };
-    accounts::put(a.clone());
+    let _ = accounts::put(a.clone());
     if let Err(e) = Imap::connect(&a.imap, &[], &user(who).1, Duration::from_secs(20)).await {
         println!("skipped, no sign-in without encryption: {e}");
         return None;
@@ -1025,6 +1096,44 @@ fn changes_without_a_connection() {
     });
 }
 
+/// A deletion the server refused, noticed in the background just before you empty the folder: you look again first,
+/// also when the list was read again in between.
+#[test]
+#[ignore]
+fn refused_before_emptying() {
+    use crate::data::pending;
+    run(async {
+        let mut o = wipe("A").await;
+        let Some((a, snip)) = snipped("A").await else { return };
+        let trash = name("Trash");
+        for (i, read_again) in [(0, false), (1, true)] {
+            fill(&mut o, &trash, i * 3 + 1, 3).await;
+            crate::actions::refresh(&a.id, &trash).await.unwrap();
+            let hs = cache::messages(&a.id, &trash);
+            assert_eq!(hs.len(), 3);
+            snip.off(true);
+            crate::actions::delete(vec![hs[0].clone()]).await.unwrap();
+            snip.off(false);
+            assert_eq!(pending::of(&a.id).len(), 1);
+            snip.no(Some("STORE"));
+            crate::actions::catch_up(&a.id).await.unwrap();
+            snip.no(None);
+            assert!(pending::of(&a.id).is_empty());
+            if read_again {
+                crate::actions::refresh(&a.id, &trash).await.unwrap();
+            }
+            assert!(crate::actions::empty_folder(&a.id, &trash).await.is_err(), "look again first ({read_again})");
+            o.unselect().await;
+            assert_eq!(o.status(&trash).await.unwrap().0, 3, "nothing is gone");
+            crate::actions::refresh(&a.id, &trash).await.unwrap();
+            assert_eq!(cache::messages(&a.id, &trash).len(), 3);
+            crate::actions::empty_folder(&a.id, &trash).await.unwrap();
+            o.unselect().await;
+            assert_eq!(o.status(&trash).await.unwrap().0, 0);
+        }
+    });
+}
+
 /// A submission server for the tests that breaks off where it's told, and counts what it took.
 struct FakeSmtp {
     port: u16,
@@ -1108,7 +1217,7 @@ fn cut_while_sending() {
         a = accounts::get(&a.id).unwrap();
         let smtp = FakeSmtp::new().await;
         a.smtp = ServerConfig { host: "127.0.0.1".into(), port: smtp.port, security: Security::None, username: "a".into() };
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         let draft = |s: &str| {
             let d = drafts::Draft { account_id: a.id.clone(), to: vec![Address::new("", "bob@example.org")], subject: s.into(), body: "x\n".repeat(2000), ..Default::default() };
             assert!(drafts::save(&d));
@@ -1179,7 +1288,7 @@ fn cut_while_sending() {
         let Some((_, snip)) = snipped("B").await else { return };
         let mut a = accounts::get(&a.id).unwrap();
         a.imap = ServerConfig { port: snip.port, security: Security::None, ..a.imap };
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         crate::actions::refresh(&a.id, INBOX).await.unwrap();
         for (n, how) in [Cut::Before, Cut::After].into_iter().enumerate() {
             snip.at("APPEND", how);
@@ -1217,7 +1326,7 @@ fn filters() {
         let mut ob = wipe("B").await;
         let mut a = account("A");
         a.sieve_port = port("SIEVE");
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         // As it was before: nothing in use, nothing there.
         let clean = async || {
             for (n, _) in act::filters(&a.id).await.unwrap().others {
@@ -1270,7 +1379,7 @@ fn filters() {
         let b = account("B");
         let mut b2 = b.clone();
         b2.smtp = cfg("SMTPS", Security::Ssl, "B");
-        accounts::put(b2);
+        let _ = accounts::put(b2);
         for subject in ["La facture É 12", "This stays", "Something else"] {
             client::send(&b.id, &OutgoingMessage { to: vec![Address::new("", &a.email)], subject: subject.into(), body: "x".into(), ..Default::default() }).await.unwrap();
         }
@@ -1305,7 +1414,7 @@ fn filters() {
         assert!(act::filters(&a.id).await.unwrap().others.is_empty());
         assert!(matches!(crate::mail::sieve::Sieve::connect(&a, "wrong").await, Err(MailError::Auth(_))));
         a.sieve_port = 1;
-        accounts::put(a.clone());
+        let _ = accounts::put(a.clone());
         assert!(act::filters(&a.id).await.unwrap_err().is_net());
         wipe("A").await;
         wipe("B").await;

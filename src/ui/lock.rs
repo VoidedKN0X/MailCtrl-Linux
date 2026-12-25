@@ -193,15 +193,94 @@ fn refused(r: PinResult) -> &'static str {
     }
 }
 
+thread_local! {
+    /// The page that waits for the keyring shows; the number tells one from the next.
+    static WAITING: Cell<u32> = const { Cell::new(0) };
+    static LAST: Cell<u32> = const { Cell::new(0) };
+}
+
+/// It can't be read whether there is a lock, and only the keyring knows: nothing of the app until it says so.
+fn waiting(win: &Window) {
+    let col = vbox(14);
+    col.set_valign(gtk::Align::Center);
+    col.set_margin_top(24);
+    col.set_margin_bottom(24);
+    col.set_margin_start(20);
+    col.set_margin_end(20);
+    let badge = gtk::Box::builder().css_classes(["lock-badge"]).halign(gtk::Align::Center).build();
+    let img = gtk::Image::from_icon_name("system-lock-screen-symbolic");
+    img.set_pixel_size(32);
+    img.set_hexpand(true);
+    badge.append(&img);
+    col.append(&badge);
+    col.append(&gtk::Label::builder().label("VKNXWORKS · CTRL").css_classes(["brand"]).build());
+    col.append(&gtk::Label::builder().label(t("Waiting for the keyring")).css_classes(["title-2"]).wrap(true).justify(gtk::Justification::Center).build());
+    let text = t("It isn't clear whether the app lock is on, because its file couldn't be read. This phone's keyring knows, and MailCtrl goes on by itself as soon as it answers.");
+    col.append(&gtk::Label::builder().label(text).css_classes(["dim-label"]).wrap(true).max_width_chars(34).justify(gtk::Justification::Center).build());
+    let again = gtk::Button::builder().label(t("Try again")).css_classes(["pill", "suggested-action"]).halign(gtk::Align::Center).margin_top(8).build();
+    col.append(&again);
+    let nr = LAST.with(|l| l.replace(l.get() + 1)) + 1;
+    WAITING.with(|w| w.set(nr));
+    again.connect_clicked(move |b| {
+        b.set_sensitive(false);
+        let b = b.clone();
+        rt::spawn_local(async move {
+            crate::data::guard::ask_again();
+            ask(nr).await;
+            b.set_sensitive(true);
+        });
+    });
+    crate::ui::cover::show(win.widget(), &scrolled(&col));
+    rt::spawn_local(async move {
+        let mut wait = 3;
+        while WAITING.with(|w| w.get()) == nr {
+            glib::timeout_future_seconds(wait).await;
+            wait = (wait * 2).min(15);
+            ask(nr).await;
+        }
+    });
+}
+
+/// Asks the keyring about the lock, while page [nr] still waits.
+async fn ask(nr: u32) {
+    if WAITING.with(|w| w.get()) == nr {
+        let s = rt::run(async { tokio::task::spawn_blocking(lock::reconcile).await.unwrap_or(lock::Settled::Nothing) }).await;
+        crate::data::prefs::repair();
+        crate::lock_settled(s);
+    }
+}
+
+/// The keyring has said whether there is a lock. False: no page was waiting for that.
+pub fn answered(win: &Window) -> bool {
+    if lock::asking() || WAITING.with(|w| w.replace(0)) == 0 {
+        return false;
+    }
+    if lock::enabled() {
+        lock_screen(win);
+    } else {
+        unlock(win);
+    }
+    true
+}
+
+fn unlock(win: &Window) {
+    lock::unlocked();
+    crate::ui::cover::hide(win.widget());
+    win.unlocked();
+    if lock::take_unsaved() {
+        win.toast(t("Unlocked, but this couldn't be saved. Is this phone's storage full?"));
+    }
+}
+
 /// The lock screen over the whole window, until the PIN or a fingerprint unlocks it.
 pub fn lock_screen(win: &Window) {
+    if lock::asking() {
+        waiting(win);
+        return;
+    }
     let done = {
         let w = win.clone();
-        Rc::new(move || {
-            lock::unlocked();
-            crate::ui::cover::hide(w.widget());
-            w.unlocked();
-        })
+        Rc::new(move || unlock(&w))
     };
     let pad_cell: Rc<RefCell<Option<Rc<Pad>>>> = Rc::new(RefCell::new(None));
     let submit: Rc<dyn Fn(String)> = {
@@ -329,7 +408,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                         } else {
                             p2.set_enabled(true);
                             p2.clear();
-                            p2.set_message(if verify_only { t("This phone's keyring didn't answer, so the lock is still on. Try again.") } else { t("Couldn't save the PIN. Try again.") }, true);
+                            p2.set_message(if verify_only { t("This phone's keyring didn't answer, or nothing could be saved, so the lock is still on. Try again.") } else { t("Couldn't save the PIN. Try again.") }, true);
                         }
                     });
                 }
@@ -395,7 +474,20 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
 }
 
 pub fn enable(win: &Window) {
-    flow_page(win, t("Choose an app PIN"), f("At least {n} digits, different from your phone's PIN.", &[("n", &PIN_MIN)]), false, false, Rc::new(|pin| Box::pin(async move { let ok = rt::run(lock::set_up(pin)).await; lock::unlocked(); ok })));
+    let w = win.clone();
+    flow_page(win, t("Choose an app PIN"), f("At least {n} digits, different from your phone's PIN.", &[("n", &PIN_MIN)]), false, false, Rc::new(move |pin| {
+        let w = w.clone();
+        Box::pin(async move {
+            let ok = rt::run(lock::set_up(pin)).await;
+            if ok {
+                lock::unlocked();
+            } else if lock::is_locked() {
+                // The keyring knew of a lock after all.
+                w.show_lock();
+            }
+            ok
+        })
+    }));
 }
 
 pub fn change(win: &Window) {

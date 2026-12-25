@@ -118,7 +118,7 @@ fn decode(stored: &str) -> Option<Draft> {
 
 fn write_inner(id: &str, text: &str) -> bool {
     let Some(sealed) = secret::seal(LABEL, text.as_bytes()) else { return false };
-    secret::write_atomic(&file(id), &sealed).is_ok()
+    super::intact::write(&file(id), &sealed).is_ok()
 }
 
 /// The drafts that can be read now (all of them while unlocked), newest first.
@@ -237,11 +237,18 @@ pub fn unopened() -> usize {
 /// False when one couldn't be written, or read for want of the data key.
 fn rewrite(f: impl Fn(&str) -> Option<String>) -> bool {
     let _g = UNSAVED.lock().unwrap();
-    let Ok(rd) = std::fs::read_dir(dir()) else { return true };
+    let rd = match std::fs::read_dir(dir()) {
+        Ok(rd) => rd,
+        Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+    };
     let mut ok = secret::data_key().is_some();
     for e in rd.flatten() {
         let path = e.path();
-        let Some(stored) = inner(&path) else { continue };
+        let Some(stored) = inner(&path) else {
+            // It can't be read just now: what it is sealed with isn't known.
+            ok &= std::fs::read(&path).is_ok();
+            continue;
+        };
         let Some(id) = path.file_stem().map(|s| s.to_string_lossy().to_string()) else { continue };
         if let Some(new) = f(&stored) {
             ok &= write_inner(&id, &new);
