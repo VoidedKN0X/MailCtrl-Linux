@@ -124,6 +124,7 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
                 p2.pin.borrow_mut().pop();
             } else if p2.pin.borrow().len() < PIN_MAX {
                 p2.pin.borrow_mut().push_str(&d2);
+                crate::haptic::haptic(crate::app_id(), crate::haptic::TOUCH);
             }
             p2.set_message("", false);
             p2.show_pin();
@@ -311,6 +312,7 @@ pub fn lock_screen(win: &Window) {
                         p2.clear();
                         p2.set_enabled(true);
                         p2.set_message(refused(r), true);
+                        crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         if lock::lockout_remaining() > 0 {
                             lockout_ticker(&p2);
                         }
@@ -449,6 +451,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                             }
                         } else {
                             p2.set_message(refused(r), true);
+                            crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                             if lock::lockout_remaining() > 0 {
                                 lockout_ticker(&p2);
                             }
@@ -459,6 +462,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                     p.clear();
                     if lock::too_easy(&pin) {
                         p.set_message(t("Too easy to guess. Try a less obvious PIN."), true);
+                        crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         return;
                     }
                     first.replace(pin);
@@ -471,6 +475,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                         first.borrow_mut().clear();
                         step.set(1);
                         p.set_message(t("The PINs didn't match. Start again."), true);
+                        crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         return;
                     }
                     do_finish(pin);

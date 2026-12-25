@@ -509,6 +509,7 @@ impl MessageList {
         {
             let (me, key) = (self.clone(), h.key());
             lp.connect_pressed(move |g, _, _| {
+                crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                 g.set_state(gtk::EventSequenceState::Claimed);
                 me.toggle(&key);
             });
@@ -566,6 +567,7 @@ impl MessageList {
                     return;
                 }
                 let action = if dx > 0.0 { right } else { left };
+                crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                 me.on_swipe(&h, &thread, action);
             });
         }
