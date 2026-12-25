@@ -567,6 +567,9 @@ impl MessageList {
                     return;
                 }
                 let action = if dx > 0.0 { right } else { left };
+                if action == SwipeAction::None {
+                    return;
+                }
                 crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                 me.on_swipe(&h, &thread, action);
             });

@@ -448,6 +448,45 @@ fn roles_that_are_not_known() {
     });
 }
 
+#[test]
+#[ignore = "needs the test servers"]
+fn what_ends_after_an_account_was_removed_leaves_nothing() {
+    use crate::mail::store;
+    run(async {
+        let mut o = wipe("A").await;
+        let a = account("A");
+        fill(&mut o, INBOX, 1, 3).await;
+        store::set_enabled(true);
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let uid = cache::messages(&a.id, INBOX).pop().unwrap().uid;
+        store::put(&a.id, INBOX, uid, b"a copy");
+        let left = || {
+            let mut dirs = vec![crate::data::sealed_dir()];
+            let mut n = 0;
+            while let Some(d) = dirs.pop() {
+                for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    n += (name == cache::account_dir(&a.id)) as i32;
+                    if e.path().is_dir() {
+                        dirs.push(e.path());
+                    }
+                }
+            }
+            n
+        };
+        assert_eq!(left(), 2, "lists and copies");
+        cache::clear_account(&a.id);
+        store::clear_account(&a.id);
+        assert_eq!(left(), 0);
+        // As a refresh does that was still running.
+        cache::start_over(&a.id, INBOX);
+        cache::put_folders(&a.id, &[]);
+        store::put(&a.id, INBOX, uid, b"a copy");
+        assert_eq!(left(), 0);
+    });
+}
+
 /// The keyring gives the key late: a refresh before that doesn't take what can't be read yet for "nothing there".
 #[test]
 #[ignore]

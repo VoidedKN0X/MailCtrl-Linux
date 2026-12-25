@@ -795,5 +795,6 @@
 "Something saved couldn't be read": "Iets dat was opgeslagen kon niet gelezen worden",
 "What couldn't be read was not deleted.": "Wat niet gelezen kon worden, is niet verwijderd.",
 "A damaged list of accounts that MailCtrl kept is removed too, because this sign-in may be in it.": "Een beschadigde accountlijst die MailCtrl bewaarde, wordt ook verwijderd, omdat deze aanmelding erin kan staan.",
-"The list of waiting messages was damaged, so this one may have been sent already. MailCtrl can't tell, and doesn't send it by itself. If you do, it may arrive twice.": "De lijst met wachtende berichten was beschadigd, dus dit kan al verstuurd zijn. MailCtrl kan het niet weten en verstuurt het niet vanzelf. Doe je dat wel, dan komt het misschien twee keer aan."
+"The list of waiting messages was damaged, so this one may have been sent already. MailCtrl can't tell, and doesn't send it by itself. If you do, it may arrive twice.": "De lijst met wachtende berichten was beschadigd, dus dit kan al verstuurd zijn. MailCtrl kan het niet weten en verstuurt het niet vanzelf. Doe je dat wel, dan komt het misschien twee keer aan.",
+ "Not carried out: the push address sent this on to another address ({host}). Check the address of your ntfy server.": "Niet uitgevoerd: het pushadres stuurde dit door naar een ander adres ({host}). Controleer het adres van je ntfy-server."
 }

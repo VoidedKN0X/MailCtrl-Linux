@@ -97,13 +97,15 @@ pub fn put(account: &str, folder: &str, uid: u32, raw: &[u8]) {
     }
     let Some(sealed) = secret::seal(&label(account, folder, uid), raw) else { return };
     let f = file(account, folder, uid);
-    if secret::write_atomic(&f, &sealed).is_ok() {
-        let used = used() + sealed.len() as i64;
-        USED.store(used, Ordering::SeqCst);
-        if used > LIMIT {
-            trim();
+    crate::data::cache::unless_gone(account, || {
+        if secret::write_atomic(&f, &sealed).is_ok() {
+            let used = used() + sealed.len() as i64;
+            USED.store(used, Ordering::SeqCst);
+            if used > LIMIT {
+                trim();
+            }
         }
-    }
+    });
 }
 
 pub fn remove(account: &str, folder: &str, uids: &[u32]) {
@@ -118,6 +120,7 @@ pub fn clear_folder(account: &str, folder: &str) {
     USED.store(-1, Ordering::SeqCst);
 }
 
+/// After [crate::data::cache::clear_account], which keeps copies from being added again.
 pub fn clear_account(account: &str) {
     let _ = std::fs::remove_dir_all(root().join(hash(account)));
     USED.store(-1, Ordering::SeqCst);

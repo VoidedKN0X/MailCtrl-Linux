@@ -10,7 +10,7 @@
 //! refresh brings the list back from the server.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
@@ -99,6 +99,11 @@ fn hash(s: &str) -> String {
     hex::encode(&sha2::Sha256::digest(s.as_bytes())[..12])
 }
 
+#[cfg(test)]
+pub fn account_dir(account: &str) -> String {
+    hash(account)
+}
+
 fn list_path(account: &str, folder: &str) -> std::path::PathBuf {
     super::data_dir().join("sealed").join("lists").join(hash(account)).join(format!("{}.bin", hash(folder)))
 }
@@ -134,10 +139,24 @@ fn with_list<T>(account: &str, folder: &str, f: impl FnOnce(&mut FolderList) -> 
     f(map.get_mut(&k).unwrap())
 }
 
+/// Accounts removed since the start (a number is never used again).
+static GONE: RwLock<Vec<String>> = RwLock::new(vec![]);
+
+/// Saves something of [account], unless it was removed: a refresh that was still running must not put its lists or
+/// messages back on the phone. The removal waits for what is being saved now.
+pub fn unless_gone(account: &str, save: impl FnOnce()) {
+    let gone = GONE.read().unwrap();
+    if !gone.iter().any(|a| a == account) {
+        save();
+    }
+}
+
 fn persist(account: &str, folder: &str, l: &FolderList) {
     let Ok(json) = serde_json::to_vec(l) else { return };
     if let Some(sealed) = secret::seal(&label(account, folder), &json) {
-        let _ = secret::write_atomic(&list_path(account, folder), &sealed);
+        unless_gone(account, || {
+            let _ = secret::write_atomic(&list_path(account, folder), &sealed);
+        });
     }
 }
 
@@ -328,7 +347,9 @@ pub fn put_folders(account: &str, list: &[FolderInfo]) {
     FOLDERS.lock().unwrap().get_or_insert_with(HashMap::new).insert(account.to_string(), list.to_vec());
     if let Ok(json) = serde_json::to_vec(list) {
         if let Some(s) = secret::seal(&format!("mailctrl:folders\0{account}"), &json) {
-            let _ = secret::write_atomic(&folders_path(account), &s);
+            unless_gone(account, || {
+                let _ = secret::write_atomic(&folders_path(account), &s);
+            });
         }
     }
     crate::events::emit(crate::events::Event::Folders { account: account.into() });
@@ -339,7 +360,9 @@ pub fn inbox_unread_by_account() -> HashMap<String, usize> {
     crate::data::accounts::all().into_iter().map(|a| (a.id.clone(), unread_shown(&a.id, "INBOX"))).collect()
 }
 
+/// Removes what is kept of an account's lists, and keeps more of it from being saved, also of its messages.
 pub fn clear_account(account: &str) {
+    GONE.write().unwrap().push(account.to_string());
     if let Some(m) = LISTS.lock().unwrap().as_mut() {
         m.retain(|k, _| !k.starts_with(&format!("{account}\n")));
     }

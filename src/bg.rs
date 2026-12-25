@@ -794,10 +794,65 @@ fn sync_push() {
     });
 }
 
+#[derive(Debug, PartialEq)]
+pub enum TestPush {
+    Sent,
+    Failed,
+    /// The address answered with another one. It isn't followed: that could lead anywhere.
+    SentOn(String),
+}
+
 /// Posts to the push address, like your mail watcher will.
-pub async fn test_push() -> bool {
-    let Some(addr) = push_address() else { return false };
-    rt::run(async move { crate::http::fetch("POST", &addr, &[("Content-Type", "text/plain")], b"wake", 64 * 1024, 0).await.is_ok_and(|r| (200..300).contains(&r.status)) }).await
+pub async fn test_push() -> TestPush {
+    let Some(addr) = push_address() else { return TestPush::Failed };
+    rt::run(async move { post_wake(&addr).await }).await
+}
+
+async fn post_wake(addr: &str) -> TestPush {
+    match crate::http::fetch("POST", addr, &[("Content-Type", "text/plain")], b"wake", 64 * 1024, 0).await {
+        Ok(r) if (200..300).contains(&r.status) => TestPush::Sent,
+        Ok(r) if (300..400).contains(&r.status) => match r.header("location") {
+            // (A path alone is on the same server.)
+            Some(to) => crate::http::host(to).or_else(|| crate::http::host(addr)).map_or(TestPush::Failed, TestPush::SentOn),
+            None => TestPush::Failed,
+        },
+        _ => TestPush::Failed,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_test_wake_up_goes_nowhere_else() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let a2 = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let mut b = vec![0u8; 4096];
+                let n = s.read(&mut b).await.unwrap_or(0);
+                let path = String::from_utf8_lossy(&b[..n]).split(' ').nth(1).unwrap_or("").to_string();
+                a2.lock().unwrap().push(path.clone());
+                let head = match path.as_str() {
+                    "/up" => "200 OK".to_string(),
+                    "/away" => format!("307 Moved\r\nLocation: http://localhost:{port}/up"),
+                    "/path" => "302 Moved\r\nLocation: /up".to_string(),
+                    "/lost" => "302 Moved".to_string(),
+                    _ => "404 Not Found".to_string(),
+                };
+                let _ = s.write_all(format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\n\r\n").as_bytes()).await;
+            }
+        });
+        let at = |p: &str| format!("http://127.0.0.1:{port}{p}");
+        assert_eq!(post_wake(&at("/up")).await, TestPush::Sent);
+        assert_eq!(post_wake(&at("/away")).await, TestPush::SentOn("localhost".into()));
+        assert_eq!(post_wake(&at("/path")).await, TestPush::SentOn("127.0.0.1".into()));
+        assert_eq!(post_wake(&at("/lost")).await, TestPush::Failed);
+        assert_eq!(post_wake(&at("/none")).await, TestPush::Failed);
+        assert_eq!(*asked.lock().unwrap(), ["/up", "/away", "/path", "/lost", "/none"], "one request each");
+    });
 }
 
 // ------------------------------------------------------------------ IMAP IDLE

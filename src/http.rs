@@ -67,6 +67,11 @@ fn parse(url: &str) -> Option<Url> {
     Some(Url { tls, port: port.unwrap_or(if tls { 443 } else { 80 }), host, path })
 }
 
+/// The server in an http(s) address.
+pub fn host(url: &str) -> Option<String> {
+    parse(url).map(|u| u.host)
+}
+
 async fn open(u: &Url) -> Result<Wire, HttpError> {
     let tcp = net::tcp(&u.host, u.port).await.map_err(|_| HttpError::Unreachable)?;
     Ok(if u.tls { Wire::Tls(net::tls(tcp, &u.host, &[]).await.map_err(|_| HttpError::Unreachable)?) } else { Wire::Plain(tcp) })

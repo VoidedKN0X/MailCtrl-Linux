@@ -158,8 +158,11 @@ fn build(win: &Window, col: &gtk::Box) {
             g.add(&action_row(t("Send a test wake-up"), Some(t("Posts to the push address, like your mail watcher will, so MailCtrl checks straight away")), Some("mail-send-symbolic"), move || {
                 let w = w.clone();
                 crate::rt::spawn_local(async move {
-                    let ok = bg::test_push().await;
-                    w.toast_long(if ok { t("Sent. “Last wake-up” updates when it arrives.") } else { t("Couldn't reach the push address. Is your ntfy server reachable from this phone?") });
+                    w.toast_long(&match bg::test_push().await {
+                        bg::TestPush::Sent => t("Sent. “Last wake-up” updates when it arrives.").to_string(),
+                        bg::TestPush::Failed => t("Couldn't reach the push address. Is your ntfy server reachable from this phone?").to_string(),
+                        bg::TestPush::SentOn(host) => f("Not carried out: the push address sent this on to another address ({host}). Check the address of your ntfy server.", &[("host", &host)]),
+                    });
                 });
             }));
             let (w, c) = (win.clone(), col.clone());
