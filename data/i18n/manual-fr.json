@@ -63,5 +63,6 @@
  "There is a folder with that name already": "Un dossier porte déjà ce nom",
  "This account has no Trash folder to put its messages in. Move or delete them first.": "Ce compte n'a pas de corbeille où mettre ses messages. Déplacez-les ou supprimez-les d'abord.",
  "Your mail server can't send to or from an address with letters like these: {address}": "Votre serveur de messagerie ne peut pas utiliser une adresse avec de telles lettres : {address}",
- "This draft can't be saved right now. It goes on waiting.": "Ce brouillon ne peut pas être enregistré pour l'instant. Le message reste en attente."
+ "This draft can't be saved right now. It goes on waiting.": "Ce brouillon ne peut pas être enregistré pour l'instant. Le message reste en attente.",
+ "{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Il reste dans Vous, « Programmés et reportés », et un nouvel essai suivra."
 }

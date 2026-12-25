@@ -755,5 +755,6 @@
 "This draft can't be saved right now. It goes on waiting.": "Ce brouillon ne peut pas être enregistré pour l'instant. Le message reste en attente.",
 "This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Ce brouillon ne peut pas être enregistré pour le moment. Il n'existe que tant que MailCtrl reste ouvert.",
 "Waits for a connection. See You, “Scheduled and snoozed”": "En attente de connexion. Voir Vous, « Programmés et reportés »",
-"this phone can't keep it encrypted right now": "ce téléphone ne peut pas le garder chiffré pour le moment"
+"this phone can't keep it encrypted right now": "ce téléphone ne peut pas le garder chiffré pour le moment",
+"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Il reste dans Vous, « Programmés et reportés », et un nouvel essai suivra."
 }

@@ -755,5 +755,6 @@
 "This draft can't be saved right now. It goes on waiting.": "Dieser Entwurf kann gerade nicht gespeichert werden. Die Nachricht wartet weiter.",
 "This draft can't be saved right now. It's only there as long as MailCtrl stays open.": "Dieser Entwurf kann gerade nicht gespeichert werden. Er ist nur da, solange MailCtrl geöffnet bleibt.",
 "Waits for a connection. See You, “Scheduled and snoozed”": "Wartet auf Verbindung. Siehe Du, „Geplant und zurückgestellt“",
-"this phone can't keep it encrypted right now": "Das Telefon kann sie gerade nicht verschlüsselt speichern"
+"this phone can't keep it encrypted right now": "Das Telefon kann sie gerade nicht verschlüsselt speichern",
+"{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.": "{reason}. Sie bleibt unter Du, „Geplant und zurückgestellt“, und wird erneut versucht."
 }

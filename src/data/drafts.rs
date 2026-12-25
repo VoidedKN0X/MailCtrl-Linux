@@ -201,7 +201,7 @@ fn keep_trying() {
             if retry() {
                 break;
             }
-            pause = (pause * 2).min(60);
+            pause = (pause * 2).min(15);
         }
     });
 }

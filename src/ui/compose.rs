@@ -1055,10 +1055,10 @@ fn send(fm: &Rc<Form>, signer: Option<UnlockedKey>, at: Option<i64>) {
                     w.toast_long(&f("Will be sent {when}", &[("when", &fmt::short_when(at))]));
                 }
             }
-            Ok(crate::actions::SendOutcome::Maybe(reason)) => w.toast_long(&reason),
-            Ok(crate::actions::SendOutcome::NoConnection) => w.toast_long(t("Waits for a connection. See You, “Scheduled and snoozed”")),
-            Err(reason) if drafts::is_unsaved(&id) => w.toast_long(&f("Not sent: {reason}. The draft is only there as long as MailCtrl stays open.", &[("reason", &reason)])),
-            Err(reason) => w.toast_long(&f("Not sent: {reason}. It's kept in your drafts.", &[("reason", &reason)])),
+            Ok(crate::actions::SendOutcome::Maybe(reason)) => w.toast_result(&reason),
+            Ok(crate::actions::SendOutcome::NoConnection) => w.toast_result(t("Waits for a connection. See You, “Scheduled and snoozed”")),
+            Err(reason) if drafts::is_unsaved(&id) => w.toast_result(&f("Not sent: {reason}. The draft is only there as long as MailCtrl stays open.", &[("reason", &reason)])),
+            Err(reason) => w.toast_result(&f("Not sent: {reason}. It's kept in your drafts.", &[("reason", &reason)])),
         }
     });
 }

@@ -14,7 +14,7 @@ use crate::data::pending::{self, Change, What};
 use crate::data::accounts::Account;
 use crate::data::filters::{Filters, SCRIPT};
 use crate::data::{accounts, cache, lists, prefs};
-use crate::i18n::t;
+use crate::i18n::{f, t};
 use crate::mail::client;
 use crate::mail::sieve::Sieve;
 use crate::mail::{FolderInfo, MailError, MessageHeader, OutgoingAttachment, OutgoingMessage, now_ms};
@@ -421,7 +421,7 @@ async fn send_inner(draft: &Draft, attachments: Vec<OutgoingAttachment>, signer:
             }
             // It can't be taken off the list now, so it goes out by itself later: not a draft as well.
             drafts::delete(&draft.id);
-            Ok(SendOutcome::Maybe(e.message()))
+            Ok(SendOutcome::Maybe(f("{reason}. It stays under You, “Scheduled and snoozed”, and is tried again.", &[("reason", &e.message())])))
         }
     }
 }
