@@ -72,6 +72,10 @@ async fn get_or_make(ask: impl AsyncFn(Secret) -> Result<Option<Vec<u8>>, ()>) -
 }
 
 async fn init() -> bool {
+    // Test builds: as in [ask].
+    if crate::hook!("MAILCTRL_KEYRING_SILENT").as_deref() == Ok(DATA) {
+        return false;
+    }
     let Ok((key, new)) = get_or_make(async |what| guard::keyring(crate::app_id(), DATA, what).await).await else { return false };
     if new {
         // Files made with an earlier key can't be read any more. They're put aside, never deleted.
