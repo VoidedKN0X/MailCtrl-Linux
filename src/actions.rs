@@ -173,9 +173,9 @@ async fn change(account: &str, folder: &str, uids: Vec<u32>, what: What) -> Resu
 /// [again]: it may have been (half) done before.
 async fn apply(c: &Change, again: bool) -> Result<(), MailError> {
     match &c.what {
-        What::Flag { flag, on } => client::set_flag(&c.account, &c.folder, &c.uids, flag, *on).await,
-        What::Move { target } => client::move_to(&c.account, &c.folder, &c.uids, target, again).await,
-        What::Delete => client::delete(&c.account, &c.folder, &c.uids, again).await,
+        What::Flag { flag, on } => client::set_flag(&c.account, &c.folder, &c.uids, c.validity, flag, *on).await,
+        What::Move { target } => client::move_to(&c.account, &c.folder, &c.uids, c.validity, target, again).await,
+        What::Delete => client::delete(&c.account, &c.folder, &c.uids, c.validity, again).await,
     }
 }
 
@@ -302,9 +302,16 @@ pub async fn junk(headers: Vec<MessageHeader>) -> Result<(), MailError> {
 
 pub async fn empty_folder(account: &str, folder: &str) -> Result<(), MailError> {
     // Asked first: this can't wait for a connection (other mail may be in there by then).
-    let r = client::empty_folder(account, folder).await;
+    // What you took out of it without a connection goes out first. Refused: it's still in there, so you look again.
+    let r = match catch_up(account).await {
+        Ok(()) if cache::to_start_over(account).iter().any(|f| f == folder) => Err(client::folder_changed()),
+        Ok(()) => client::empty_folder(account, folder).await,
+        Err(e) => Err(e),
+    };
     if r.is_ok() {
         cache::clear_folder(account, folder);
+        // Mail that came in meanwhile is still there.
+        let _ = refresh(account, folder).await;
     }
     on_server(account, folder, r).await
 }

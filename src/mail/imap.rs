@@ -312,6 +312,16 @@ pub fn quote(s: &str) -> String {
 
 /// A UID set like "1,3:5" from a list.
 pub fn uid_set(uids: &[u32]) -> String {
+    uid_sets_of(uids, usize::MAX).pop().unwrap_or_default()
+}
+
+/// [uid_set] in pieces: servers take a command line of about 8000 characters at least.
+pub fn uid_sets(uids: &[u32]) -> Vec<String> {
+    uid_sets_of(uids, 7000)
+}
+
+fn uid_sets_of(uids: &[u32], most: usize) -> Vec<String> {
+    let mut done = vec![];
     let mut v: Vec<u32> = uids.to_vec();
     v.sort_unstable();
     v.dedup();
@@ -324,6 +334,9 @@ pub fn uid_set(uids: &[u32]) -> String {
             i += 1;
             end = v[i];
         }
+        if out.len() > most {
+            done.push(std::mem::take(&mut out));
+        }
         if !out.is_empty() {
             out.push(',');
         }
@@ -334,7 +347,10 @@ pub fn uid_set(uids: &[u32]) -> String {
         }
         i += 1;
     }
-    out
+    if !out.is_empty() {
+        done.push(out);
+    }
+    done
 }
 
 impl Imap {
@@ -734,23 +750,54 @@ impl Imap {
         self.command(&format!("UID STORE {set} {}FLAGS.SILENT ({flag})", if add { "+" } else { "-" })).await
     }
 
-    /// Moves messages: MOVE when the server has it, else COPY, mark deleted and expunge.
-    pub async fn uid_move(&mut self, set: &str, target: &str) -> Result<(), MailError> {
+    /// Moves messages: MOVE when the server has it, else COPY and [Imap::remove].
+    pub async fn uid_move(&mut self, uids: &[u32], target: &str) -> Result<(), MailError> {
         if self.has("MOVE") {
-            return self.command(&format!("UID MOVE {set} {}", quote(target))).await;
+            return self.command(&format!("UID MOVE {} {}", uid_set(uids), quote(target))).await;
         }
-        self.command(&format!("UID COPY {set} {}", quote(target))).await?;
-        self.uid_store(set, "\\Deleted", true).await?;
-        self.expunge(set).await
+        self.may_remove(uids).await?;
+        self.command(&format!("UID COPY {} {}", uid_set(uids), quote(target))).await?;
+        self.remove(uids).await
     }
 
-    /// Removes messages marked deleted: only [set] with UIDPLUS, otherwise every one in the folder.
-    pub async fn expunge(&mut self, set: &str) -> Result<(), MailError> {
+    /// Whether [uids] can be deleted from the open folder without anything else going along. Without UIDPLUS a server
+    /// only knows "delete everything that is marked", so nothing else may be marked (by another program).
+    pub async fn may_remove(&mut self, uids: &[u32]) -> Result<(), MailError> {
         if self.has("UIDPLUS") {
-            self.command(&format!("UID EXPUNGE {set}")).await
-        } else {
-            self.command("EXPUNGE").await
+            return Ok(());
         }
+        // First what changed since the last command.
+        self.noop().await?;
+        if self.uid_search("DELETED").await?.iter().all(|u| uids.contains(u)) {
+            return Ok(());
+        }
+        Err(MailError::other(t("Nothing was deleted or moved. Another app marked other mail in this folder as deleted, and this server would delete that too. Finish or undo that in the other app first.")))
+    }
+
+    /// Deletes messages from the open folder for good: exactly [uids], also when it's done again after a broken
+    /// connection.
+    pub async fn remove(&mut self, uids: &[u32]) -> Result<(), MailError> {
+        self.may_remove(uids).await?;
+        let sets = uid_sets(uids);
+        for s in &sets {
+            self.uid_store(s, "\\Deleted", true).await?;
+        }
+        if self.has("UIDPLUS") {
+            for s in &sets {
+                self.command(&format!("UID EXPUNGE {s}")).await?;
+            }
+            return Ok(());
+        }
+        // Once more, right before: something else may have been marked meanwhile.
+        if let Err(e) = self.may_remove(uids).await {
+            if !e.is_net() {
+                for s in &sets {
+                    let _ = self.uid_store(s, "\\Deleted", false).await;
+                }
+            }
+            return Err(e);
+        }
+        self.command("EXPUNGE").await
     }
 
     /// Stores a message in [mailbox] (the copy in Sent).

@@ -73,5 +73,6 @@
  "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} brouillons ne peuvent plus être ouverts : le trousseau de ce téléphone a perdu leur clé. Ils sont conservés tels quels.",
  "Some can't be opened any more": "Certains ne peuvent plus être ouverts",
  "Don't show this again": "Ne plus afficher",
- "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Le trousseau de ce téléphone ne répond pas. Vos messages sont toujours là, et MailCtrl continue d'essayer."
+ "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Le trousseau de ce téléphone ne répond pas. Vos messages sont toujours là, et MailCtrl continue d'essayer.",
+ "Nothing was deleted or moved. Another app marked other mail in this folder as deleted, and this server would delete that too. Finish or undo that in the other app first.": "Rien n'a été supprimé ni déplacé. Une autre application a marqué d'autres messages de ce dossier comme supprimés, et ce serveur les supprimerait aussi. Terminez ou annulez d'abord cela dans l'autre application."
 }

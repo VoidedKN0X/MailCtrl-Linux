@@ -384,8 +384,8 @@ fn renumbered_folder() {
         client::close_all();
         assert!(client::open(&a.id, "Work", h.uid, false, None).await.unwrap().text.unwrap().contains("number 1."), "the copy on the phone");
         assert!(client::open_in_parts(&a.id, "Work", &h).await.is_err());
-        assert!(client::set_flag(&a.id, "Work", &[h.uid], "\\Seen", true).await.is_err());
-        assert!(client::delete(&a.id, "Work", &[h.uid], false).await.is_err());
+        assert!(client::set_flag(&a.id, "Work", &[h.uid], cache::validity(&a.id, "Work"), "\\Seen", true).await.is_err());
+        assert!(client::delete(&a.id, "Work", &[h.uid], cache::validity(&a.id, "Work"), false).await.is_err());
         o.unselect().await;
         assert_eq!(o.status("Work").await.unwrap(), (3, 3));
         crate::actions::refresh(&a.id, "Work").await.unwrap();
@@ -996,7 +996,7 @@ fn changes_without_a_connection() {
         // Another program deletes one of them meanwhile, and new mail comes in.
         o.select(INBOX, true).await.unwrap();
         o.uid_store(&hs[3].uid.to_string(), "\\Deleted", true).await.unwrap();
-        o.expunge(&hs[3].uid.to_string()).await.unwrap();
+        o.remove(&[hs[3].uid]).await.unwrap();
         fill(&mut o, INBOX, 7, 1).await;
         snip.off(false);
         crate::actions::refresh(&a.id, INBOX).await.unwrap();

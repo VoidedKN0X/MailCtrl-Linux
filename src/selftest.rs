@@ -84,7 +84,7 @@ pub async fn run() {
     let sec = check!("FETCH section 2", imap.uid_fetch(&uid.to_string(), "UID BODY.PEEK[2]").await);
     let d = sec.into_iter().next().and_then(|f| f.sections.into_iter().next()).map(|s| (s.0, s.1.len()));
     println!("     section: {:?}", d);
-    check!("MOVE to Archive", imap.uid_move(&uid_set(&[uid]), "Archive").await);
+    check!("MOVE to Archive", imap.uid_move(&[uid], "Archive").await);
     // IDLE: start, stop.
     let tag = check!("IDLE start", imap.idle_start().await);
     check!("IDLE done", imap.idle_done(&tag).await);

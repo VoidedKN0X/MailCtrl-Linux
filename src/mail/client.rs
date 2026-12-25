@@ -346,7 +346,7 @@ fn folder_gone() -> MailError {
     MailError::other(t("That folder isn't on the server any more. Refresh the list."))
 }
 
-fn folder_changed() -> MailError {
+pub fn folder_changed() -> MailError {
     MailError::other(t("The folder isn't as it was when you were asked: there is other mail in it now. Nothing was deleted; look at it again."))
 }
 
@@ -387,7 +387,7 @@ pub async fn delete_folder(account_id: &str, folder: &str, expected: u32) -> Res
                 return Err(MailError::other(t("This account has no Trash folder to put its messages in. Move or delete them first.")));
             };
             let uids = imap.uid_search("ALL").await?;
-            imap.uid_move(&uid_set(&uids), &trash).await?;
+            imap.uid_move(&uids, &trash).await?;
         }
         imap.unselect().await;
         if imap.status(folder).await?.0 != 0 {
@@ -1024,20 +1024,36 @@ pub async fn validity(account_id: &str, folder: &str) -> Result<u32, MailError> 
 /// The open folder still has the numbering its list was read with. If not (deleted and made again, or the mail moved to
 /// another server), the same numbers mean other messages now, and nothing may be done to those.
 fn same_numbering(account_id: &str, folder: &str, imap: &Imap) -> Result<(), MailError> {
-    let known = crate::data::cache::validity(account_id, folder);
+    numbered(crate::data::cache::validity(account_id, folder), imap)
+}
+
+/// [same_numbering], for numbers that belong to numbering [known] (0: not known).
+fn numbered(known: u32, imap: &Imap) -> Result<(), MailError> {
     match &imap.selected {
         Some(s) if known != 0 && s.uid_validity != 0 && s.uid_validity != known => Err(MailError::gone()),
         _ => Ok(()),
     }
 }
 
-pub async fn set_flag(account_id: &str, folder: &str, uids: &[u32], flag: &str, value: bool) -> Result<(), MailError> {
+/// Opens [folder] to change [uids] in it, which belong to numbering [known]. Not known: noted now, so that a second try
+/// on a new connection doesn't hit other messages.
+async fn open_for(imap: &mut Imap, folder: &str, uids: &[u32], known: &mut u32) -> Result<(), MailError> {
+    imap.select_for(folder, true, uids).await?;
+    numbered(*known, imap)?;
+    if *known == 0 {
+        *known = imap.selected.as_ref().map_or(0, |s| s.uid_validity);
+    }
+    Ok(())
+}
+
+/// [validity] here and below: the folder's numbering that [uids] belong to.
+pub async fn set_flag(account_id: &str, folder: &str, uids: &[u32], validity: u32, flag: &str, value: bool) -> Result<(), MailError> {
     if uids.is_empty() {
         return Ok(());
     }
+    let mut known = validity;
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select_for(folder, true, uids).await?;
-        same_numbering(account_id, folder, imap)?;
+        open_for(imap, folder, uids, &mut known).await?;
         imap.uid_store(&uid_set(uids), flag, value).await
     })?;
     kept_flag(account_id, folder, uids, flag, value);
@@ -1063,6 +1079,7 @@ fn forget_kept(account_id: &str, folder: &str, uids: &[u32]) {
 /// Moving on a server that can only copy and delete. [tried]: it may have been half done before, so what [target] has
 /// already isn't copied again.
 async fn move_by_copy(imap: &mut Imap, folder: &str, uids: &[u32], target: &str, tried: bool) -> Result<(), MailError> {
+    imap.may_remove(uids).await?;
     let mut copy = uids.to_vec();
     if tried {
         copy.clear();
@@ -1077,21 +1094,19 @@ async fn move_by_copy(imap: &mut Imap, folder: &str, uids: &[u32], target: &str,
     if !copy.is_empty() {
         imap.command(&format!("UID COPY {} {}", uid_set(&copy), quote(target))).await?;
     }
-    imap.uid_store(&uid_set(uids), "\\Deleted", true).await?;
-    imap.expunge(&uid_set(uids)).await
+    imap.remove(uids).await
 }
 
 /// Moves messages to another folder of the same account. [again]: it was tried before, and may have been half done.
-pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str, again: bool) -> Result<(), MailError> {
+pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], validity: u32, target: &str, again: bool) -> Result<(), MailError> {
     if uids.is_empty() || folder == target {
         return Ok(());
     }
-    let mut tried = again;
+    let (mut tried, mut known) = (again, validity);
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select_for(folder, true, uids).await?;
-        same_numbering(account_id, folder, imap)?;
+        open_for(imap, folder, uids, &mut known).await?;
         if imap.has("MOVE") {
-            return imap.uid_move(&uid_set(uids), target).await;
+            return imap.uid_move(uids, target).await;
         }
         let before = std::mem::replace(&mut tried, true);
         move_by_copy(imap, folder, uids, target, before).await
@@ -1101,33 +1116,46 @@ pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], target: &str,
 }
 
 /// Deletes messages: to the Trash folder, or for good when they're already there (or there is no Trash).
-pub async fn delete(account_id: &str, folder: &str, uids: &[u32], again: bool) -> Result<(), MailError> {
+pub async fn delete(account_id: &str, folder: &str, uids: &[u32], validity: u32, again: bool) -> Result<(), MailError> {
     if uids.is_empty() {
         return Ok(());
     }
     if let Some(trash) = accounts::get(account_id).and_then(|a| a.trash_folder).filter(|t| t != folder) {
-        return move_to(account_id, folder, uids, &trash, again).await;
+        return move_to(account_id, folder, uids, validity, &trash, again).await;
     }
+    let mut known = validity;
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        imap.select_for(folder, true, uids).await?;
-        same_numbering(account_id, folder, imap)?;
-        let set = uid_set(uids);
-        imap.uid_store(&set, "\\Deleted", true).await?;
-        imap.expunge(&set).await
+        delete_in(imap, folder, uids, &mut known).await
     })?;
     forget_kept(account_id, folder, uids);
     Ok(())
 }
 
-/// Deletes everything in a folder for good (Trash or Junk).
+async fn delete_in(imap: &mut Imap, folder: &str, uids: &[u32], known: &mut u32) -> Result<(), MailError> {
+    open_for(imap, folder, uids, known).await?;
+    imap.remove(uids).await
+}
+
+/// What is in [folder] is noted the first time (its numbering and the messages' numbers). A second try, on a new
+/// connection, deletes only those: mail that came in meanwhile stays.
+async fn empty_in(imap: &mut Imap, folder: &str, noted: &mut Option<(u32, Vec<u32>)>) -> Result<(), MailError> {
+    let validity = imap.select_now(folder, true).await?.uid_validity;
+    if noted.is_none() {
+        *noted = Some((validity, imap.uid_search("ALL").await?));
+    }
+    match noted {
+        // Made anew since: these numbers are other messages.
+        Some((v, _)) if *v != validity => Err(folder_gone()),
+        Some((_, uids)) if !uids.is_empty() => imap.remove(uids).await,
+        _ => Ok(()),
+    }
+}
+
+/// Deletes everything that is in a folder now for good (Trash or Junk).
 pub async fn empty_folder(account_id: &str, folder: &str) -> Result<(), MailError> {
+    let mut noted = None;
     crate::with_imap!(account_id, Lane::User, |_, imap| {
-        let exists = imap.select_now(folder, true).await?.exists;
-        if exists > 0 {
-            imap.command("STORE 1:* +FLAGS.SILENT (\\Deleted)").await?;
-            imap.command("EXPUNGE").await?;
-        }
-        Ok(())
+        empty_in(imap, folder, &mut noted).await
     })?;
     super::store::clear_folder(account_id, folder);
     Ok(())
@@ -1319,4 +1347,199 @@ pub async fn speed_test(account_id: &str) -> Result<SpeedReport, MailError> {
     .await;
     imap.logout().await;
     res
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+    use crate::mail::{Security, ServerConfig};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// A folder on a stand-in server: what is in it, and when to break the connection.
+    #[derive(Default)]
+    struct Box_ {
+        caps: &'static str,
+        validity: u32,
+        /// Number, and marked as deleted.
+        mail: Vec<(u32, bool)>,
+        copied: Vec<u32>,
+        /// Breaks once: at the first command with this in it, before or after doing it; then this happens.
+        cut: Option<(&'static str, bool, fn(&mut Box_))>,
+        /// Happens once after the first command with this in it.
+        then: Option<(&'static str, fn(&mut Box_))>,
+        got: Vec<String>,
+    }
+    type Shared = Arc<Mutex<Box_>>;
+
+    fn within(set: &str, u: u32) -> bool {
+        set.split(',').any(|p| {
+            let (a, b) = p.split_once(':').unwrap_or((p, p));
+            (a.parse::<u32>().unwrap()..=b.parse::<u32>().unwrap()).contains(&u)
+        })
+    }
+
+    impl Box_ {
+        fn does(&mut self, c: &str) -> String {
+            let w: Vec<&str> = c.split(' ').collect();
+            match w.as_slice() {
+                ["CAPABILITY"] => format!("* CAPABILITY IMAP4rev1{}\r\n", self.caps),
+                ["SELECT", ..] => format!("* {} EXISTS\r\n* OK [UIDVALIDITY {}] x\r\n* OK [UIDNEXT 900] x\r\n", self.mail.len(), self.validity),
+                ["UID", "SEARCH", what] => {
+                    let l: Vec<String> = self.mail.iter().filter(|m| *what == "ALL" || m.1).map(|m| m.0.to_string()).collect();
+                    format!("* SEARCH {}\r\n", l.join(" ")).replace(" \r", "\r")
+                }
+                ["UID", "STORE", set, op, _] => {
+                    self.mail.iter_mut().filter(|m| within(set, m.0)).for_each(|m| m.1 = op.starts_with('+'));
+                    String::new()
+                }
+                ["UID", "COPY", set, _] => {
+                    let l: Vec<u32> = self.mail.iter().map(|m| m.0).filter(|u| within(set, *u)).collect();
+                    self.copied.extend(l);
+                    String::new()
+                }
+                ["UID", "EXPUNGE", set] => {
+                    self.mail.retain(|m| !(m.1 && within(set, m.0)));
+                    String::new()
+                }
+                ["EXPUNGE"] => {
+                    self.mail.retain(|m| !m.1);
+                    String::new()
+                }
+                _ => String::new(),
+            }
+        }
+        fn left(&self) -> Vec<u32> {
+            self.mail.iter().map(|m| m.0).collect()
+        }
+    }
+
+    async fn server(b: Box_) -> (Shared, u16) {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let b = Arc::new(Mutex::new(b));
+        let shared = b.clone();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let b = b.clone();
+                tokio::spawn(async move {
+                    let (r, mut w) = s.into_split();
+                    let mut lines = BufReader::new(r).lines();
+                    w.write_all(b"* OK hello\r\n").await.unwrap();
+                    while let Ok(Some(c)) = lines.next_line().await {
+                        let (tag, c) = c.split_once(' ').unwrap();
+                        let answer = {
+                            let mut b = b.lock().unwrap();
+                            b.got.push(c.to_string());
+                            let cut = b.cut.take_if(|x| c.contains(x.0));
+                            if let Some((_, after, then)) = cut {
+                                if after {
+                                    b.does(c);
+                                }
+                                then(&mut b);
+                                return;
+                            }
+                            let a = b.does(c);
+                            if let Some((_, f)) = b.then.take_if(|x| c.contains(x.0)) {
+                                f(&mut b);
+                            }
+                            a
+                        };
+                        if w.write_all(format!("{answer}{tag} OK done\r\n").as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (shared, port)
+    }
+
+    async fn sign_in(port: u16) -> Imap {
+        let cfg = ServerConfig { host: "127.0.0.1".into(), port, security: Security::None, username: "alice".into() };
+        Imap::connect(&cfg, &[], "x", Duration::from_secs(5)).await.unwrap()
+    }
+
+    fn mail(uids: &[u32]) -> Vec<(u32, bool)> {
+        uids.iter().map(|u| (*u, false)).collect()
+    }
+
+    const PLUS: &str = " UIDPLUS";
+
+    #[test]
+    fn emptying_again_after_a_break_leaves_new_mail() {
+        crate::rt::rt().block_on(async {
+            for caps in [PLUS, ""] {
+                for (at, after) in [("UID STORE", false), ("UID STORE", true), ("EXPUNGE", false), ("EXPUNGE", true)] {
+                    let (b, port) = server(Box_ { caps, validity: 5, mail: mail(&[3, 4, 9]), cut: Some((at, after, |b| b.mail.push((12, false)))), ..Default::default() }).await;
+                    let mut noted = None;
+                    assert!(empty_in(&mut sign_in(port).await, "Trash", &mut noted).await.unwrap_err().is_net());
+                    empty_in(&mut sign_in(port).await, "Trash", &mut noted).await.unwrap();
+                    assert_eq!(b.lock().unwrap().left(), [12], "{caps} {at} {after}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn a_folder_made_anew_is_left_alone() {
+        crate::rt::rt().block_on(async {
+            let anew = |b: &mut Box_| {
+                b.validity = 6;
+                b.mail = mail(&[3, 4]);
+            };
+            let (b, port) = server(Box_ { caps: PLUS, validity: 5, mail: mail(&[3, 4]), cut: Some(("UID STORE", false, anew)), ..Default::default() }).await;
+            let mut noted = None;
+            assert!(empty_in(&mut sign_in(port).await, "Trash", &mut noted).await.unwrap_err().is_net());
+            assert!(matches!(empty_in(&mut sign_in(port).await, "Trash", &mut noted).await, Err(MailError::Other(_))));
+            assert_eq!(b.lock().unwrap().mail, mail(&[3, 4]));
+            // One message or a selection: also when the numbering wasn't known before the first try.
+            for known in [0, 5] {
+                let (b, port) = server(Box_ { caps: PLUS, validity: 5, mail: mail(&[3, 4]), cut: Some(("UID STORE", false, anew)), ..Default::default() }).await;
+                let mut known = known;
+                assert!(delete_in(&mut sign_in(port).await, "Trash", &[3], &mut known).await.unwrap_err().is_net());
+                assert!(matches!(delete_in(&mut sign_in(port).await, "Trash", &[3], &mut known).await, Err(MailError::Other(_))));
+                assert_eq!(b.lock().unwrap().mail, mail(&[3, 4]));
+            }
+        });
+    }
+
+    #[test]
+    fn what_another_program_marked_stays() {
+        crate::rt::rt().block_on(async {
+            let marked = || vec![(3, false), (4, true), (9, false)];
+            // The server can delete by number: only that one goes.
+            let (b, port) = server(Box_ { caps: PLUS, validity: 5, mail: marked(), ..Default::default() }).await;
+            delete_in(&mut sign_in(port).await, "Trash", &[3], &mut 5).await.unwrap();
+            assert_eq!(b.lock().unwrap().mail, [(4, true), (9, false)]);
+            // It can't: nothing is deleted, nothing is marked, and it's said. The same for a move by copying.
+            let (b, port) = server(Box_ { validity: 5, mail: marked(), ..Default::default() }).await;
+            let mut imap = sign_in(port).await;
+            assert!(matches!(delete_in(&mut imap, "Trash", &[3], &mut 5).await, Err(MailError::Other(m)) if m.contains("Another app")));
+            assert!(move_by_copy(&mut imap, "Trash", &[3], "Archive", false).await.is_err());
+            assert!(imap.uid_move(&[3], "Archive").await.is_err());
+            {
+                let b = b.lock().unwrap();
+                assert!(b.mail == marked() && b.copied.is_empty());
+                assert!(!b.got.iter().any(|c| c.starts_with("EXPUNGE")), "{:?}", b.got);
+            }
+            // Marked in between: ours are put back as they were.
+            let (b, port) = server(Box_ { validity: 5, mail: mail(&[3, 4]), then: Some(("UID STORE", |b| b.mail[1].1 = true)), ..Default::default() }).await;
+            assert!(delete_in(&mut sign_in(port).await, "Trash", &[3], &mut 5).await.is_err());
+            assert_eq!(b.lock().unwrap().mail, [(3, false), (4, true)]);
+            // Marked by an earlier try that broke off: that's ours.
+            let (b, port) = server(Box_ { validity: 5, mail: vec![(3, true), (4, false)], ..Default::default() }).await;
+            delete_in(&mut sign_in(port).await, "Trash", &[3], &mut 5).await.unwrap();
+            assert_eq!(b.lock().unwrap().left(), [4]);
+        });
+    }
+
+    #[test]
+    fn many_messages_go_in_pieces() {
+        let uids: Vec<u32> = (0..5000).map(|i| 100_000 + i * 2).collect();
+        let sets = crate::mail::imap::uid_sets(&uids);
+        assert!(sets.len() > 1 && sets.iter().all(|s| s.len() < 7100));
+        assert_eq!(sets.join(","), uid_set(&uids));
+        assert!(crate::mail::imap::uid_sets(&[]).is_empty() && uid_set(&[]).is_empty());
+    }
 }

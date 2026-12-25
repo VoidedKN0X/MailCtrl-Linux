@@ -73,5 +73,6 @@
  "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} concepten kunnen niet meer geopend worden: de sleutelbos van deze telefoon is de sleutel ervan kwijt. Ze blijven bewaard zoals ze zijn.",
  "Some can't be opened any more": "Sommige kunnen niet meer geopend worden",
  "Don't show this again": "Dit niet meer tonen",
- "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "De sleutelbos van deze telefoon antwoordt niet. Je mail is er nog, en MailCtrl blijft het proberen."
+ "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "De sleutelbos van deze telefoon antwoordt niet. Je mail is er nog, en MailCtrl blijft het proberen.",
+ "Nothing was deleted or moved. Another app marked other mail in this folder as deleted, and this server would delete that too. Finish or undo that in the other app first.": "Er is niets verwijderd of verplaatst. Een andere app markeerde andere mail in deze map als verwijderd, en deze server zou die ook verwijderen. Werk dat eerst af in de andere app, of maak het daar ongedaan."
 }

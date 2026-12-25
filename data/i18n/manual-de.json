@@ -73,5 +73,6 @@
  "{n} drafts can't be opened any more: this phone's keyring lost the key for them. They're kept as they are.": "{n} Entwürfe können nicht mehr geöffnet werden: Der Schlüsselbund dieses Telefons hat den Schlüssel dafür verloren. Sie bleiben, wie sie sind.",
  "Some can't be opened any more": "Einige können nicht mehr geöffnet werden",
  "Don't show this again": "Nicht mehr anzeigen",
- "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Der Schlüsselbund dieses Telefons antwortet nicht. Deine Mail ist noch da, und MailCtrl versucht es weiter."
+ "This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying.": "Der Schlüsselbund dieses Telefons antwortet nicht. Deine Mail ist noch da, und MailCtrl versucht es weiter.",
+ "Nothing was deleted or moved. Another app marked other mail in this folder as deleted, and this server would delete that too. Finish or undo that in the other app first.": "Es wurde nichts gelöscht oder verschoben. Eine andere App hat andere Mail in diesem Ordner als gelöscht markiert, und dieser Server würde sie auch löschen. Schließe das zuerst in der anderen App ab oder mach es dort rückgängig."
 }
