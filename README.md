@@ -86,6 +86,10 @@ Everything MailCtrl for Android does, on a Linux phone:
   glowing ring on the Inbox, the "MailCtrl" wordmark, square back buttons, and a floating pill tab
   bar that blurs what scrolls under it (solid with **Reduce transparency**). System, Light, Dark and Black themes,
   system fonts only, and English, Dutch, French and German following the phone's language
+- **Short vibrations** when you switch tabs, flip a switch or type your PIN; a firmer one when you
+  hold a message, when a swipe on one does its action, and after a wrong PIN. They follow the
+  phone's own feedback setting (feedbackd): on silent nothing vibrates. The app has no switch of its
+  own for them.
 - Easter egg: an empty inbox is **Inbox zero**, with a small bobbing island
 
 ### Send later, Undo send and Snooze
