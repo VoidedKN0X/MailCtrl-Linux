@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.29" date="2026-12-26">
+      <description>
+        <p>Deleting a message never deletes it for good by itself any more. When the server's list of folders came back empty or without Trash, MailCtrl took the account for one that has no Trash and deleted the message on the server for good. Now it goes to Trash, waits, or MailCtrl asks "Delete for good?" first. Messages deleted without a connection come back in their list when the account has no Trash, and MailCtrl says how many. Answers from the server with something missing no longer empty a list or remove the copies on the phone, and filter rules missing from the server's list aren't written over. Saving the settings or an attachment no longer cuts an older file short when the phone is full, and says when something may be missing. The fault was found by reading the code; automatic tests then showed it in 1.0.28, and so did a Fairphone 6 with made-up mail and a test server. Seen there with this version: the question, answered with yes and with no, also with the app locked in between; an ordinary delete that goes to Trash; and the update from 1.0.28 with a PIN and two messages deleted without a connection. Only in automatic tests: the other incomplete answers and the filter rules. Not tried: the question for several messages at once, and real mail providers.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.29</url>
+    </release>
     <release version="1.0.28" date="2026-12-25">
       <description>
         <p>Short vibrations on tabs, PIN keys, switches, swipes and a long press; they follow the phone's feedback setting. The keys of the PIN page stay in place while its text changes. Removing an account leaves none of its lists or messages behind, also when mail was just being fetched. A test wake-up that is sent on to another address now says so. Seen on a Fairphone 6 with made-up mail and a test server: the update from 1.0.27 with a PIN, the PIN page at large text, which places ask for a vibration, the removal of an account, and the test wake-up. Removing an account while mail is being fetched was only tried in an automatic test. Not tried: the fingerprint, and whether the vibrations can be felt.</p>
