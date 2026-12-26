@@ -34,7 +34,7 @@ jobs:
   release:
     needs: tests
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@8a25016f967a0ad053826445396f55c9d1962558 # main
+    uses: VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml@e6ff2bb861e45f46b264aa56ae11e98b0a0cd8c2 # main
     permissions:
       contents: write      # the release and its tag
       id-token: write      # signing the build provenance attestation

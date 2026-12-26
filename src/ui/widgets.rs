@@ -326,6 +326,27 @@ pub fn confirm(parent: &impl IsA<gtk::Widget>, title: &str, body: &str, confirm_
     auto_respond(&d);
 }
 
+/// Asks about messages that couldn't go to Trash ([crate::actions::delete]): the only way they go for good.
+pub fn ask_for_good(win: &crate::ui::window::Window, left: Vec<crate::mail::MessageHeader>) {
+    if left.is_empty() {
+        return;
+    }
+    // The Undo time went by first: locked meanwhile, nothing is asked over the lock page, and it's said after unlocking.
+    if crate::data::lock::is_locked() || crate::ui::cover::shown(win.widget()) {
+        return crate::actions::came_back(left.len());
+    }
+    let body = crate::i18n::plural(left.len() as i64, "This message can't go to Trash: this account has none, or it's in there already. Nothing was deleted yet. Deleting for good can't be undone.", "These {n} messages can't go to Trash: this account has none, or they're in there already. Nothing was deleted yet. Deleting for good can't be undone.", &[]);
+    let w = win.clone();
+    confirm(win.widget(), t("Delete for good?"), &body, t("Delete for good"), true, move || {
+        let (w, left) = (w.clone(), left.clone());
+        crate::rt::spawn_local(async move {
+            if let Err(e) = crate::rt::run(async move { crate::actions::delete_for_good(left).await }).await {
+                w.toast(&e.message());
+            }
+        });
+    });
+}
+
 /// A bottom sheet on the phone (CtrlSheet): a dialog with a title and scrolling content.
 pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk::Widget>) -> adw::Dialog {
     let tv = adw::ToolbarView::new();

@@ -549,8 +549,11 @@ impl MessageList {
                 }
                 let dx = if (dx > 0.0 && right == SwipeAction::None) || (dx < 0.0 && left == SwipeAction::None) { 0.0 } else { dx };
                 back.set_visible_child_name(if dx > 0.0 { "right" } else if dx < 0.0 { "left" } else { "none" });
-                front.set_margin_start(dx.max(0.0) as i32);
-                front.set_margin_end((-dx).max(0.0) as i32);
+                // (Never further than the row's content can shrink, or the list would get wider than the window.)
+                let least = front.measure(gtk::Orientation::Horizontal, -1).0 - front.margin_start() - front.margin_end();
+                let room = (back.width() - least).max(0);
+                front.set_margin_start((dx.max(0.0) as i32).min(room));
+                front.set_margin_end(((-dx).max(0.0) as i32).min(room));
             });
         }
         {
@@ -633,13 +636,14 @@ impl MessageList {
             move || {
                 let (me, items, keys) = (me2.clone(), items.clone(), keys.clone());
                 rt::spawn_local(async move {
-                    let r = rt::run(async move { if archive { crate::actions::archive(items).await } else { crate::actions::delete(items).await } }).await;
+                    let r = rt::run(async move { if archive { crate::actions::archive(items).await.map(|_| vec![]) } else { crate::actions::delete(items).await } }).await;
                     me.pending.borrow_mut().retain(|k| !keys.contains(k));
-                    if let Err(e) = r {
-                        // Didn't work: they show again (the folder is read again too).
-                        me.win.toast(&e.message());
-                    }
                     me.rebuild();
+                    match r {
+                        Ok(left) => crate::ui::widgets::ask_for_good(&me.win, left),
+                        // Didn't work: they show again (the folder is read again too).
+                        Err(e) => me.win.toast(&e.message()),
+                    }
                 });
             },
         );

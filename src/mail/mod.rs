@@ -307,6 +307,8 @@ pub enum MailError {
     /// The connection broke after the whole message was handed over, before the server said it had it: it may
     /// have been sent, so it's never sent again by itself.
     MaybeSent,
+    /// It should go to Trash, and there is none: nothing was deleted. Only you can say that it goes for good.
+    NoTrash,
     /// Anything else, said for people.
     Other(String),
 }
@@ -318,6 +320,7 @@ impl MailError {
             MailError::Auth(m) | MailError::Other(m) => m.clone(),
             MailError::Net { msg, .. } => msg.clone(),
             MailError::MaybeSent => t("The connection was lost at the very end, so this may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.").to_string(),
+            MailError::NoTrash => t("This account has no Trash, so nothing was deleted.").to_string(),
             MailError::Locked => t("MailCtrl is locked. Unlock it to check this account.").to_string(),
             MailError::Keyring => t("This phone's keyring didn't answer, so the password couldn't be read.").to_string(),
             MailError::PasswordNeeded => t("The password for this account is needed again").to_string(),
@@ -340,6 +343,10 @@ impl MailError {
     }
     pub fn dropped() -> Self {
         MailError::Net { msg: t("Something went wrong").to_string(), never_connected: false }
+    }
+    /// The server said it was done, but what it has to say wasn't (all) there: nothing is concluded from it.
+    pub fn cut() -> Self {
+        MailError::Net { msg: t("The server's answer was incomplete. Try again.").to_string(), never_connected: false }
     }
     pub fn never_connected(&self) -> bool {
         matches!(self, MailError::Net { never_connected: true, .. })

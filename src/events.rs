@@ -25,6 +25,8 @@ pub enum Event {
     Offline,
     /// The server refused something you did to mail without a connection.
     Refused,
+    /// Something deleted without a connection is back in its list: there is no Trash ([crate::actions::take_no_trash]).
+    NoTrash,
     /// Something couldn't be kept, as the keyring hasn't given the key for it.
     NotKept,
     /// Something you changed couldn't be written on this phone, and is as it was.

@@ -9,6 +9,7 @@ use crate::data::prefs::{self, NotificationContent, RemoteContent, SwipeAction};
 use crate::data::{accounts, backup, lists, lock};
 use crate::i18n::{f, plural, t};
 use crate::rt;
+use crate::ui::backup_whole;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 use crate::ui::you::sub_page;
@@ -334,10 +335,32 @@ fn json_filter() -> gio::ListStore {
     store
 }
 
+/// What a settings file is made of, each with what is said when some of it couldn't be read.
+fn made_of() -> [(std::path::PathBuf, &'static str); 2] {
+    [
+        (prefs::path(), t("Settings: what couldn't be read is set to the careful side. Notifications name nobody, pictures stay blocked, a swipe does nothing, and no copies of messages are added. Check them.")),
+        (accounts::path(), t("Accounts: some may be missing, or have lost a setting. Your mail is still on the server. Add them again.")),
+    ]
+}
+
+/// False, with the reason shown, while something of it can't be opened: a file with the careful settings, or without
+/// accounts, would look like a good copy.
+fn can(win: &Window, title: &str) -> bool {
+    // (Read first: that is when damage is found.)
+    let closed = prefs::unreadable() | accounts::unreadable();
+    if !backup_whole::can(win.widget(), title, &made_of(), false) {
+        return false;
+    }
+    if closed {
+        // (It couldn't be opened when MailCtrl started.)
+        win.toast_long(t("Something this app saved can't be opened right now. Close the app, open it again and try once more."));
+    }
+    !closed
+}
+
 fn export(win: &Window) {
-    if prefs::unreadable() || accounts::unreadable() {
-        // A file with the careful settings, or without accounts, would look like a good copy.
-        return win.toast(t("Couldn't save the settings file"));
+    if !can(win, t("No file was written")) {
+        return;
     }
     let now = glib::DateTime::now_local().ok();
     let date = now.as_ref().and_then(|d| d.format("%Y-%m-%d").ok()).map(|s| s.to_string()).unwrap_or_default();
@@ -348,12 +371,21 @@ fn export(win: &Window) {
     d.save(Some(win.widget()), gio::Cancellable::NONE, move |r| {
         let Ok(file) = r else { return };
         let text = backup::export(&prefs::load(), &accounts::all(), &created);
-        let ok = file.path().map(|p| std::fs::write(p, text).is_ok()).unwrap_or(false);
+        if !can(&w, t("No file was written")) {
+            return;
+        }
+        let ok = file.path().is_some_and(|p| crate::data::save_as::write(&p, text.as_bytes()).is_ok());
+        if ok && backup_whole::said_missing(w.widget(), &made_of()) {
+            return;
+        }
         w.toast(if ok { t("Settings saved") } else { t("Couldn't save the settings file") });
     });
 }
 
 fn import(win: &Window, col: &gtk::Box) {
+    if !can(win, t("Nothing was restored")) {
+        return;
+    }
     let d = gtk::FileDialog::builder().filters(&json_filter()).build();
     let (w, c) = (win.clone(), col.clone());
     lock::expect_return();

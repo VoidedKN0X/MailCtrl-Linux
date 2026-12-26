@@ -14,8 +14,10 @@ use super::secret::SealedJson;
 pub enum What {
     Flag { flag: String, on: bool },
     Move { target: String },
-    /// To Trash, or for good when it's there already.
+    /// To Trash, and never anything else.
     Delete,
+    /// For good: it was in Trash, or you were asked.
+    DeleteForGood,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

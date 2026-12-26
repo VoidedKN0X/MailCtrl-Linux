@@ -84,6 +84,8 @@ pub struct Selected {
 /// Untagged answers that matter while a command runs.
 #[allow(dead_code)]
 enum Untagged {
+    /// A line of LIST that couldn't be read.
+    UnreadList,
     Exists(u32),
     Expunge(u32),
     Fetch(Fetched),
@@ -108,6 +110,10 @@ pub struct Imap {
     pub encrypted: bool,
     /// The open folder got new messages since [Imap::take_arrived] was last asked.
     arrived: bool,
+    /// What the server said with the last OK.
+    said: String,
+    /// The last search was answered with a list (an empty one counts too).
+    searched: bool,
 }
 
 /// The value of a quoted string as imap-proto hands it over: still with its backslashes.
@@ -353,6 +359,19 @@ fn uid_sets_of(uids: &[u32], most: usize) -> Vec<String> {
     done
 }
 
+/// The messages in "OK [COPYUID <numbering> <from> <to>]", as ranges.
+fn copied(said: &str) -> Option<Vec<(u32, u32)>> {
+    let i = said.to_ascii_uppercase().find("[COPYUID ")?;
+    let set = said[i + 9..].split(' ').nth(1)?;
+    set.split(',')
+        .map(|p| {
+            let (a, b) = p.split_once(':').unwrap_or((p, p));
+            let (a, b) = (a.parse::<u32>().ok()?, b.parse::<u32>().ok()?);
+            Some((a.min(b), a.max(b)))
+        })
+        .collect()
+}
+
 impl Imap {
     /// Connects and signs in. [timeout]: how long to wait for the server to say something.
     pub async fn connect(cfg: &ServerConfig, pinned: &[String], password: &str, timeout: Duration) -> Result<Imap, MailError> {
@@ -369,6 +388,8 @@ impl Imap {
             compressed: false,
             encrypted: cfg.security != Security::None,
             arrived: false,
+            said: String::new(),
+            searched: false,
         };
         let greeting = imap.read_response().await?;
         let gline = String::from_utf8_lossy(&greeting).to_string();
@@ -516,6 +537,7 @@ impl Imap {
                             s.writable = false;
                         }
                     }
+                    self.said = rest;
                     return Ok(out);
                 }
                 let text = rest.get(3..).unwrap_or("").trim().to_string();
@@ -550,6 +572,8 @@ impl Imap {
                     }
                     out.push(u);
                 }
+                // A folder it can't read: the list isn't whole.
+                Err(_) if raw.get(..7).is_some_and(|x| x.eq_ignore_ascii_case(b"* LIST ")) => out.push(Untagged::UnreadList),
                 Err(_) => {
                     // Something imap-proto doesn't know: skipped (a server may say things on its own).
                 }
@@ -587,19 +611,33 @@ impl Imap {
         let _ = tokio::time::timeout(Duration::from_secs(3), self.run("LOGOUT")).await;
     }
 
-    pub async fn list(&mut self) -> Result<Vec<ListEntry>, MailError> {
+    /// Every folder, and whether that is all of them: not without an inbox, or when a line couldn't be read.
+    pub async fn list(&mut self) -> Result<(Vec<ListEntry>, bool), MailError> {
         let r = self.run("LIST \"\" \"*\"").await.map_err(|e| e.into_mail())?;
-        Ok(r.into_iter().filter_map(|u| if let Untagged::List(l) = u { Some(l) } else { None }).collect())
+        let read = !r.iter().any(|u| matches!(u, Untagged::UnreadList));
+        let l: Vec<ListEntry> = r.into_iter().filter_map(|u| if let Untagged::List(l) = u { Some(l) } else { None }).collect();
+        let whole = read && l.iter().any(|e| e.name.eq_ignore_ascii_case("INBOX"));
+        Ok((l, whole))
+    }
+
+    /// Whether the server has [mailbox] (asked by its name, whatever its list says).
+    pub async fn has_folder(&mut self, mailbox: &str) -> Result<bool, MailError> {
+        match self.command(&format!("STATUS {} (MESSAGES)", quote(mailbox))).await {
+            Ok(()) => Ok(true),
+            Err(e) if e.is_net() => Err(e),
+            Err(_) => Ok(false),
+        }
     }
 
     pub async fn status(&mut self, mailbox: &str) -> Result<(u32, u32), MailError> {
         let r = self.run(&format!("STATUS {} (MESSAGES UNSEEN)", quote(mailbox))).await.map_err(|e| e.into_mail())?;
         for u in r {
-            if let Untagged::Status { messages, unseen } = u {
-                return Ok((messages.unwrap_or(0), unseen.unwrap_or(0)));
+            if let Untagged::Status { messages: Some(n), unseen } = u {
+                return Ok((n, unseen.unwrap_or(0)));
             }
         }
-        Ok((0, 0))
+        // (Not "empty": a folder may be deleted because of it.)
+        Err(MailError::cut())
     }
 
     /// Opens [mailbox] for changes ([write]) or read-only. Kept open for the next command in it.
@@ -618,6 +656,11 @@ impl Imap {
                 return Err(e.into_mail());
             }
         };
+        // Without how many messages it has, nothing is known about it: that isn't an empty folder.
+        if !r.iter().any(|u| matches!(u, Untagged::Exists(_))) {
+            self.selected = None;
+            return Err(MailError::cut());
+        }
         let s = self.selected.as_mut().unwrap();
         for u in r {
             match u {
@@ -689,6 +732,7 @@ impl Imap {
         let charset = if criteria.is_ascii() { "" } else { "CHARSET UTF-8 " };
         let cmd = format!("UID SEARCH {charset}{criteria}");
         let r = self.run(&cmd).await.map_err(|e| e.into_mail())?;
+        self.searched = r.iter().any(|u| matches!(u, Untagged::Search(_)));
         let mut out = vec![];
         for u in r {
             if let Untagged::Search(v) = u {
@@ -756,8 +800,18 @@ impl Imap {
             return self.command(&format!("UID MOVE {} {}", uid_set(uids), quote(target))).await;
         }
         self.may_remove(uids).await?;
+        let done = self.uid_copy(uids, target).await?;
+        if done.is_empty() { Ok(()) } else { self.remove(&done).await }
+    }
+
+    /// Copies messages, and gives those the server says it copied (COPYUID, RFC 4315; without that all of them: it said
+    /// OK). Only these may be deleted here.
+    pub async fn uid_copy(&mut self, uids: &[u32], target: &str) -> Result<Vec<u32>, MailError> {
         self.command(&format!("UID COPY {} {}", uid_set(uids), quote(target))).await?;
-        self.remove(uids).await
+        Ok(match copied(&self.said) {
+            Some(set) => uids.iter().copied().filter(|u| set.iter().any(|(a, b)| (a..=b).contains(&u))).collect(),
+            None => uids.to_vec(),
+        })
     }
 
     /// Whether [uids] can be deleted from the open folder without anything else going along. Without UIDPLUS a server
@@ -768,7 +822,12 @@ impl Imap {
         }
         // First what changed since the last command.
         self.noop().await?;
-        if self.uid_search("DELETED").await?.iter().all(|u| uids.contains(u)) {
+        let marked = self.uid_search("DELETED").await?;
+        if !self.searched {
+            // Whether something else is marked isn't known, and a plain EXPUNGE would take it along.
+            return Err(MailError::cut());
+        }
+        if marked.iter().all(|u| uids.contains(u)) {
             return Ok(());
         }
         Err(MailError::other(t("Nothing was deleted or moved. Another app marked other mail in this folder as deleted, and this server would delete that too. Finish or undo that in the other app first.")))

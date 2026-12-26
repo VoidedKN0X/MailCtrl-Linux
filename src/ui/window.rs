@@ -239,6 +239,18 @@ impl Window {
         self.run_pending();
         crate::events::emit(crate::events::Event::Later);
         self.tell_unreadable();
+        self.tell_no_trash();
+    }
+
+    /// Says once how many deleted messages are back (not behind the lock: unlocking calls this again).
+    fn tell_no_trash(&self) {
+        if lock::is_locked() || crate::ui::cover::shown(&self.0.win) {
+            return;
+        }
+        let n = crate::actions::take_no_trash();
+        if n > 0 {
+            self.toast_long(&plural(n as i64, "A message you deleted is back in its list: this account has no Trash. Delete it again to delete it for good.", "{n} messages you deleted are back in their list: this account has no Trash. Delete them again to delete them for good.", &[]));
+        }
     }
 
     /// Says once what of MailCtrl's own files couldn't be read.
@@ -307,6 +319,9 @@ impl Window {
             }
             if matches!(e, crate::events::Event::Refused) {
                 w.toast_long(t("Your mail server refused something you did without a connection. The list shows what is on the server."));
+            }
+            if matches!(e, crate::events::Event::NoTrash) {
+                w.tell_no_trash();
             }
             if matches!(e, crate::events::Event::Offline) {
                 w.toast(t("No connection. The server gets this as soon as there is one."));

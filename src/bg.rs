@@ -531,7 +531,7 @@ fn notification_action(kind: u8, s: &str) {
                     if blocked().await {
                         return Ok(());
                     }
-                    if kind == 1 { crate::actions::set_seen(vec![h], true).await } else { crate::actions::delete(vec![h]).await }
+                    if kind == 1 { crate::actions::set_seen(vec![h], true).await } else { crate::actions::delete(vec![h]).await.map(|left| crate::actions::came_back(left.len())) }
                 })
                 .await;
             });

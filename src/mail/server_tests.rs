@@ -95,7 +95,7 @@ fn name(k: &str) -> String {
 /// Every folder but the standard ones goes, and every message.
 async fn wipe(who: &str) -> Imap {
     let mut i = other(who).await;
-    let mut l = i.list().await.unwrap();
+    let mut l = i.list().await.unwrap().0;
     l.sort_by_key(|e| std::cmp::Reverse(e.name.len()));
     for e in l {
         if ["INBOX", "Drafts", "Sent", "Trash", "Junk", "Archive"].iter().any(|n| name(n) == e.name) {
@@ -110,7 +110,7 @@ async fn wipe(who: &str) -> Imap {
     }
     i.unselect().await;
     // What a test (or a server that starts with fewer) left out.
-    let have: Vec<String> = i.list().await.unwrap().into_iter().map(|e| e.name).collect();
+    let have: Vec<String> = i.list().await.unwrap().0.into_iter().map(|e| e.name).collect();
     for n in ["Drafts", "Sent", "Trash", "Junk", "Archive"] {
         if !have.contains(&name(n)) {
             let q = imap::quote(&name(n));
@@ -424,10 +424,12 @@ fn roles_that_are_not_known() {
         o.unselect().await;
         assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&name("Trash")).await.unwrap().0), (2, 1));
         assert_eq!(accounts::get(&a.id).unwrap().trash_folder, Some(name("Trash")));
-        // In Trash itself, and not knowing that it is: that is for good, as always.
+        // In Trash itself, and not knowing that it is: only when you say so.
         forget();
         crate::actions::refresh(&a.id, &name("Trash")).await.unwrap();
-        crate::actions::delete(cache::messages(&a.id, &name("Trash"))).await.unwrap();
+        let asked = crate::actions::delete(cache::messages(&a.id, &name("Trash"))).await.unwrap();
+        assert_eq!((asked.len(), o.status(&name("Trash")).await.unwrap().0), (1, 1), "you're asked first");
+        crate::actions::delete_for_good(asked).await.unwrap();
         assert_eq!(o.status(&name("Trash")).await.unwrap().0, 0);
         forget();
         assert!(client::save_copy(&a.id, &note(9, "a copy")).await.unwrap());
@@ -972,17 +974,19 @@ struct Snip {
     old: Arc<std::sync::atomic::AtomicBool>,
     /// As a server that says NO to commands with this in it.
     no: Arc<Mutex<Option<&'static str>>>,
+    /// What becomes of each line of the server's answers.
+    lines: Arc<Mutex<Option<fn(&str) -> Option<String>>>>,
 }
 
 impl Snip {
     async fn new(to: u16) -> Snip {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let s = Snip { port: l.local_addr().unwrap().port(), rule: Default::default(), down: Default::default(), old: Default::default(), no: Default::default() };
-        let (rule, down, old, no, host) = (s.rule.clone(), s.down.clone(), s.old.clone(), s.no.clone(), env("HOST"));
+        let s = Snip { port: l.local_addr().unwrap().port(), rule: Default::default(), down: Default::default(), old: Default::default(), no: Default::default(), lines: Default::default() };
+        let (rule, down, old, no, lines, host) = (s.rule.clone(), s.down.clone(), s.old.clone(), s.no.clone(), s.lines.clone(), env("HOST"));
         tokio::spawn(async move {
             while let Ok((c, _)) = l.accept().await {
-                let (rule, down, old, no, host) = (rule.clone(), down.clone(), old.clone(), no.clone(), host.clone());
+                let (rule, down, old, no, lines, host) = (rule.clone(), down.clone(), old.clone(), no.clone(), lines.clone(), host.clone());
                 tokio::spawn(async move {
                     if down.load(Ordering::SeqCst) {
                         return;
@@ -1025,7 +1029,12 @@ impl Snip {
                                         back[i + 1] = b'X';
                                     }
                                 }
-                                if cw.write_all(&back[..n]).await.is_err() { return }
+                                let f = *lines.lock().unwrap();
+                                let sent = match f {
+                                    Some(f) => String::from_utf8_lossy(&back[..n]).split_inclusive("\r\n").filter_map(f).collect::<String>().into_bytes(),
+                                    None => back[..n].to_vec(),
+                                };
+                                if cw.write_all(&sent).await.is_err() { return }
                             }
                             _ = async { while !down.load(Ordering::SeqCst) { tokio::time::sleep(Duration::from_millis(20)).await } } => return,
                         }
@@ -1043,6 +1052,9 @@ impl Snip {
     }
     fn no(&self, what: Option<&'static str>) {
         *self.no.lock().unwrap() = what;
+    }
+    fn lines(&self, f: Option<fn(&str) -> Option<String>>) {
+        *self.lines.lock().unwrap() = f;
     }
     fn off(&self, v: bool) {
         self.down.store(v, Ordering::SeqCst);
@@ -1083,7 +1095,7 @@ fn cut_while_changing() {
             assert!(snip.used());
             for (what, h) in [("MOVE", 1), ("MOVE", 2)] {
                 snip.at(what, how);
-                if h == 1 { crate::actions::archive(vec![hs[h].clone()]).await } else { crate::actions::delete(vec![hs[h].clone()]).await }.unwrap();
+                if h == 1 { crate::actions::archive(vec![hs[h].clone()]).await } else { crate::actions::delete(vec![hs[h].clone()]).await.map(|_| ()) }.unwrap();
                 assert!(snip.used());
             }
             snip.at("UID FETCH", how);
@@ -1123,6 +1135,32 @@ fn moved_once_without_move() {
             o.unselect().await;
             assert_eq!((o.status(INBOX).await.unwrap().0, o.status("Archive").await.unwrap().0), (0, n as u32 * 2 + 2), "{at} {how:?}");
         }
+        o.logout().await;
+    });
+}
+
+/// Without UIDPLUS, and no answer to what else is marked as deleted: nothing is deleted, whoever marked it.
+#[test]
+#[ignore]
+fn nothing_goes_without_knowing_what_is_marked() {
+    run(async {
+        let mut o = wipe("A").await;
+        let Some((a, snip)) = snipped("A").await else { return };
+        fill(&mut o, INBOX, 1, 3).await;
+        crate::actions::refresh(&a.id, INBOX).await.unwrap();
+        let hs = cache::messages(&a.id, INBOX);
+        let (mine, other) = (hs[0].clone(), hs[1].uid);
+        o.select(INBOX, true).await.unwrap();
+        o.uid_store(&other.to_string(), "\\Deleted", true).await.unwrap();
+        snip.lines(Some(|l| if l.starts_with("* SEARCH") { None } else { Some(l.replace("UIDPLUS", "XIDPLUS")) }));
+        client::close(&a.id);
+        assert!(client::delete_for_good(&a.id, INBOX, &[mine.uid], 0).await.is_err());
+        snip.lines(None);
+        client::close(&a.id);
+        o.unselect().await;
+        assert_eq!(o.status(INBOX).await.unwrap().0, 3);
+        o.select(INBOX, true).await.unwrap();
+        assert_eq!(o.uid_search("DELETED").await.unwrap(), [other]);
         o.logout().await;
     });
 }
@@ -1412,6 +1450,194 @@ fn cut_while_sending() {
         crate::bg::send_one(&d.id).await;
         assert_eq!((later::all().unwrap().len(), sent(&mut o).await, smtp.taken.lock().unwrap().len()), (0, 4, 5));
         wipe("A").await;
+    });
+}
+
+fn same(l: &str) -> Option<String> {
+    Some(l.to_string())
+}
+
+/// However a list of folders comes back, an ordinary delete never deletes for good: it goes to Trash, waits, or is left.
+#[test]
+#[ignore]
+fn a_list_that_is_not_whole() {
+    use crate::actions as act;
+    use crate::data::pending;
+    run(async {
+        let Some((a, snip)) = snipped("A").await else { return };
+        let trash = name("Trash");
+        // How, whether it can be seen that it isn't whole.
+        let cases: [(&str, fn(&str) -> Option<String>, bool); 5] = [
+            ("empty", |l| if l.starts_with("* LIST ") { None } else { same(l) }, true),
+            ("cut off after the inbox", |l| if l.starts_with("* LIST ") && !l.contains("INBOX") { None } else { same(l) }, false),
+            ("a line that can't be read", |l| if l.starts_with("* LIST ") && l.contains("\\Trash") { Some("* LIST (\\Trash \"/ Tr\r\n".into()) } else { same(l) }, true),
+            ("without the inbox and Trash", |l| if l.starts_with("* LIST ") && (l.contains("INBOX") || l.contains("\\Trash")) { None } else { same(l) }, true),
+            ("without Trash", |l| if l.starts_with("* LIST ") && l.contains("\\Trash") { None } else { same(l) }, false),
+        ];
+        for (what, lines, seen) in cases {
+            let mut o = wipe("A").await;
+            fill(&mut o, INBOX, 1, 4).await;
+            o.unselect().await;
+            act::refresh_folders(&a.id).await.unwrap();
+            assert_eq!(accounts::get(&a.id).unwrap().trash_folder, Some(trash.clone()));
+            act::refresh(&a.id, INBOX).await.unwrap();
+            snip.lines(Some(lines));
+            // Trash is known: it stays known, and mail goes there.
+            assert_eq!(act::refresh_folders(&a.id).await.is_err(), what == "empty", "{what}");
+            assert_eq!(accounts::get(&a.id).unwrap().trash_folder, Some(trash.clone()), "{what}");
+            assert!(act::delete(vec![cache::messages(&a.id, INBOX).remove(0)]).await.unwrap().is_empty());
+            assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&trash).await.unwrap().0), (3, 1), "{what}");
+            // It isn't known.
+            let forget = || assert!(accounts::remember(&a.id, |x| x.trash_folder = None));
+            forget();
+            let left = act::delete(vec![cache::messages(&a.id, INBOX).remove(0)]).await.unwrap();
+            assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&trash).await.unwrap().0), (3, 1), "{what}: nothing is deleted");
+            if seen {
+                assert!(left.is_empty() && pending::of(&a.id).len() == 1, "{what}: it waits");
+                assert_eq!(cache::messages(&a.id, INBOX).len(), 2);
+                // Only that one waits.
+                act::set_flagged(vec![cache::messages(&a.id, INBOX).remove(0)], true).await.unwrap();
+                act::refresh(&a.id, INBOX).await.unwrap();
+                assert_eq!((pending::of(&a.id).len(), cache::messages(&a.id, INBOX).len()), (1, 2), "{what}");
+                snip.lines(None);
+                act::refresh(&a.id, INBOX).await.unwrap();
+                assert!(pending::of(&a.id).is_empty());
+                assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&trash).await.unwrap().0), (2, 2), "{what}: Trash is back, nobody is asked");
+                assert_eq!(act::take_no_trash(), 0);
+            } else {
+                assert!(left.len() == 1 && pending::of(&a.id).is_empty(), "{what}: you're asked");
+                assert_eq!(cache::messages(&a.id, INBOX).len(), 3, "{what}: it's still in the list");
+                // Deleted without a connection: back in the list, and said once.
+                snip.off(true);
+                for h in cache::messages(&a.id, INBOX).into_iter().take(2) {
+                    assert!(act::delete(vec![h]).await.unwrap().is_empty());
+                }
+                assert_eq!(cache::messages(&a.id, INBOX).len(), 1);
+                snip.off(false);
+                act::refresh(&a.id, INBOX).await.unwrap();
+                assert!(pending::of(&a.id).is_empty());
+                assert_eq!((cache::messages(&a.id, INBOX).len(), o.status(INBOX).await.unwrap().0), (3, 3), "{what}");
+                assert_eq!((act::take_no_trash(), act::take_no_trash()), (2, 0));
+                // You said so: only that one.
+                act::delete_for_good(left).await.unwrap();
+                assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&trash).await.unwrap().0), (2, 1), "{what}");
+                snip.lines(None);
+            }
+            client::close(&a.id);
+        }
+        // A Trash that refuses: everything stays, and it's said.
+        let mut o = wipe("A").await;
+        fill(&mut o, INBOX, 1, 2).await;
+        o.unselect().await;
+        act::refresh_folders(&a.id).await.unwrap();
+        act::refresh(&a.id, INBOX).await.unwrap();
+        for old in [false, true] {
+            snip.old.store(old, Ordering::SeqCst);
+            client::close(&a.id);
+            snip.no(Some(if old { "COPY" } else { "MOVE" }));
+            assert!(act::delete(vec![cache::messages(&a.id, INBOX).remove(0)]).await.is_err());
+            snip.no(None);
+            assert_eq!((o.status(INBOX).await.unwrap().0, cache::messages(&a.id, INBOX).len()), (2, 2), "without MOVE: {old}");
+        }
+        wipe("A").await;
+    });
+}
+
+/// An answer without the number of messages, without the folder's numbering or with messages missing says nothing about
+/// what is gone.
+#[test]
+#[ignore]
+fn answers_that_are_not_whole() {
+    use crate::actions as act;
+    use crate::data::pending;
+    run(async {
+        let mut o = wipe("A").await;
+        let Some((a, snip)) = snipped("A").await else { return };
+        fill(&mut o, INBOX, 1, 3).await;
+        o.command("CREATE Work").await.unwrap();
+        fill(&mut o, "Work", 10, 2).await;
+        o.unselect().await;
+        crate::mail::store::set_enabled(true);
+        act::refresh_folders(&a.id).await.unwrap();
+        act::refresh(&a.id, INBOX).await.unwrap();
+        let uids: Vec<u32> = cache::messages(&a.id, INBOX).iter().map(|h| h.uid).collect();
+        client::prefetch(&a.id, INBOX, cache::messages(&a.id, INBOX)).await;
+        let kept = || uids.iter().filter(|u| crate::mail::store::has(&a.id, INBOX, **u)).count();
+        assert_eq!(kept(), 3);
+        let cases: [(&str, fn(&str) -> Option<String>, bool); 3] = [
+            ("without EXISTS", |l| if l.ends_with(" EXISTS\r\n") { None } else { same(l) }, true),
+            ("without UIDVALIDITY", |l| if l.contains("[UIDVALIDITY") { None } else { same(l) }, true),
+            ("one message missing", |l| if l.starts_with("* 2 FETCH ") { None } else { same(l) }, false),
+        ];
+        for (what, lines, fails) in cases {
+            client::close(&a.id);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            // Something that waits.
+            snip.off(true);
+            act::set_flagged(vec![cache::messages(&a.id, INBOX).remove(0)], true).await.unwrap();
+            snip.off(false);
+            snip.lines(Some(lines));
+            assert_eq!(act::refresh(&a.id, INBOX).await.is_err(), fails, "{what}");
+            assert_eq!((cache::messages(&a.id, INBOX).len(), kept()), (3, 3), "{what}");
+            assert_eq!(pending::of(&a.id).len(), fails as usize, "{what}: it still waits");
+            snip.lines(None);
+            act::refresh(&a.id, INBOX).await.unwrap();
+            assert!(pending::of(&a.id).is_empty() && cache::messages(&a.id, INBOX)[0].flagged, "{what}");
+        }
+        // One that is really gone goes.
+        o.select(INBOX, true).await.unwrap();
+        o.remove(&uids[..1]).await.unwrap();
+        o.unselect().await;
+        act::refresh(&a.id, INBOX).await.unwrap();
+        assert_eq!((cache::messages(&a.id, INBOX).len(), kept()), (2, 2));
+        // How many are in a folder isn't said: that isn't none.
+        client::close(&a.id);
+        snip.lines(Some(|l| if l.starts_with("* STATUS ") { None } else { same(l) }));
+        assert!(client::count_in(&a.id, "Work").await.is_err());
+        assert!(act::delete_folder(&a.id, "Work", 0).await.is_err() && act::delete_folder(&a.id, "Work", 2).await.is_err());
+        snip.lines(None);
+        assert!(o.list().await.unwrap().0.iter().any(|e| e.name == "Work"));
+        crate::mail::store::set_enabled(false);
+        wipe("A").await;
+    });
+}
+
+/// The server's list of filter scripts leaves out MailCtrl's own: its rules aren't written over.
+#[test]
+#[ignore]
+fn filters_missing_from_the_list() {
+    use crate::actions as act;
+    use crate::data::filters::{Field, Filters, Op, Rule, SCRIPT, When};
+    if std::env::var("MAILCTRL_SRV_SIEVE").is_err() {
+        return println!("skipped: MAILCTRL_SRV_SIEVE isn't set");
+    }
+    run(async {
+        let Some((mut a, _imap)) = snipped("A").await else { return };
+        let snip = Snip::new(port("SIEVE")).await;
+        a.sieve_port = snip.port;
+        let _ = accounts::put(a.clone());
+        let direct = async || {
+            let mut b = a.clone();
+            b.sieve_port = port("SIEVE");
+            crate::mail::sieve::Sieve::connect(&b, &user("A").1).await.unwrap()
+        };
+        let clean = async || {
+            let mut s = direct().await;
+            s.activate("").await.unwrap();
+            let _ = s.delete(SCRIPT).await;
+            s.logout().await;
+        };
+        clean().await;
+        let rule = |text: &str| Rule { flagged: true, when: vec![When { field: Field::Subject, op: Op::Contains, text: text.into() }], ..Default::default() };
+        let one = Filters { rules: vec![rule("one")], ..Default::default() };
+        act::save_filters(&a.id, &Filters::default(), one.clone()).await.unwrap();
+        snip.lines(Some(|l| if l.starts_with('"') && l.contains("ailctrl") || l.starts_with("\"MailCtrl") { None } else { same(l) }));
+        println!("the list: {:?}", direct().await.list().await);
+        assert!(act::filters(&a.id).await.is_err());
+        assert!(act::save_filters(&a.id, &Filters::default(), Filters { rules: vec![rule("two")], ..Default::default() }).await.is_err());
+        snip.lines(None);
+        assert_eq!(act::filters(&a.id).await.unwrap().filters.rules, one.rules);
+        clean().await;
     });
 }
 

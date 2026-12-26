@@ -126,11 +126,17 @@ pub fn page(win: &Window, account: String, folder: String, uid: u32) -> adw::Nav
             let st2 = st.clone();
             let go = move || {
                 let h = h.clone();
-                run(&st2.win, async move { crate::actions::delete(vec![h]).await });
+                let w = st2.win.clone();
+                rt::spawn_local(async move {
+                    match rt::run(async move { crate::actions::delete(vec![h]).await }).await {
+                        Ok(left) => ask_for_good(&w, left),
+                        Err(e) => w.toast(&e.message()),
+                    }
+                });
                 leave(&st2.win);
             };
             if prefs::load().confirm_delete {
-                confirm(st.win.widget(), t("Delete this message?"), t("It goes to the Trash folder, or is deleted for good if it's already there or the account has no Trash."), t("Delete"), true, go);
+                confirm(st.win.widget(), t("Delete this message?"), t("It goes to the Trash folder, or is deleted for good if it's already there."), t("Delete"), true, go);
             } else {
                 go();
             }
@@ -810,7 +816,8 @@ pub fn save_file(w: &Window, from: &std::path::Path, name: &str) {
     d.save(Some(w.widget()), gio::Cancellable::NONE, move |r| {
         if let Ok(f) = r {
             if let Some(dest) = f.path() {
-                let ok = std::fs::copy(&from, &dest).is_ok();
+                // (An older file there stays whole until the new one is.)
+                let ok = std::fs::read(&from).and_then(|b| crate::data::save_as::write(&dest, &b)).is_ok();
                 w2.toast(if ok { t("Saved") } else { t("Couldn't save the file") });
             }
         }

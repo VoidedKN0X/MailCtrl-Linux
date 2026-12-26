@@ -19,6 +19,7 @@ pub mod pending;
 pub mod pgpkeys;
 pub mod prefs;
 pub mod reset;
+pub mod save_as;
 pub mod secret;
 pub mod smimecerts;
 pub mod unopened;

@@ -245,10 +245,10 @@ fn role_of(name: &str, attrs: &[String], delim: Option<&str>) -> FolderRole {
     super::folder_rules::role_of_name(&super::decode_mutf7(leaf))
 }
 
-/// [count]: with how many messages are in each.
-async fn list_folders(imap: &mut Imap, count: bool) -> Result<Vec<FolderInfo>, MailError> {
+/// [count]: with how many messages are in each. Also whether these are all of them (see [Imap::list]).
+async fn list_folders(imap: &mut Imap, count: bool) -> Result<(Vec<FolderInfo>, bool), MailError> {
     imap.unselect().await;
-    let entries = imap.list().await?;
+    let (entries, whole) = imap.list().await?;
     let mut infos = vec![];
     for e in entries {
         let selectable = !e.attributes.iter().any(|a| a == "\\noselect" || a == "\\nonexistent");
@@ -279,7 +279,7 @@ async fn list_folders(imap: &mut Imap, count: bool) -> Result<Vec<FolderInfo>, M
     let mut others: Vec<FolderInfo> = infos.into_iter().filter(|f| f.role == FolderRole::Other).collect();
     others.sort_by_key(|f| f.full_name.to_lowercase());
     special.extend(others);
-    Ok(special)
+    Ok((special, whole))
 }
 
 fn with_roles(mut a: Account, folders: &[FolderInfo]) -> Account {
@@ -293,33 +293,77 @@ fn with_roles(mut a: Account, folders: &[FolderInfo]) -> Account {
     a
 }
 
+/// [a] with its Trash, Sent and so on from [list]. One that was known and isn't in the list any more is asked for by name
+/// first: a list that was cut short doesn't make it forgotten, or another folder take its place.
+async fn roles_now(imap: &mut Imap, a: Account, list: &[FolderInfo]) -> Result<Account, MailError> {
+    let mut now = with_roles(a.clone(), list);
+    for (was, now) in [
+        (a.trash_folder, &mut now.trash_folder),
+        (a.sent_folder, &mut now.sent_folder),
+        (a.drafts_folder, &mut now.drafts_folder),
+        (a.archive_folder, &mut now.archive_folder),
+        (a.junk_folder, &mut now.junk_folder),
+    ] {
+        let Some(was) = was.filter(|w| now.as_ref() != Some(w)) else { continue };
+        // Listed, and another one has its place now: that's what the server says.
+        if (now.is_none() || !list.iter().any(|f| f.full_name == was)) && imap.has_folder(&was).await? {
+            *now = Some(was);
+        }
+    }
+    Ok(now)
+}
+
 /// Every folder of the account, special folders first. Also remembers which folder is Sent, Trash and so on.
 pub async fn folders(account_id: &str) -> Result<Vec<FolderInfo>, MailError> {
-    let list = crate::with_imap!(account_id, Lane::Sync, |_, imap| { list_folders(imap, true).await })?;
-    remember_roles(account_id, &list);
+    let (list, now) = crate::with_imap!(account_id, Lane::Sync, |a, imap| {
+        let (list, _) = list_folders(imap, true).await?;
+        if list.is_empty() {
+            return Err(MailError::cut());
+        }
+        let now = roles_now(imap, a, &list).await?;
+        Ok((list, now))
+    })?;
+    remember_roles(account_id, &now);
     Ok(list)
 }
 
-fn remember_roles(account_id: &str, list: &[FolderInfo]) {
+fn remember_roles(account_id: &str, now: &Account) {
+    let set = |x: &mut Account| {
+        x.sent_folder = now.sent_folder.clone();
+        x.drafts_folder = now.drafts_folder.clone();
+        x.trash_folder = now.trash_folder.clone();
+        x.archive_folder = now.archive_folder.clone();
+        x.junk_folder = now.junk_folder.clone();
+    };
     if let Some(a) = accounts::get(account_id) {
-        let updated = with_roles(a.clone(), list);
+        let mut updated = a.clone();
+        set(&mut updated);
         if updated != a {
             // (Only remembered: found again the next time when it can't be saved.)
-            accounts::remember(account_id, |x| *x = with_roles(x.clone(), list));
+            accounts::remember(account_id, set);
         }
     }
 }
 
 /// The account's Trash ([which]: `|a| a.trash_folder`), Sent and so on. When it isn't known, the server is asked:
-/// the account may be new, or its row was damaged. None only when the server has none.
+/// the account may be new, or its row was damaged. None only when the server has none: an error when its list isn't whole.
 pub async fn special(account_id: &str, which: fn(Account) -> Option<String>) -> Result<Option<String>, MailError> {
     let a = get_account(account_id)?;
     if let Some(f) = which(a.clone()) {
         return Ok(Some(f));
     }
-    let list = crate::with_imap!(account_id, Lane::User, |_, imap| { list_folders(imap, false).await })?;
-    remember_roles(account_id, &list);
-    Ok(which(with_roles(a, &list)))
+    let (now, whole) = crate::with_imap!(account_id, Lane::User, |a, imap| {
+        let (list, whole) = list_folders(imap, false).await?;
+        if list.is_empty() {
+            return Err(MailError::cut());
+        }
+        Ok((roles_now(imap, a, &list).await?, whole))
+    })?;
+    remember_roles(account_id, &now);
+    match which(now) {
+        None if !whole => Err(MailError::cut()),
+        f => Ok(f),
+    }
 }
 
 /// Makes a folder [name] in [parent] (None: at the top).
@@ -327,7 +371,7 @@ pub async fn create_folder(account_id: &str, parent: Option<&str>, name: &str) -
     let mut tried = false;
     crate::with_imap!(account_id, Lane::Sync, |_, imap| {
         imap.unselect().await;
-        let all = imap.list().await?;
+        let all = imap.list().await?.0;
         let delim = all.iter().find_map(|e| e.delimiter.clone()).unwrap_or_else(|| "/".into());
         // Some servers keep all your folders under Inbox ("INBOX.Sent").
         let inbox = format!("INBOX{delim}");
@@ -352,7 +396,7 @@ pub async fn create_folder(account_id: &str, parent: Option<&str>, name: &str) -
 
 /// [folder] as the server has it now, when it's one of your own: the rules are checked again on the server's list.
 async fn own(imap: &mut Imap, folder: &str, allowed: fn(&FolderInfo, &[FolderInfo]) -> bool) -> Result<Option<FolderInfo>, MailError> {
-    let all = list_folders(imap, false).await?;
+    let all = list_folders(imap, false).await?.0;
     match all.iter().find(|f| f.full_name == folder) {
         None => Ok(None),
         Some(f) if allowed(f, &all) => Ok(Some(f.clone())),
@@ -375,7 +419,7 @@ pub async fn rename_folder(account_id: &str, folder: &str, name: &str) -> Result
             return if tried { Ok(()) } else { Err(folder_gone()) };
         };
         let to = format!("{}{}", &folder[..folder.len() - super::encode_mutf7(&f.name).len()], super::encode_mutf7(name.trim()));
-        if imap.list().await?.iter().any(|e| e.name == to) {
+        if imap.list().await?.0.iter().any(|e| e.name == to) {
             return Err(MailError::other(t("There is a folder with that name already")));
         }
         tried = true;
@@ -434,7 +478,7 @@ pub async fn test(a: &Account, password: &str) -> Result<Account, MailError> {
     let mut imap = Imap::connect(&a.imap, &a.trusted_certs, password, READ_TIMEOUT).await?;
     let found = list_folders(&mut imap, false).await;
     imap.logout().await;
-    let found = found?;
+    let found = found?.0;
     let smtp = Smtp::connect(&a.smtp, &a.trusted_certs, password).await?;
     smtp.quit().await;
     Ok(with_roles(a.clone(), &found))
@@ -477,6 +521,10 @@ async fn newest(account: &str, folder: &str, imap: &mut Imap, count: u32) -> Res
     let start = total.saturating_sub(count) + 1;
     let fetched = imap.fetch(&format!("{start}:{total}"), LIST_ITEMS).await?;
     let mut hs: Vec<MessageHeader> = fetched.iter().filter_map(|f| header_of(account, folder, f)).collect();
+    if hs.is_empty() {
+        // There are messages, and it named none.
+        return Err(MailError::cut());
+    }
     hs.sort_by(|a, b| b.uid.cmp(&a.uid));
     Ok(MessagePage { headers: hs, has_more: start > 1 })
 }
@@ -487,6 +535,7 @@ async fn newest(account: &str, folder: &str, imap: &mut Imap, count: u32) -> Res
 pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, count: u32, no_key: bool) -> Result<FolderSync, MailError> {
     let r = crate::with_imap!(account_id, Lane::Sync, |_, imap| {
         let validity = imap.select_now(folder, false).await?.uid_validity;
+        numbering_given(account_id, folder, validity)?;
         let known = known.clone();
         let reset = async |imap: &mut Imap| -> Result<FolderSync, MailError> {
             let page = newest(account_id, folder, imap, count).await?;
@@ -512,6 +561,14 @@ pub async fn sync(account_id: &str, folder: &str, known: Option<KnownRange>, cou
         };
         let present: std::collections::HashSet<u32> = answers.iter().filter_map(|f| f.uid).collect();
         let mut removed: Vec<u32> = have.iter().copied().filter(|u| !present.contains(u)).collect();
+        if exists > 0 && !removed.is_empty() {
+            // Asked for by number: a line that was missing or couldn't be read isn't a message that is gone.
+            let mut there = std::collections::HashSet::new();
+            for s in super::imap::uid_sets(&removed) {
+                there.extend(imap.uid_search(&format!("UID {s}")).await?);
+            }
+            removed.retain(|u| !there.contains(u));
+        }
         // Older messages are only gone when the numbers don't add up: then the server says which it has.
         if !known.older.is_empty() && known.exists + fresh.len() as u32 != exists + removed.len() as u32 {
             let (lo, hi) = (*known.older.iter().min().unwrap(), *known.older.iter().max().unwrap());
@@ -1040,7 +1097,16 @@ pub async fn attachment_bytes(account_id: &str, folder: &str, uid: u32, att: &At
 
 /// The folder's numbering now.
 pub async fn validity(account_id: &str, folder: &str) -> Result<u32, MailError> {
-    crate::with_imap!(account_id, Lane::User, |_, imap| { Ok(imap.select_now(folder, true).await?.uid_validity) })
+    crate::with_imap!(account_id, Lane::User, |_, imap| {
+        let v = imap.select_now(folder, true).await?.uid_validity;
+        numbering_given(account_id, folder, v)?;
+        Ok(v)
+    })
+}
+
+/// A folder that had a numbering has one: without it in the answer, its messages aren't taken for other ones.
+fn numbering_given(account_id: &str, folder: &str, validity: u32) -> Result<(), MailError> {
+    if validity == 0 && crate::data::cache::validity(account_id, folder) != 0 { Err(MailError::cut()) } else { Ok(()) }
 }
 
 /// The open folder still has the numbering its list was read with. If not (deleted and made again, or the mail moved to
@@ -1113,10 +1179,11 @@ async fn move_by_copy(imap: &mut Imap, folder: &str, uids: &[u32], target: &str,
             imap.select(folder, true).await?;
         }
     }
+    let mut there: Vec<u32> = uids.iter().copied().filter(|u| !copy.contains(u)).collect();
     if !copy.is_empty() {
-        imap.command(&format!("UID COPY {} {}", uid_set(&copy), quote(target))).await?;
+        there.extend(imap.uid_copy(&copy, target).await?);
     }
-    imap.remove(uids).await
+    if there.is_empty() { Ok(()) } else { imap.remove(&there).await }
 }
 
 /// Moves messages to another folder of the same account. [again]: it was tried before, and may have been half done.
@@ -1137,13 +1204,22 @@ pub async fn move_to(account_id: &str, folder: &str, uids: &[u32], validity: u32
     Ok(())
 }
 
-/// Deletes messages: to the Trash folder, or for good when they're already there (or there is no Trash).
+/// Deletes messages: to the Trash folder. Without one (or when they turn out to be in it) nothing is deleted, whatever the
+/// server's list of folders says or leaves out: for good is only [delete_for_good].
 pub async fn delete(account_id: &str, folder: &str, uids: &[u32], validity: u32, again: bool) -> Result<(), MailError> {
     if uids.is_empty() {
         return Ok(());
     }
-    if let Some(trash) = special(account_id, |a| a.trash_folder).await?.filter(|t| t != folder) {
-        return move_to(account_id, folder, uids, validity, &trash, again).await;
+    match special(account_id, |a| a.trash_folder).await? {
+        Some(trash) if trash != folder => move_to(account_id, folder, uids, validity, &trash, again).await,
+        _ => Err(MailError::NoTrash),
+    }
+}
+
+/// Deletes messages for good: what was in Trash, or what you were asked about.
+pub async fn delete_for_good(account_id: &str, folder: &str, uids: &[u32], validity: u32) -> Result<(), MailError> {
+    if uids.is_empty() {
+        return Ok(());
     }
     let mut known = validity;
     crate::with_imap!(account_id, Lane::User, |_, imap| {
@@ -1390,6 +1466,8 @@ mod delete_tests {
         cut: Option<(&'static str, bool, fn(&mut Box_))>,
         /// Happens once after the first command with this in it.
         then: Option<(&'static str, fn(&mut Box_))>,
+        /// What it says instead of "OK done" to a command with this in it.
+        says: Option<(&'static str, &'static str)>,
         got: Vec<String>,
     }
     type Shared = Arc<Mutex<Box_>>;
@@ -1450,6 +1528,11 @@ mod delete_tests {
                     w.write_all(b"* OK hello\r\n").await.unwrap();
                     while let Ok(Some(c)) = lines.next_line().await {
                         let (tag, c) = c.split_once(' ').unwrap();
+                        let says = b.lock().unwrap().says.filter(|x| c.contains(x.0)).map_or("OK done", |x| x.1);
+                        if says.starts_with("NO") {
+                            w.write_all(format!("{tag} {says}\r\n").as_bytes()).await.unwrap();
+                            continue;
+                        }
                         let answer = {
                             let mut b = b.lock().unwrap();
                             b.got.push(c.to_string());
@@ -1467,7 +1550,7 @@ mod delete_tests {
                             }
                             a
                         };
-                        if w.write_all(format!("{answer}{tag} OK done\r\n").as_bytes()).await.is_err() {
+                        if w.write_all(format!("{answer}{tag} {says}\r\n").as_bytes()).await.is_err() {
                             return;
                         }
                     }
@@ -1553,6 +1636,30 @@ mod delete_tests {
             let (b, port) = server(Box_ { validity: 5, mail: vec![(3, true), (4, false)], ..Default::default() }).await;
             delete_in(&mut sign_in(port).await, "Trash", &[3], &mut 5).await.unwrap();
             assert_eq!(b.lock().unwrap().left(), [4]);
+        });
+    }
+
+    /// Without MOVE: only what the server says it copied goes from the folder, and nothing when it refused.
+    #[test]
+    fn only_what_was_copied_goes() {
+        crate::rt::rt().block_on(async {
+            let cases: [(Option<(&str, &str)>, &[u32]); 5] = [
+                (None, &[9]),
+                (Some(("COPY", "OK [COPYUID 7 3:4 30:31] done")), &[9]),
+                (Some(("COPY", "OK [copyuid 7 4 31] done")), &[3, 9]),
+                (Some(("COPY", "NO [OVERQUOTA] Trash is full")), &[3, 4, 9]),
+                (Some(("COPY", "NO [NOPERM] Not allowed")), &[3, 4, 9]),
+            ];
+            for (says, left) in cases {
+                for direct in [false, true] {
+                    let (b, port) = server(Box_ { caps: PLUS, validity: 5, mail: mail(&[3, 4, 9]), says, ..Default::default() }).await;
+                    let mut imap = sign_in(port).await;
+                    imap.select("INBOX", true).await.unwrap();
+                    let r = if direct { imap.uid_move(&[3, 4], "Trash").await } else { move_by_copy(&mut imap, "INBOX", &[3, 4], "Trash", false).await };
+                    assert_eq!(r.is_err(), says.is_some_and(|s| s.1.starts_with("NO")), "{says:?}");
+                    assert_eq!(b.lock().unwrap().mail, mail(left), "{says:?}");
+                }
+            }
         });
     }
 

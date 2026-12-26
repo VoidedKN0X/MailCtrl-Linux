@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+pub mod backup_whole;
 pub mod compose;
 pub mod filters;
 pub mod fmt;

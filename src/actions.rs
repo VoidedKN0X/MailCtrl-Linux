@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crate::crypto::pgp_engine::UnlockedKey;
@@ -184,6 +185,7 @@ async fn apply(c: &Change, again: bool) -> Result<(), MailError> {
         What::Flag { flag, on } => client::set_flag(&c.account, &c.folder, &c.uids, c.validity, flag, *on).await,
         What::Move { target } => client::move_to(&c.account, &c.folder, &c.uids, c.validity, target, again).await,
         What::Delete => client::delete(&c.account, &c.folder, &c.uids, c.validity, again).await,
+        What::DeleteForGood => client::delete_for_good(&c.account, &c.folder, &c.uids, c.validity).await,
     }
 }
 
@@ -192,6 +194,21 @@ static CATCHING_UP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Folders with something back in them that you had taken out: the server refused that. Also after the list was read
 /// again: you may have been asked about emptying it before that.
 static LOOK_AGAIN: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+
+/// How many deleted messages came back in their lists as there is no Trash, and nobody was told yet.
+static NO_TRASH: AtomicUsize = AtomicUsize::new(0);
+
+pub fn take_no_trash() -> usize {
+    NO_TRASH.swap(0, Ordering::SeqCst)
+}
+
+/// [n] deleted messages are back in their lists: said for all of them at once, not one by one.
+pub fn came_back(n: usize) {
+    if n > 0 {
+        NO_TRASH.fetch_add(n, Ordering::SeqCst);
+        crate::events::emit(crate::events::Event::NoTrash);
+    }
+}
 
 /// Does on the server what was kept for it. An error means it can't be reached (still).
 pub async fn catch_up(account: &str) -> Result<(), MailError> {
@@ -203,6 +220,7 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
         return Err(MailError::no_account());
     }
     let _one = CATCHING_UP.lock().await;
+    let mut back = 0;
     for c in pending::of(account) {
         let r = match client::validity(account, &c.folder).await {
             Ok(v) if v == c.validity => apply(&c, true).await,
@@ -210,8 +228,20 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
             Err(e) => Err(e),
         };
         match r {
+            // The server's answer wasn't whole: only this one waits.
+            Err(e) if e == MailError::cut() => {}
+            // Back in the list, where you can delete it again and are asked.
+            Err(MailError::NoTrash) => {
+                cache::start_over(account, &c.folder);
+                LOOK_AGAIN.lock().unwrap().insert((account.into(), c.folder.clone()));
+                pending::done(&c);
+                back += c.uids.len();
+            }
             // Locked, or the password was refused: it waits as well.
-            Err(e) if !matches!(e, MailError::Other(_)) => return Err(e),
+            Err(e) if !matches!(e, MailError::Other(_)) => {
+                came_back(back);
+                return Err(e);
+            }
             // Refused (the folder is gone, say): the list is read again from the start, so it shows the truth.
             Err(_) => {
                 cache::start_over(account, &c.folder);
@@ -222,13 +252,14 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
             Ok(()) => pending::done(&c),
         }
     }
+    came_back(back);
     Ok(())
 }
 
 /// After a change on the server: when it's refused, the folder is read again so the list shows the truth.
 async fn on_server(account: &str, folder: &str, r: Result<(), MailError>) -> Result<(), MailError> {
     if let Err(e) = &r {
-        if matches!(e, MailError::Other(_)) {
+        if matches!(e, MailError::Other(_) | MailError::NoTrash) {
             cache::start_over(account, folder);
         }
         let _ = refresh(account, folder).await;
@@ -271,10 +302,26 @@ pub async fn mark_all_read(account: &str, folder: &str) -> Result<(), MailError>
     }
 }
 
-pub async fn delete(headers: Vec<MessageHeader>) -> Result<(), MailError> {
+/// Deletes messages: to Trash, or for good when they're in the folder that is known to be Trash. Gives back those it left
+/// as they are, as there is no Trash to put them in: only you can say that these go for good ([delete_for_good]).
+pub async fn delete(headers: Vec<MessageHeader>) -> Result<Vec<MessageHeader>, MailError> {
+    let mut left = vec![];
+    for (a, f, uids) in groups(&headers) {
+        let in_trash = accounts::get(&a).and_then(|x| x.trash_folder).is_some_and(|t| t == f);
+        cache::remove(&a, &f, &uids);
+        match change(&a, &f, uids, if in_trash { What::DeleteForGood } else { What::Delete }).await {
+            Err(MailError::NoTrash) => left.extend(headers.iter().filter(|h| h.account_id == a && h.folder == f).cloned()),
+            r => r?,
+        }
+    }
+    Ok(left)
+}
+
+/// After "Delete for good?".
+pub async fn delete_for_good(headers: Vec<MessageHeader>) -> Result<(), MailError> {
     for (a, f, uids) in groups(&headers) {
         cache::remove(&a, &f, &uids);
-        change(&a, &f, uids, What::Delete).await?;
+        change(&a, &f, uids, What::DeleteForGood).await?;
     }
     Ok(())
 }
@@ -582,6 +629,13 @@ async fn read_filters(s: &mut Sieve) -> Result<OnServer, MailError> {
                 }
             }
             None => out.changed = true,
+        }
+    } else {
+        // Asked for by name: rules missing from a list that was cut short would be written over.
+        match s.get(SCRIPT).await {
+            Ok(x) if !x.is_empty() => return Err(MailError::cut()),
+            Err(e) if e.is_net() => return Err(e),
+            _ => {}
         }
     }
     let also = out.filters.also.clone();
