@@ -1,4 +1,5 @@
 {
+ "Touch the fingerprint sensor": "Raak de vingerafdruksensor aan",
  "(Not possible on Phosh: kept for settings files.)": "(Kan niet op Phosh: blijft bewaard voor instellingenbestanden.)",
  "Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN.": "Vraag een app-pincode (en als je wilt je vingerafdruk) bij het openen van MailCtrl. Terwijl het vergrendeld is, blijven je concepten versleuteld met de pincode.",
  "Dark": "Donker",
@@ -113,5 +114,7 @@
  "These {n} messages can't go to Trash: this account has none, or they're in there already. Nothing was deleted yet. Deleting for good can't be undone.": "Deze {n} berichten kunnen niet naar de prullenbak: dit account heeft er geen, of ze liggen er al in. Er is nog niets verwijderd. Definitief verwijderen kan niet ongedaan worden gemaakt.",
  "Delete for good?": "Definitief verwijderen?",
  "Delete for good": "Definitief verwijderen",
- "It goes to the Trash folder, or is deleted for good if it's already there.": "Het gaat naar de prullenbak, of wordt definitief verwijderd als het daar al in ligt."
+ "It goes to the Trash folder, or is deleted for good if it's already there.": "Het gaat naar de prullenbak, of wordt definitief verwijderd als het daar al in ligt.",
+"A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Een verwijderd of verplaatst bericht staat weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} verwijderde of verplaatste berichten staan weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt."
 }

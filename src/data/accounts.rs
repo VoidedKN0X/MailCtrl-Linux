@@ -495,7 +495,14 @@ pub async fn password(a: &Account) -> Result<String, crate::mail::MailError> {
 
 /// Saves [pw] for the account, sealed when the policy says so.
 pub async fn save_password(id: &str, pw: &str) -> bool {
-    let value = if seal_policy() && super::lock::is_open() { super::lock::seal(pw).unwrap_or_else(|| pw.to_string()) } else { pw.to_string() };
+    let _one = super::lock::SEALING.lock().await;
+    let seal = seal_policy();
+    let sealed = if seal { super::lock::seal(pw) } else { None };
+    if seal && sealed.is_none() {
+        // (Locked while it waited for its turn.)
+        super::lock::seal_later();
+    }
+    let value = sealed.unwrap_or_else(|| pw.to_string());
     let ok = secret::kr_put("password", id, "MailCtrl account password", value.into_bytes()).await;
     if ok {
         cache_put(id, pw);
@@ -504,6 +511,7 @@ pub async fn save_password(id: &str, pw: &str) -> bool {
 }
 
 pub async fn delete_password(id: &str) {
+    let _one = super::lock::SEALING.lock().await;
     secret::kr_delete("password", id).await;
     forget_cached(id);
 }
@@ -524,7 +532,7 @@ pub async fn any_sealed() -> bool {
 }
 
 /// Seals or unseals every password to match the policy (needs the vault open). False when the keyring
-/// didn't answer for one of them: that one is as it was.
+/// didn't answer for one of them: that one is as it was. With lock::SEALING held.
 pub async fn apply_sealing(seal: bool) -> bool {
     if unreadable() {
         // Which passwords there are isn't known: one may be sealed.

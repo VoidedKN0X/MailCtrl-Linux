@@ -1,4 +1,5 @@
 {
+ "Touch the fingerprint sensor": "Berühre den Fingerabdrucksensor",
  "(Not possible on Phosh: kept for settings files.)": "(Auf Phosh nicht möglich: bleibt für Einstellungsdateien erhalten.)",
  "Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN.": "Beim Öffnen von MailCtrl nach einer App-PIN (und auf Wunsch deinem Fingerabdruck) fragen. Solange gesperrt, bleiben deine Entwürfe mit der PIN verschlüsselt.",
  "Dark": "Dunkel",
@@ -113,5 +114,7 @@
  "These {n} messages can't go to Trash: this account has none, or they're in there already. Nothing was deleted yet. Deleting for good can't be undone.": "Diese {n} Nachrichten können nicht in den Papierkorb: Dieses Konto hat keinen, oder sie liegen schon darin. Noch wurde nichts gelöscht. Endgültiges Löschen kann nicht rückgängig gemacht werden.",
  "Delete for good?": "Endgültig löschen?",
  "Delete for good": "Endgültig löschen",
- "It goes to the Trash folder, or is deleted for good if it's already there.": "Sie kommt in den Papierkorb oder wird endgültig gelöscht, wenn sie schon dort ist."
+ "It goes to the Trash folder, or is deleted for good if it's already there.": "Sie kommt in den Papierkorb oder wird endgültig gelöscht, wenn sie schon dort ist.",
+"A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Eine gelöschte oder verschobene Nachricht ist wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} gelöschte oder verschobene Nachrichten sind wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt."
 }

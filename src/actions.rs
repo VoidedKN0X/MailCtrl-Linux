@@ -164,7 +164,7 @@ fn groups(headers: &[MessageHeader]) -> Vec<(String, String, Vec<u32>)> {
 /// Does [what] to messages on the server (the list shows it already). Without a connection it's kept and done as
 /// soon as there is one; when the server refuses, the folder is read again so the list shows the truth.
 async fn change(account: &str, folder: &str, uids: Vec<u32>, what: What) -> Result<(), MailError> {
-    let c = Change { account: account.into(), folder: folder.into(), validity: cache::validity(account, folder), uids, what };
+    let c = Change { account: account.into(), folder: folder.into(), validity: cache::validity(account, folder), uids, what, tries: 0, tried: 0 };
     let r = match catch_up(account).await {
         Ok(()) => apply(&c, false).await,
         Err(e) => Err(e),
@@ -210,6 +210,25 @@ pub fn came_back(n: usize) {
     }
 }
 
+/// Test builds only: MAILCTRL_LATER=<minutes> stands for the time between two occasions.
+fn later_for_a_test() -> i64 {
+    crate::hook!("MAILCTRL_LATER").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) * 60_000
+}
+
+/// How many messages came back as the server's answers never were whole, and nobody was told yet.
+static GIVEN_UP: AtomicUsize = AtomicUsize::new(0);
+
+pub fn take_given_up() -> usize {
+    GIVEN_UP.swap(0, Ordering::SeqCst)
+}
+
+fn gave_up(n: usize) {
+    if n > 0 {
+        GIVEN_UP.fetch_add(n, Ordering::SeqCst);
+        crate::events::emit(crate::events::Event::NoTrash);
+    }
+}
+
 /// Does on the server what was kept for it. An error means it can't be reached (still).
 pub async fn catch_up(account: &str) -> Result<(), MailError> {
     if pending::of(account).is_empty() {
@@ -220,7 +239,7 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
         return Err(MailError::no_account());
     }
     let _one = CATCHING_UP.lock().await;
-    let mut back = 0;
+    let (mut back, mut given_up) = (0, 0);
     for c in pending::of(account) {
         let r = match client::validity(account, &c.folder).await {
             Ok(v) if v == c.validity => apply(&c, true).await,
@@ -228,8 +247,18 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
             Err(e) => Err(e),
         };
         match r {
-            // The server's answer wasn't whole: only this one waits.
-            Err(e) if e == MailError::cut() => {}
+            // The server's answer wasn't whole: only this one waits. Not for ever: then it's back in its list too.
+            Err(e) if e == MailError::cut() => {
+                if !matches!(c.what, What::Flag { .. }) && pending::half_answered(&c, now_ms() + later_for_a_test()) {
+                    given_up += c.uids.len();
+                    cache::start_over(account, &c.folder);
+                    LOOK_AGAIN.lock().unwrap().insert((account.into(), c.folder.clone()));
+                    // (Counted since, so by what it is about.)
+                    for x in pending::of(account).into_iter().filter(|x| Change { tries: c.tries, tried: c.tried, ..x.clone() } == c) {
+                        pending::done(&x);
+                    }
+                }
+            }
             // Back in the list, where you can delete it again and are asked.
             Err(MailError::NoTrash) => {
                 cache::start_over(account, &c.folder);
@@ -240,6 +269,7 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
             // Locked, or the password was refused: it waits as well.
             Err(e) if !matches!(e, MailError::Other(_)) => {
                 came_back(back);
+                gave_up(given_up);
                 return Err(e);
             }
             // Refused (the folder is gone, say): the list is read again from the start, so it shows the truth.
@@ -253,6 +283,7 @@ pub async fn catch_up(account: &str) -> Result<(), MailError> {
         }
     }
     came_back(back);
+    gave_up(given_up);
     Ok(())
 }
 

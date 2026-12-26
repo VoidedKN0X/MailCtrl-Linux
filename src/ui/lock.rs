@@ -282,6 +282,7 @@ fn unlock(win: &Window) {
     lock::unlocked();
     crate::ui::cover::hide(win.widget());
     win.unlocked();
+    rt::spawn_local(async { rt::run(lock::seal_again()).await });
     if lock::take_unsaved() {
         win.toast(t("Unlocked, but this couldn't be saved. Is this phone's storage full?"));
     }
@@ -397,8 +398,39 @@ fn forgot(win: &Window, pad: &Rc<Pad>) {
     });
 }
 
-/// A PIN flow page: [steps] decides what happens with each PIN entered.
-fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, verify_only: bool, finish: Rc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>>) {
+/// Whether this page is the one that shows (and wasn't left with the back button).
+fn in_front(page: &adw::NavigationPage) -> bool {
+    page.ancestor(adw::NavigationView::static_type()).and_downcast::<adw::NavigationView>().is_some_and(|v| v.visible_page().as_ref() == Some(page))
+}
+
+/// The page can't be left while this lives: what was confirmed is being done.
+struct Stay(adw::NavigationPage, Option<adw::NavigationView>);
+
+impl Stay {
+    fn new(page: &adw::NavigationPage) -> Self {
+        let s = Self(page.clone(), page.ancestor(adw::NavigationView::static_type()).and_downcast());
+        s.can_leave(false);
+        s
+    }
+
+    // (can-pop is for keys and swipes only: a back button uses the action.)
+    fn can_leave(&self, yes: bool) {
+        self.0.set_can_pop(yes);
+        if let Some(v) = &self.1 {
+            v.action_set_enabled("navigation.pop", yes);
+        }
+    }
+}
+
+impl Drop for Stay {
+    fn drop(&mut self) {
+        self.can_leave(true);
+    }
+}
+
+/// A PIN flow page: [steps] decides what happens with each PIN entered. `finish` also gets [lock::locks] from before the
+/// PIN was checked.
+fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, verify_only: bool, finish: Rc<dyn Fn(String, u32) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>>) {
     // 0 = current PIN, 1 = new PIN, 2 = repeat
     let step = Rc::new(Cell::new(if verify_current { 0 } else { 1 }));
     let first = Rc::new(RefCell::new(String::new()));
@@ -419,12 +451,15 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                 }
             };
             let do_finish = {
-                let (p, finish) = (p.clone(), finish.clone());
-                move |pin: String| {
+                let (p, finish, pgc) = (p.clone(), finish.clone(), pgc.clone());
+                move |pin: String, at: u32| {
                     p.set_enabled(false);
                     let (p2, finish, close) = (p.clone(), finish.clone(), close.clone());
+                    let stay = pgc.borrow().as_ref().map(Stay::new);
                     rt::spawn_local(async move {
-                        if finish(pin).await {
+                        let ok = finish(pin, at).await;
+                        drop(stay);
+                        if ok {
                             close();
                         } else {
                             p2.set_enabled(true);
@@ -438,13 +473,24 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                 0 => {
                     p.set_enabled(false);
                     let (p2, step, intro, do_finish) = (p.clone(), step.clone(), intro2.clone(), do_finish.clone());
+                    let (pgc, w) = (pgc.clone(), w.clone());
                     rt::spawn_local(async move {
+                        let at = lock::locks();
                         let r = rt::run(lock::unlock_with_pin(pin.clone())).await;
                         p2.set_enabled(true);
                         p2.clear();
+                        // The app locked while the PIN was checked: it stays locked.
+                        if crate::ui::cover::shown(w.widget()) {
+                            lock::lock();
+                            return;
+                        }
+                        // Left while the PIN was checked: nothing is turned on or off any more.
+                        if !pgc.borrow().as_ref().is_some_and(in_front) {
+                            return;
+                        }
                         if r == PinResult::Ok {
                             if verify_only {
-                                do_finish(pin);
+                                do_finish(pin, at);
                             } else {
                                 step.set(1);
                                 p2.set_message(&intro, false);
@@ -478,7 +524,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                         crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         return;
                     }
-                    do_finish(pin);
+                    do_finish(pin, lock::locks());
                 }
             }
         })
@@ -502,8 +548,11 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
 }
 
 pub fn enable(win: &Window) {
+    if lock::enabled() {
+        return;
+    }
     let w = win.clone();
-    flow_page(win, t("Choose an app PIN"), f("At least {n} digits, different from your phone's PIN.", &[("n", &PIN_MIN)]), false, false, Rc::new(move |pin| {
+    flow_page(win, t("Choose an app PIN"), f("At least {n} digits, different from your phone's PIN.", &[("n", &PIN_MIN)]), false, false, Rc::new(move |pin, _at| {
         let w = w.clone();
         Box::pin(async move {
             let ok = rt::run(lock::set_up(pin)).await;
@@ -519,11 +568,34 @@ pub fn enable(win: &Window) {
 }
 
 pub fn change(win: &Window) {
-    flow_page(win, t("Change app PIN"), f("At least {n} digits, different from your phone's PIN.", &[("n", &PIN_MIN)]), true, false, Rc::new(|pin| Box::pin(async move { rt::run(lock::change_pin(pin)).await })));
+    flow_page(win, t("Change app PIN"), f("At least {n} digits, different from your phone's PIN.", &[("n", &PIN_MIN)]), true, false, Rc::new(|pin, _at| Box::pin(async move { rt::run(lock::change_pin(pin)).await })));
 }
 
 pub fn disable(win: &Window) {
-    flow_page(win, t("Turn off app lock"), t("Enter your app PIN to turn the lock off.").into(), true, true, Rc::new(|_pin| Box::pin(async move {
-        rt::run(lock::disable()).await
-    })));
+    flow_page(win, t("Turn off app lock"), t("Enter your app PIN to turn the lock off.").into(), true, true, Rc::new({
+        let w = win.clone();
+        move |_pin, at| {
+            let w = w.clone();
+            Box::pin(async move {
+                let off = rt::run(lock::disable(at)).await;
+                // The app locked in the last moment: the lock is gone, and so is its page.
+                if off && crate::ui::cover::shown(w.widget()) {
+                    unlock(&w);
+                }
+                off
+            })
+        }
+    }));
+}
+
+/// The PIN before a finger can open the app: only who knows it decides that. `then` runs after the right one.
+pub fn before_fingerprint(win: &Window, then: Rc<dyn Fn()>) {
+    flow_page(win, t("Unlock with fingerprint"), t("Enter your current PIN").into(), true, true, Rc::new(move |_pin, _at| {
+        // (After the page has closed.)
+        gtk::glib::idle_add_local_once({
+            let then = then.clone();
+            move || then()
+        });
+        Box::pin(async { true })
+    }));
 }

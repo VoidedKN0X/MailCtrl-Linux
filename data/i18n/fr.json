@@ -812,5 +812,7 @@
 "These {n} messages can't go to Trash: this account has none, or they're in there already. Nothing was deleted yet. Deleting for good can't be undone.": "Ces {n} messages ne peuvent pas aller dans la corbeille : ce compte n'en a pas, ou ils y sont déjà. Rien n'a encore été supprimé. Une suppression définitive ne peut pas être annulée.",
 "Delete for good?": "Supprimer définitivement ?",
 "Delete for good": "Supprimer définitivement",
-"It goes to the Trash folder, or is deleted for good if it's already there.": "Il va dans la corbeille, ou est supprimé définitivement s'il y est déjà."
+"It goes to the Trash folder, or is deleted for good if it's already there.": "Il va dans la corbeille, ou est supprimé définitivement s'il y est déjà.",
+"A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Un message supprimé ou déplacé est de retour dans sa liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire."
 }

@@ -1210,10 +1210,21 @@ pub async fn delete(account_id: &str, folder: &str, uids: &[u32], validity: u32,
     if uids.is_empty() {
         return Ok(());
     }
-    match special(account_id, |a| a.trash_folder).await? {
-        Some(trash) if trash != folder => move_to(account_id, folder, uids, validity, &trash, again).await,
-        _ => Err(MailError::NoTrash),
+    let mut again = again;
+    for last in [false, true] {
+        match special(account_id, |a| a.trash_folder).await? {
+            Some(trash) if trash != folder => match move_to(account_id, folder, uids, validity, &trash, again).await {
+                // The server says that this Trash isn't there (any more): the folders are looked at again, once.
+                Err(MailError::Other(m)) if !last && m.to_ascii_uppercase().contains("[TRYCREATE]") => {
+                    accounts::remember(account_id, |a| a.trash_folder = a.trash_folder.take().filter(|t| *t != trash));
+                    again = true;
+                }
+                r => return r,
+            },
+            _ => break,
+        }
     }
+    Err(MailError::NoTrash)
 }
 
 /// Deletes messages for good: what was in Trash, or what you were asked about.

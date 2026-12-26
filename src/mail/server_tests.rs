@@ -1504,6 +1504,19 @@ fn a_list_that_is_not_whole() {
                 assert!(pending::of(&a.id).is_empty());
                 assert_eq!((o.status(INBOX).await.unwrap().0, o.status(&trash).await.unwrap().0), (2, 2), "{what}: Trash is back, nobody is asked");
                 assert_eq!(act::take_no_trash(), 0);
+                // It never gets whole: after three occasions it's back in its list, still on the server, and said once.
+                forget();
+                snip.lines(Some(lines));
+                assert!(act::delete(vec![cache::messages(&a.id, INBOX).remove(0)]).await.unwrap().is_empty());
+                for _ in 0..3 {
+                    act::refresh(&a.id, INBOX).await.unwrap();
+                    assert_eq!((pending::of(&a.id).len(), cache::messages(&a.id, INBOX).len()), (1, 1), "{what}: one occasion");
+                }
+                assert!(!pending::half_answered(&pending::of(&a.id)[0], now_ms() + 20 * 60_000), "{what}: the second");
+                act::refresh(&a.id, INBOX).await.unwrap();
+                assert_eq!((pending::of(&a.id).len(), cache::messages(&a.id, INBOX).len(), o.status(INBOX).await.unwrap().0), (0, 2, 2), "{what}: the third");
+                assert_eq!((act::take_given_up(), act::take_given_up(), act::take_no_trash()), (1, 0, 0));
+                snip.lines(None);
             } else {
                 assert!(left.len() == 1 && pending::of(&a.id).is_empty(), "{what}: you're asked");
                 assert_eq!(cache::messages(&a.id, INBOX).len(), 3, "{what}: it's still in the list");
@@ -1539,6 +1552,17 @@ fn a_list_that_is_not_whole() {
             snip.no(None);
             assert_eq!((o.status(INBOX).await.unwrap().0, cache::messages(&a.id, INBOX).len()), (2, 2), "without MOVE: {old}");
         }
+        // A known Trash that is gone from the server: the one that is there now is found.
+        for old in [false, true] {
+            snip.old.store(old, Ordering::SeqCst);
+            client::close(&a.id);
+            assert!(accounts::remember(&a.id, |x| x.trash_folder = Some(name("Gone"))));
+            let before = o.status(&trash).await.unwrap().0;
+            assert!(act::delete(vec![cache::messages(&a.id, INBOX).remove(0)]).await.unwrap().is_empty());
+            assert_eq!(o.status(&trash).await.unwrap().0, before + 1, "without MOVE: {old}");
+            assert_eq!(accounts::get(&a.id).unwrap().trash_folder, Some(trash.clone()));
+        }
+        snip.old.store(false, Ordering::SeqCst);
         wipe("A").await;
     });
 }

@@ -217,18 +217,26 @@ fn build(win: &Window, col: &gtk::Box) {
         let fp = switch_row(t("Unlock with fingerprint"), Some(t("Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.")), Some("auth-fingerprint-symbolic"), p.app_lock_fingerprint, {
             let (w, c) = (win.clone(), col.clone());
             move |on| {
-                let (w2, c2) = (w.clone(), c.clone());
-                rt::spawn_local(async move {
-                    if !on {
-                        rt::run(lock::disable_fingerprint()).await;
+                if !on {
+                    rt::spawn_local(async { rt::run(lock::disable_fingerprint()).await });
+                    return;
+                }
+                // (Left without the PIN: this page is built again, with the row off.)
+                let (w2, c2, at) = (w.clone(), c.clone(), lock::locks());
+                crate::ui::lock::before_fingerprint(&w, std::rc::Rc::new(move || {
+                    if lock::locks() != at {
                         return;
                     }
-                    let ok = lock::fingerprint_available().await && lock::verify_fingerprint().await && rt::run(lock::enable_fingerprint()).await;
-                    if !ok {
-                        w2.toast(t("Couldn't set up fingerprint unlock"));
-                        rebuild(&w2, &c2);
-                    }
-                });
+                    let (w, c) = (w2.clone(), c2.clone());
+                    w.toast(t("Touch the fingerprint sensor"));
+                    rt::spawn_local(async move {
+                        let ok = lock::verify_fingerprint_since(at).await && rt::run(lock::enable_fingerprint()).await;
+                        if !ok && lock::locks() == at {
+                            w.toast(t("Couldn't set up fingerprint unlock"));
+                        }
+                        rebuild(&w, &c);
+                    });
+                }));
             }
         });
         g.add(&fp);

@@ -32,6 +32,10 @@ async fn ask(kind: &str, id: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> 
     if crate::hook!("MAILCTRL_KEYRING_SILENT").as_deref() == Ok(kind) {
         return Err(());
     }
+    // Test builds: MAILCTRL_KEYRING_SLOW=<kind>:<seconds> makes every answer about that kind take so long.
+    if let Some(s) = crate::hook!("MAILCTRL_KEYRING_SLOW").ok().and_then(|v| v.strip_prefix(kind)?.strip_prefix(':')?.parse().ok()) {
+        tokio::time::sleep(Duration::from_secs(s)).await;
+    }
     let of = (!id.is_empty()).then_some(("id", id));
     tokio::time::timeout(WAIT, guard::keyring_of(crate::app_id(), kind, of, what)).await.map_err(|_| ())?
 }

@@ -73,7 +73,11 @@ fn build(win: &Window, col: &gtk::Box) {
         }
         // Passwords are sealed with the PIN only while notifications are off.
         crate::rt::spawn_local(async move {
-            crate::rt::run(async { crate::data::accounts::apply_sealing(crate::data::accounts::seal_policy()).await }).await;
+            crate::rt::run(async {
+                let _one = crate::data::lock::SEALING.lock().await;
+                crate::data::accounts::apply_sealing(crate::data::accounts::seal_policy()).await
+            })
+            .await;
         });
         rebuild(&w, &c);
     }));

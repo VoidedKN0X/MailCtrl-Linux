@@ -28,7 +28,16 @@ pub struct Change {
     pub validity: u32,
     pub uids: Vec<u32>,
     pub what: What,
+    /// How often the server's answer wasn't whole enough to do it ([half_answered]), and when that was last counted.
+    #[serde(default)]
+    pub tries: u8,
+    #[serde(default)]
+    pub tried: i64,
 }
+
+/// Tries of one moment (every list that is refreshed) count as one.
+const APART_MS: i64 = 15 * 60_000;
+const MAX_TRIES: u8 = 3;
 
 static LOCK: Mutex<()> = Mutex::new(());
 /// Changes kept at most; without a connection for that long, the oldest are forgotten.
@@ -78,6 +87,30 @@ fn after(v: &mut Vec<Change>, c: Change) {
     v.push(c);
 }
 
+/// The server's answer wasn't whole enough to do [c]. True when that was so on three occasions: then it isn't tried any
+/// longer, or what you took out of a list would stay out of sight for ever.
+pub fn half_answered(c: &Change, now: i64) -> bool {
+    let _g = LOCK.lock().unwrap();
+    let mut v = all();
+    let Some(x) = v.iter_mut().find(|x| *x == c) else { return false };
+    if !count(x, now) {
+        return false;
+    }
+    let enough = x.tries >= MAX_TRIES;
+    file().write(&v);
+    enough
+}
+
+/// Counts a try at [now]; false when it belongs to the last one. (A clock that was set back counts as another moment.)
+fn count(x: &mut Change, now: i64) -> bool {
+    if x.tries > 0 && (0..APART_MS).contains(&(now - x.tried)) {
+        return false;
+    }
+    x.tries = x.tries.saturating_add(1);
+    x.tried = now;
+    true
+}
+
 pub fn done(c: &Change) {
     let _g = LOCK.lock().unwrap();
     let mut v = all();
@@ -108,7 +141,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     fn change(uids: &[u32], what: What) -> Change {
-        Change { account: "a".into(), folder: "INBOX".into(), validity: 1, uids: uids.to_vec(), what }
+        Change { account: "a".into(), folder: "INBOX".into(), validity: 1, uids: uids.to_vec(), what, tries: 0, tried: 0 }
     }
 
     fn flag(uids: &[u32], name: &str, on: bool) -> Change {
@@ -132,6 +165,18 @@ mod tests {
             }
         }
         m
+    }
+
+    #[test]
+    fn three_occasions_not_three_tries() {
+        let mut c = change(&[5], What::Delete);
+        let min = 60_000;
+        let at = [0, 1, 14, 15, 16, 29, 30, 31].map(|m| count(&mut c, 1_000 + m * min));
+        assert_eq!(at, [true, false, false, true, false, false, true, false]);
+        assert_eq!((c.tries, count(&mut c, 0)), (3, true));
+        // What an older version kept has no count yet.
+        let old: Change = serde_json::from_str(r#"{"account":"a","folder":"INBOX","validity":1,"uids":[5],"what":"Delete"}"#).unwrap();
+        assert_eq!(old, change(&[5], What::Delete));
     }
 
     #[test]

@@ -251,6 +251,10 @@ impl Window {
         if n > 0 {
             self.toast_long(&plural(n as i64, "A message you deleted is back in its list: this account has no Trash. Delete it again to delete it for good.", "{n} messages you deleted are back in their list: this account has no Trash. Delete them again to delete them for good.", &[]));
         }
+        let n = crate::actions::take_given_up();
+        if n > 0 {
+            self.toast_long(&plural(n as i64, "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.", "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.", &[]));
+        }
     }
 
     /// Says once what of MailCtrl's own files couldn't be read.
@@ -360,11 +364,16 @@ impl Window {
         };
         tick();
         let bar2 = bar.clone();
+        let mut asked = false;
         glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
             if crate::actions::pending_undo().is_none_or(|x| x.id != pid) || !bar2.is_visible() {
                 return glib::ControlFlow::Break;
             }
             tick();
+            // Its time has come: sent now, not at the next look at what waits.
+            if crate::mail::now_ms() >= until && !std::mem::replace(&mut asked, true) {
+                crate::bg::outbox_changed();
+            }
             if crate::mail::now_ms() > until + 15_000 {
                 crate::actions::set_pending_undo(None);
                 return glib::ControlFlow::Break;

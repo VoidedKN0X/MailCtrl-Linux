@@ -293,6 +293,11 @@ async fn store_pin(pin: &str, key: &[u8; 32]) -> bool {
 pub async fn set_up(pin: String) -> bool {
     // A lock the keyring still knows of (its mark couldn't be read at the start) is never replaced: what is
     // sealed with it would be lost.
+    // (Nor is one that is on already: that would replace its PIN without asking for it.)
+    let _one = SEALING.lock().await;
+    if enabled() {
+        return false;
+    }
     if tokio::task::spawn_blocking(reconcile).await.unwrap_or(Settled::TurnedOn) == Settled::TurnedOn {
         lock();
         return false;
@@ -311,7 +316,9 @@ pub async fn set_up(pin: String) -> bool {
     UNLOCKED_ONCE.store(true, Ordering::SeqCst);
     sync_mark().await;
     // Drafts are sealed with the PIN, and passwords too when notifications are off.
-    crate::data::accounts::apply_sealing(crate::data::accounts::seal_policy()).await;
+    if !crate::data::accounts::apply_sealing(crate::data::accounts::seal_policy()).await {
+        seal_later();
+    }
     crate::data::drafts::reseal_all();
     true
 }
@@ -327,25 +334,62 @@ pub async fn change_pin(pin: String) -> bool {
 }
 
 /// Turns the app lock off (after the PIN was checked): passwords and drafts are unsealed first. False when
-/// the keyring didn't answer: the lock is then still on. The vault only goes when nothing is sealed with it.
+/// the keyring didn't answer, or when the app was locked meanwhile (it had been locked `at` times): the lock is then still
+/// on. The vault only goes when nothing is sealed with it.
 #[must_use]
-pub async fn disable() -> bool {
+pub async fn disable(at: u32) -> bool {
     use crate::data::{accounts, drafts};
-    if accounts::apply_sealing(false).await && drafts::unseal_all() && remove().await {
+    let _one = SEALING.lock().await;
+    UNSEALED.store(true, Ordering::SeqCst);
+    // (A draft may have been saved while the keyring took its time: looked at again right before the lock goes.)
+    if accounts::apply_sealing(false).await && drafts::unseal_all() && remove(|| locks() == at && drafts::unseal_all()).await {
+        UNSEALED.store(false, Ordering::SeqCst);
         return true;
     }
-    accounts::apply_sealing(accounts::seal_policy()).await;
-    drafts::reseal_all();
+    seal_unsealed().await;
     false
 }
 
+/// One at a time: turning the lock on or off, sealing what is saved, and saving or deleting a password.
+pub static SEALING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Something may not be sealed that should be: turning the lock off stopped half-way, now or before MailCtrl ended (so
+/// the first unlock looks once).
+static UNSEALED: AtomicBool = AtomicBool::new(true);
+
+/// Something was saved unsealed that should be sealed: the next unlock does it.
+pub fn seal_later() {
+    UNSEALED.store(true, Ordering::SeqCst);
+}
+
+/// After an unlock: seals what turning the lock off had unsealed, when it stopped half-way. (While locked there is no key
+/// for it.) It waits for a turning-off that is still running.
+pub async fn seal_again() {
+    let _one = SEALING.lock().await;
+    seal_unsealed().await;
+}
+
+/// With [SEALING] held.
+async fn seal_unsealed() {
+    use crate::data::{accounts, drafts};
+    if !UNSEALED.load(Ordering::SeqCst) || !is_open() {
+        return;
+    }
+    let ok = accounts::apply_sealing(accounts::seal_policy()).await;
+    drafts::reseal_all();
+    if ok && is_open() {
+        UNSEALED.store(false, Ordering::SeqCst);
+    }
+}
+
 /// False: the lock is still on.
-async fn remove() -> bool {
+async fn remove(still: impl Fn() -> bool) -> bool {
     // The keyring's mark first: that alone would bring the lock back with no PIN that opens it.
     if !clear_mark().await {
         return false;
     }
-    if !FILE.turn_off() {
+    // (The keyring can take long to answer: the phone may have locked meanwhile.)
+    if !still() || !FILE.turn_off() {
         sync_mark().await;
         return false;
     }
@@ -475,7 +519,7 @@ pub async fn unlock_with_fingerprint() -> bool {
 #[must_use]
 pub async fn reset() -> bool {
     // (The settings go before the lock's file: they said that there is a lock in earlier versions.)
-    remove().await && super::reset::gone(&super::prefs::path()) && FILE.forget()
+    remove(|| true).await && super::reset::gone(&super::prefs::path()) && FILE.forget()
 }
 
 /// The key leaves memory, overwritten first.
@@ -489,12 +533,20 @@ fn drop_key() {
 
 // ---------- Locking and unlocking the app ----------
 
+/// How often the app was locked: a request from before that has ended.
+static LOCKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn locks() -> u32 {
+    LOCKS.load(Ordering::SeqCst)
+}
+
 /// Locks now: the key and every decrypted password leave memory.
 pub fn lock() {
     if !enabled() {
         return;
     }
     LOCKED.store(true, Ordering::SeqCst);
+    LOCKS.fetch_add(1, Ordering::SeqCst);
     drop_key();
     crate::data::accounts::forget_secrets();
     crate::on_locked();
@@ -522,6 +574,22 @@ pub fn needs_unlock() -> bool {
 
 /// Fingerprint check through fprintd (net.reactivated.Fprint), when the phone has it.
 pub async fn verify_fingerprint() -> bool {
+    verify_until(std::future::pending()).await
+}
+
+/// The same for a request made when the app had been locked `at` times: it ends when the lock comes on, and the reader is
+/// free again.
+pub async fn verify_fingerprint_since(at: u32) -> bool {
+    verify_until(async move {
+        while locks() == at {
+            gtk::glib::timeout_future(std::time::Duration::from_millis(200)).await;
+        }
+    })
+    .await
+        && locks() == at
+}
+
+async fn verify_until(left: impl std::future::Future<Output = ()>) -> bool {
     use gtk::gio;
     let Ok(conn) = gio::bus_get_future(gio::BusType::System).await else { return false };
     let Ok(dev) = conn
@@ -548,7 +616,7 @@ pub async fn verify_fingerprint() -> bool {
     });
     let started = conn.call_future(Some("net.reactivated.Fprint"), &path, iface, "VerifyStart", Some(&("any",).into()), None, gio::DBusCallFlags::NONE, 5000).await.is_ok();
     let ok = if started {
-        match futures_util::future::select(Box::pin(rx.recv()), Box::pin(gtk::glib::timeout_future_seconds(30))).await {
+        match futures_util::future::select(Box::pin(rx.recv()), Box::pin(futures_util::future::select(Box::pin(gtk::glib::timeout_future_seconds(30)), Box::pin(left)))).await {
             futures_util::future::Either::Left((r, _)) => r.unwrap_or(false),
             futures_util::future::Either::Right(_) => false,
         }
