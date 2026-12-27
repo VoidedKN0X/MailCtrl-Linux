@@ -2,8 +2,8 @@
 //! Your accounts (Accounts.kt): plain JSON in ~/.config/mailctrl (no secrets); passwords live in the
 //! keyring, and with the app lock on and notifications off they're sealed with the app PIN inside that.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,100 @@ pub struct Account {
     pub needs_password: bool,
     /// Where the incoming mail server lets you keep filters (ManageSieve).
     pub sieve_port: u16,
+    /// A random number of the password, new with each: what refused.rs knows it by (the password is only in the keyring).
+    pub password_no: String,
+}
+
+/// Which of an account's two servers.
+#[derive(Clone, Copy)]
+pub enum Which {
+    Incoming,
+    Outgoing,
+}
+
+/// You asked for it (or the account goes): what was refused before may go out once more.
+pub fn ask_again(id: &str) {
+    crate::refused::forget(&format!("{id} in"));
+    crate::refused::forget(&format!("{id} out"));
+}
+
+/// One sign-in, as refused.rs knows it.
+pub struct SignIn {
+    account: String,
+    incoming: bool,
+    id: String,
+    /// (Passwords from before 1.0.31 have no number.)
+    stored: String,
+}
+
+/// Per sign-in: when the server took it last, and how often one ended (taken or not).
+#[derive(Default, Clone)]
+struct Lately {
+    taken: Option<std::time::Instant>,
+    ended: u32,
+    /// The last one ended with an unclear no: only for those that were already waiting for it.
+    unclear: Option<crate::mail::MailError>,
+    ahead: Arc<tokio::sync::Mutex<()>>,
+}
+
+static LATELY: Mutex<BTreeMap<String, Lately>> = Mutex::new(BTreeMap::new());
+
+impl SignIn {
+    fn lately<T>(&self, f: impl FnOnce(&mut Lately) -> T) -> T {
+        f(LATELY.lock().unwrap_or_else(|e| e.into_inner()).entry(self.id.clone()).or_default())
+    }
+
+    /// How many sign-ins ended so far: noted by whoever starts to wait, for [turn].
+    pub fn came(&self) -> u32 {
+        self.lately(|l| l.ended)
+    }
+
+    /// Before the password is sent. When the server didn't take it lately, one connection goes ahead (while the guard lives) and
+    /// the others wait for its answer: a wrong password that goes out several times at once may block the address.
+    pub async fn turn(&self, came: u32) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, crate::mail::MailError> {
+        self.known_refused()?;
+        let before = self.lately(|l| l.clone());
+        if before.taken.is_some_and(|t| t.elapsed().as_secs() < 600) {
+            return Ok(None);
+        }
+        let ahead = before.ahead.lock_owned().await;
+        self.known_refused()?;
+        // (Taken, or not reached: nobody waits for that one by one.)
+        match self.lately(|l| (l.ended != came, l.unclear.clone())) {
+            (true, Some(no)) => Err(no),
+            (true, None) => Ok(None),
+            (false, _) => Ok(Some(ahead)),
+        }
+    }
+
+    /// The server refused exactly this before: it isn't sent.
+    pub fn known_refused(&self) -> Result<(), crate::mail::MailError> {
+        if crate::refused::is(&self.id, &self.stored) { Err(crate::mail::refused_error("")) } else { Ok(()) }
+    }
+
+    /// What the server said to it.
+    pub fn told<T>(&self, r: Result<T, crate::mail::MailError>) -> Result<T, crate::mail::MailError> {
+        self.lately(|l| {
+            l.ended += 1;
+            l.taken = r.is_ok().then(std::time::Instant::now);
+            l.unclear = match &r {
+                Err(e @ crate::mail::MailError::Auth(_)) => Some(e.clone()),
+                _ => None,
+            };
+        });
+        match &r {
+            Err(crate::mail::MailError::Refused(_)) if self.known_refused().is_ok() => {
+                crate::refused::remember(&self.id, &self.stored);
+                // (A message that isn't sent is said by itself.)
+                if self.incoming {
+                    crate::bg::notify_refused(&self.account);
+                }
+            }
+            Ok(_) if crate::refused::is(&self.id, &self.stored) => crate::refused::forget(&self.id),
+            _ => {}
+        }
+        r
+    }
 }
 
 impl Default for Account {
@@ -85,11 +179,20 @@ impl Default for Account {
             identities: vec![],
             needs_password: false,
             sieve_port: crate::mail::sieve::PORT,
+            password_no: String::new(),
         }
     }
 }
 
 impl Account {
+    pub fn sign_in(&self, which: Which) -> SignIn {
+        let (at, server) = match which {
+            Which::Incoming => ("in", &self.imap),
+            Which::Outgoing => ("out", &self.smtp),
+        };
+        SignIn { account: self.id.clone(), incoming: matches!(which, Which::Incoming), id: format!("{} {at}", self.id), stored: format!("{} {} {} {}", self.password_no, server.host, server.port, server.username) }
+    }
+
     pub fn title(&self) -> String {
         if self.label.trim().is_empty() { self.email.clone() } else { self.label.trim().to_string() }
     }
@@ -488,7 +591,17 @@ pub async fn password(a: &Account) -> Result<String, crate::mail::MailError> {
         return Ok(p);
     }
     let Some(stored) = stored_secret(&a.id).await.map_err(|_| crate::mail::MailError::Keyring)? else { return Err(crate::mail::MailError::PasswordNeeded) };
-    let plain = if super::lock::is_sealed(&stored) { super::lock::open(&stored).ok_or(crate::mail::MailError::Locked)? } else { stored };
+    let plain = if super::lock::is_sealed(&stored) {
+        let (at, was_open) = (super::lock::locks(), super::lock::is_open());
+        match super::lock::open(&stored) {
+            Some(p) => p,
+            // Open all the time, and its key doesn't open this one: only typing it again helps.
+            None if was_open && super::lock::is_open() && super::lock::locks() == at => return Err(crate::mail::MailError::PasswordNeeded),
+            None => return Err(crate::mail::MailError::Locked),
+        }
+    } else {
+        stored
+    };
     cache_put(&a.id, &plain);
     Ok(plain)
 }

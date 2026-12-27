@@ -1,4 +1,11 @@
 {
+"Today": "Vandaag",
+"Previous year": "Vorig jaar",
+"Next year": "Volgend jaar",
+"Previous month": "Vorige maand",
+"Next month": "Volgende maand",
+"Can't sign in to {a0}": "Kan niet inloggen bij {a0}",
+"The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "De mailserver heeft het wachtwoord geweigerd, dus nieuwe mail wordt niet gemeld. Open MailCtrl om het opnieuw te typen.",
 "(Not possible on Phosh: kept for settings files.)": "(Kan niet op Phosh: blijft bewaard voor instellingenbestanden.)",
 "(This text is too long to show here.)": "(Deze tekst is te lang om hier te tonen.)",
 "(no recipients)": "(geen ontvangers)",
@@ -338,6 +345,7 @@
 "Pick where to keep it": "Kies waar je het bewaart",
 "Pictures and content from the internet are blocked, so the sender can't see that you opened this.": "Afbeeldingen en inhoud van het internet zijn geblokkeerd, zodat de afzender niet kan zien dat je dit geopend hebt.",
 "Pictures from the internet": "Afbeeldingen van het internet",
+"This picture is too large to show": "Deze afbeelding is te groot om te tonen",
 "Pictures loaded from the internet tell the sender when and where you opened a message. Pictures sent inside a message always show.": "Afbeeldingen die van het internet geladen worden, vertellen de afzender wanneer en waar je een bericht opende. Afbeeldingen die in een bericht zelf zitten, worden altijd getoond.",
 "Port": "Poort",
 "Posts to the push address, like your mail watcher will, so MailCtrl checks straight away": "Post naar het pushadres, zoals wat je mail in het oog houdt dat zal doen, zodat MailCtrl meteen controleert",
@@ -814,5 +822,6 @@
 "Delete for good": "Definitief verwijderen",
 "It goes to the Trash folder, or is deleted for good if it's already there.": "Het gaat naar de prullenbak, of wordt definitief verwijderd als het daar al in ligt.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Een verwijderd of verplaatst bericht staat weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
-"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} verwijderde of verplaatste berichten staan weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt."
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} verwijderde of verplaatste berichten staan weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan."
 }

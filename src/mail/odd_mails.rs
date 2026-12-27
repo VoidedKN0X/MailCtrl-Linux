@@ -189,7 +189,7 @@ mod signed {
     /// A picture stays off the list of files only when the text shows it.
     #[test]
     fn a_picture_no_text_shows_is_listed() {
-        let picture = |id: &str| format!("--r\r\nContent-Type: image/png; name=\"{id}.png\"\r\nContent-ID: <{id}>\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n");
+        let picture = |id: &str| format!("--r\r\nContent-Type: image/png; name=\"{id}.png\"\r\nContent-ID: <{id}>\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n", if id.starts_with("huge") { "iVBORw0KGgoAAAANSUhEUgAA6mAAAOpgCAAAAAA=" } else { "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAJCAAAAAA=" });
         let files = |kind: &str, text: &str| {
             let b = open(&format!("MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=r\r\n\r\n--r\r\nContent-Type: {kind}\r\n\r\n{text}\r\n{}{}--r--\r\n", picture("one@x"), picture("two@x")));
             b.files().into_iter().map(|a| a.name).collect::<Vec<_>>()
@@ -197,6 +197,18 @@ mod signed {
         assert_eq!(files("text/html", "<p>Look: <img src=\"cid:one%40x\"></p>"), ["two@x.png"]);
         assert!(files("text/html", "<img src='cid:one@x'><img src=CID:two@x>").is_empty());
         assert_eq!(files("text/plain", "Two pictures"), ["one@x.png", "two@x.png"]);
+        // Nor one that is too large to show.
+        let b = open(&format!("MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=r\r\n\r\n--r\r\nContent-Type: text/html\r\n\r\n<img src='cid:huge@x'><img src='cid:one@x'>\r\n{}{}--r--\r\n", picture("huge@x"), picture("one@x")));
+        assert_eq!(b.files().into_iter().map(|a| a.name).collect::<Vec<_>>(), ["huge@x.png"]);
+        // Nor what finds no more room beside the others: each of eleven of 60 megapixels is in the text or in the list.
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR".to_vec();
+        png.extend([10_000u32.to_be_bytes(), 6_000u32.to_be_bytes()].concat());
+        png.extend([8, 0, 0, 0, 0]);
+        let ids: Vec<String> = (0..11).map(|n| format!("p{n}")).collect();
+        let list: Vec<super::super::Attachment> = ids.iter().map(|i| super::super::Attachment { path: String::new(), name: i.clone(), mime_type: "image/png".into(), size: 1, content_id: Some(i.clone()), is_inline: true }).collect();
+        let images = ids.iter().map(|i| (i.clone(), ("image/png".to_string(), png.clone()))).collect();
+        let html = ids.iter().map(|i| format!("<img src=\"cid:{i}\"><img src=\"cid:{i}\">")).collect::<String>();
+        assert_eq!(super::super::files(&list, &images, &[html]).into_iter().map(|a| a.name).collect::<Vec<_>>(), ["p10"]);
     }
 
     #[test]

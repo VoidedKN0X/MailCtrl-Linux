@@ -585,6 +585,7 @@ fn submit(fm: &Rc<Form>) {
             let tested = crate::mail::client::test(&a2, &pw2).await?;
             let mut stored = tested.clone();
             stored.needs_password = false;
+            stored.password_no = accounts::new_id();
             if !accounts::save_password(&stored.id, &pw2).await {
                 return Err(MailError::other(t("Something went wrong")));
             }
@@ -617,7 +618,7 @@ fn submit(fm: &Rc<Form>) {
             Err(e) => {
                 show_error(&fm2, &e.message());
                 // A known address that didn't sign in: show what was tried, so it can be checked.
-                if !matches!(e, MailError::Auth(_)) {
+                if !matches!(e, MailError::Auth(_) | MailError::Refused(_)) {
                     fm2.show_servers.set(true);
                     refresh(&fm2);
                 }
@@ -755,6 +756,7 @@ fn remove_account(fm: &Rc<Form>) {
             prefs::update(|p| p.default_account.clear());
         }
         let id2 = id.clone();
+        accounts::ask_again(&id);
         rt::rt().spawn(async move { accounts::delete_password(&id2).await });
         fm2.win.show_main();
     });

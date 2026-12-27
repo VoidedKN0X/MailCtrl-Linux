@@ -11,6 +11,7 @@ pub mod drafts;
 pub mod filters;
 pub mod later;
 pub mod lists;
+pub mod fprint;
 pub mod guard;
 pub mod lock;
 #[allow(dead_code)]

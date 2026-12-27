@@ -1,4 +1,11 @@
 {
+"Today": "Heute",
+"Previous year": "Vorheriges Jahr",
+"Next year": "Nächstes Jahr",
+"Previous month": "Vorheriger Monat",
+"Next month": "Nächster Monat",
+"Can't sign in to {a0}": "Anmeldung bei {a0} fehlgeschlagen",
+"The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "Der Mailserver hat das Passwort abgelehnt, deshalb werden neue Mails nicht angekündigt. Öffne MailCtrl, um es neu einzugeben.",
 "(Not possible on Phosh: kept for settings files.)": "(Auf Phosh nicht möglich: bleibt für Einstellungsdateien erhalten.)",
 "(This text is too long to show here.)": "(Dieser Text ist zu lang, um ihn hier anzuzeigen.)",
 "(no recipients)": "(keine Empfänger)",
@@ -338,6 +345,7 @@
 "Pick where to keep it": "Wähle, wo sie gespeichert wird",
 "Pictures and content from the internet are blocked, so the sender can't see that you opened this.": "Bilder und Inhalte aus dem Internet sind blockiert, damit der Absender nicht sehen kann, dass du dies geöffnet hast.",
 "Pictures from the internet": "Bilder aus dem Internet",
+"This picture is too large to show": "Dieses Bild ist zu groß, um es anzuzeigen",
 "Pictures loaded from the internet tell the sender when and where you opened a message. Pictures sent inside a message always show.": "Aus dem Internet geladene Bilder verraten dem Absender, wann und wo du eine Nachricht geöffnet hast. In der Nachricht mitgesendete Bilder werden immer angezeigt.",
 "Port": "Port",
 "Posts to the push address, like your mail watcher will, so MailCtrl checks straight away": "Sendet an die Push-Adresse, wie es dein E-Mail-Wächter tun wird, damit MailCtrl sofort abruft",
@@ -814,5 +822,6 @@
 "Delete for good": "Endgültig löschen",
 "It goes to the Trash folder, or is deleted for good if it's already there.": "Sie kommt in den Papierkorb oder wird endgültig gelöscht, wenn sie schon dort ist.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Eine gelöschte oder verschobene Nachricht ist wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
-"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} gelöschte oder verschobene Nachrichten sind wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt."
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} gelöschte oder verschobene Nachrichten sind wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und schalte das Entsperren per Fingerabdruck dann wieder ein."
 }

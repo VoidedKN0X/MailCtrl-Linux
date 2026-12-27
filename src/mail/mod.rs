@@ -201,17 +201,31 @@ impl MessageBody {
     }
 }
 
-/// Every one of [attachments], except the pictures that [html] really shows.
+/// Every one of [attachments], except the pictures that [html] really shows (one that is too large to show, alone or with the
+/// others, or a drawing, stays in the list, to save it or open it in another app).
 pub fn files(attachments: &[Attachment], images: &std::collections::HashMap<String, (String, Vec<u8>)>, html: &[String]) -> Vec<Attachment> {
     let mut shown = std::collections::HashSet::new();
     if attachments.iter().any(|a| a.is_inline) {
-        for i in html.iter().flat_map(|h| html_doc::convert(h).items) {
-            if let html_doc::Item::Image { src: html_doc::ImageSrc::Cid(id), .. } = i {
-                shown.insert(id);
+        for h in html {
+            // (Counted as the page itself does it: in the same order, each picture once.)
+            let (room, mut seen) = (crate::ui::htmlview::Room::default(), std::collections::HashSet::new());
+            for i in html_doc::convert(h).items {
+                match i {
+                    html_doc::Item::Image { src: html_doc::ImageSrc::Cid(id), .. } => {
+                        let id = if images.contains_key(&id) { id } else { id.trim_matches(|c| c == '<' || c == '>').to_string() };
+                        if seen.insert(id.clone()) && images.get(&id).is_some_and(|(_, b)| room.take(b).is_some()) {
+                            shown.insert(id);
+                        }
+                    }
+                    html_doc::Item::Image { src: html_doc::ImageSrc::Data { bytes, .. }, .. } => {
+                        room.take(&bytes);
+                    }
+                    _ => {}
+                }
             }
         }
     }
-    attachments.iter().filter(|a| !(a.is_inline && a.content_id.as_ref().is_some_and(|c| shown.contains(c) && images.contains_key(c)))).cloned().collect()
+    attachments.iter().filter(|a| !(a.is_inline && a.content_id.as_ref().is_some_and(|c| shown.contains(c)))).cloned().collect()
 }
 
 /// OpenPGP or S/MIME in a received message, as found when it was opened.
@@ -296,6 +310,8 @@ pub enum MailError {
     Untrusted(UntrustedCert),
     /// Signing in failed: wrong username or password (or an app password is needed).
     Auth(String),
+    /// The same, and the server clearly said that it's the user name or the password: it isn't sent again by itself.
+    Refused(String),
     /// The app is locked and the password is sealed with the app PIN.
     Locked,
     /// The account's password was removed ("Forgot PIN?") and has to be typed again.
@@ -317,7 +333,7 @@ impl MailError {
     pub fn message(&self) -> String {
         match self {
             MailError::Untrusted(_) => t("The server's certificate isn't trusted").to_string(),
-            MailError::Auth(m) | MailError::Other(m) => m.clone(),
+            MailError::Auth(m) | MailError::Refused(m) | MailError::Other(m) => m.clone(),
             MailError::Net { msg, .. } => msg.clone(),
             MailError::MaybeSent => t("The connection was lost at the very end, so this may already have arrived. MailCtrl can't tell, and doesn't send it again by itself. If you do, it may arrive twice.").to_string(),
             MailError::NoTrash => t("This account has no Trash, so nothing was deleted.").to_string(),
@@ -385,6 +401,14 @@ pub fn auth_error(server_text: &str) -> MailError {
         MailError::Auth(t("Wrong username or password. Providers with two-step sign-in need an app password.").into())
     } else {
         MailError::Auth(format!("{}\n\n{}", t("Wrong username or password. Providers with two-step sign-in need an app password."), f("The server said: {text}", &[("text", &said)])))
+    }
+}
+
+/// [auth_error], for a clear no to this user name and password.
+pub fn refused_error(server_text: &str) -> MailError {
+    match auth_error(server_text) {
+        MailError::Auth(m) => MailError::Refused(m),
+        e => e,
     }
 }
 

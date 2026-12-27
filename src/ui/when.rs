@@ -39,8 +39,8 @@ fn custom(win: &Window, on_pick: Rc<dyn Fn(i64)>) {
     let now = glib::DateTime::now_local().unwrap();
     let soon = now.add_hours(1).unwrap_or(now.clone());
     let b = vbox(12);
-    let cal = gtk::Calendar::new();
-    b.append(&cal);
+    let cal = super::month::Month::new(&now, crate::i18n::format_date, [t("Previous year"), t("Previous month"), t("Next month"), t("Next year")], t("Today"));
+    b.append(cal.widget());
     let row = hbox(8);
     row.set_halign(gtk::Align::Center);
     let hour = gtk::SpinButton::with_range(0.0, 23.0, 1.0);

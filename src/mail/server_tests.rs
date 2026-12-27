@@ -158,7 +158,7 @@ fn sign_in() {
             let mut i = Imap::connect(&c, &fp, &pw, t).await.unwrap();
             assert!(i.encrypted && i.has("IDLE"), "{:?}", i.caps);
             i.logout().await;
-            assert!(matches!(Imap::connect(&c, &fp, "wrong", t).await, Err(MailError::Auth(_))), "wrong password, {p}");
+            assert!(matches!(Imap::connect(&c, &fp, "wrong", t).await, Err(MailError::Auth(_) | MailError::Refused(_))), "wrong password, {p}");
             match Imap::connect(&c, &[], &pw, t).await {
                 Err(MailError::Untrusted(u)) => assert_eq!(u.fingerprint, fp[0]),
                 r => panic!("untrusted certificate, {p}: {:?}", r.err()),
@@ -167,7 +167,7 @@ fn sign_in() {
         for (p, s) in [("SMTPS", Security::Ssl), ("SMTP", Security::StartTls)] {
             let c = cfg(p, s, "A");
             Smtp::connect(&c, &fp, &pw).await.unwrap().quit().await;
-            assert!(matches!(Smtp::connect(&c, &fp, "wrong").await, Err(MailError::Auth(_))), "wrong password, {p}");
+            assert!(matches!(Smtp::connect(&c, &fp, "wrong").await, Err(MailError::Auth(_) | MailError::Refused(_))), "wrong password, {p}");
             assert!(matches!(Smtp::connect(&c, &[], &pw).await, Err(MailError::Untrusted(_))), "untrusted certificate, {p}");
         }
         // The wrong kind of encryption for the port says so, and never signs in unencrypted.
@@ -176,7 +176,7 @@ fn sign_in() {
         let a = account("A");
         let found = client::test(&a, &pw).await.unwrap();
         assert_eq!([found.sent_folder, found.drafts_folder, found.trash_folder, found.junk_folder, found.archive_folder].map(|x| x.unwrap()), ["Sent", "Drafts", "Trash", "Junk", "Archive"].map(name));
-        assert!(matches!(client::test(&a, "wrong").await, Err(MailError::Auth(_))));
+        assert!(matches!(client::test(&a, "wrong").await, Err(MailError::Auth(_) | MailError::Refused(_))));
     });
 }
 
@@ -1767,7 +1767,7 @@ fn filters() {
         // A wrong password, and a port without a filter service.
         clean().await;
         assert!(act::filters(&a.id).await.unwrap().others.is_empty());
-        assert!(matches!(crate::mail::sieve::Sieve::connect(&a, "wrong").await, Err(MailError::Auth(_))));
+        assert!(matches!(crate::mail::sieve::Sieve::connect(&a, "wrong").await, Err(MailError::Auth(_) | MailError::Refused(_))));
         a.sieve_port = 1;
         let _ = accounts::put(a.clone());
         assert!(act::filters(&a.id).await.unwrap_err().is_net());

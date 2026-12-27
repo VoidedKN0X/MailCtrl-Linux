@@ -1,4 +1,6 @@
 {
+ "Can't sign in to {a0}": "Connexion à {a0} impossible",
+ "The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "Le serveur de messagerie a refusé le mot de passe, les nouveaux e-mails ne sont donc plus annoncés. Ouvrez MailCtrl pour le saisir à nouveau.",
  "Touch the fingerprint sensor": "Touchez le capteur d'empreintes",
  "(Not possible on Phosh: kept for settings files.)": "(Impossible sur Phosh : conservé pour les fichiers de réglages.)",
  "Ask for an app PIN (and optionally your fingerprint) when opening MailCtrl. While locked, your drafts stay encrypted with the PIN.": "Demander un code PIN d'application (et, si vous le souhaitez, votre empreinte) à l'ouverture de MailCtrl. Tant qu'elle est verrouillée, vos brouillons restent chiffrés avec le code PIN.",
@@ -116,5 +118,6 @@
  "Delete for good": "Supprimer définitivement",
  "It goes to the Trash folder, or is deleted for good if it's already there.": "Il va dans la corbeille, ou est supprimé définitivement s'il y est déjà.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Un message supprimé ou déplacé est de retour dans sa liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
-"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire."
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
+ "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte."
 }

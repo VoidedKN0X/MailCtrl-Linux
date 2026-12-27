@@ -1,4 +1,11 @@
 {
+"Today": "Aujourd’hui",
+"Previous year": "Année précédente",
+"Next year": "Année suivante",
+"Previous month": "Mois précédent",
+"Next month": "Mois suivant",
+"Can't sign in to {a0}": "Connexion à {a0} impossible",
+"The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "Le serveur de messagerie a refusé le mot de passe, les nouveaux e-mails ne sont donc plus annoncés. Ouvrez MailCtrl pour le saisir à nouveau.",
 "(Not possible on Phosh: kept for settings files.)": "(Impossible sur Phosh : conservé pour les fichiers de réglages.)",
 "(This text is too long to show here.)": "(Ce texte est trop long pour être affiché ici.)",
 "(no recipients)": "(aucun destinataire)",
@@ -338,6 +345,7 @@
 "Pick where to keep it": "Choisissez où le garder",
 "Pictures and content from the internet are blocked, so the sender can't see that you opened this.": "Les images et contenus d'Internet sont bloqués, l'expéditeur ne peut donc pas voir que vous avez ouvert ce message.",
 "Pictures from the internet": "Images d'Internet",
+"This picture is too large to show": "Cette image est trop grande pour être affichée",
 "Pictures loaded from the internet tell the sender when and where you opened a message. Pictures sent inside a message always show.": "Les images chargées depuis Internet indiquent à l'expéditeur quand et où vous avez ouvert un message. Les images envoyées dans le message s'affichent toujours.",
 "Port": "Port",
 "Posts to the push address, like your mail watcher will, so MailCtrl checks straight away": "Envoie à l'adresse push, comme le fera votre surveillance des e-mails, pour que MailCtrl vérifie aussitôt",
@@ -814,5 +822,6 @@
 "Delete for good": "Supprimer définitivement",
 "It goes to the Trash folder, or is deleted for good if it's already there.": "Il va dans la corbeille, ou est supprimé définitivement s'il y est déjà.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Un message supprimé ou déplacé est de retour dans sa liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
-"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire."
+"{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte."
 }

@@ -33,7 +33,7 @@ pub async fn run() {
     let p1 = "test-pass-1";
     // Wrong password.
     match Imap::connect(&cfg(1143, Security::None, u1), &[], "nope", Duration::from_secs(10)).await {
-        Err(MailError::Auth(m)) => println!("ok   wrong password refused: {}", m.lines().next().unwrap_or("")),
+        Err(MailError::Auth(m) | MailError::Refused(m)) => println!("ok   wrong password refused: {}", m.lines().next().unwrap_or("")),
         other => println!("FAIL wrong password: {:?}", other.map(|_| ())),
     }
     // TLS with a self-signed certificate: refused, then trusted by fingerprint.

@@ -38,6 +38,8 @@ mod i18n;
 mod intact;
 mod mail;
 mod ntfyctrl;
+mod picsize;
+mod refused;
 mod rt;
 #[cfg(feature = "selftest")]
 mod selftest;
@@ -185,6 +187,7 @@ fn main() -> glib::ExitCode {
     }
     data::guard::harden_process();
     data::lock::init();
+    refused::keep_in(data::data_dir().join("refused"));
     let _ = rt::rt();
     // "Forgot PIN?": what it started is finished before anything shows.
     data::reset::finish();
@@ -277,6 +280,10 @@ fn main() -> glib::ExitCode {
 pub fn activate(app: &adw::Application, show: bool, pending: Option<Pending>) {
     if let Some(w) = ui::window::Window::current() {
         if show {
+            // Somebody is here: a password that was refused goes out once more.
+            if !w.widget().is_visible() {
+                bg::ask_refused_again();
+            }
             // Locked before it's on the screen again, not once it is.
             if data::lock::needs_unlock() {
                 w.show_lock();
@@ -292,6 +299,7 @@ pub fn activate(app: &adw::Application, show: bool, pending: Option<Pending>) {
         // Background only: no window until MailCtrl is opened.
         return;
     }
+    bg::ask_refused_again();
     let win = ui::window::Window::new(app);
     win.present();
     win.start();

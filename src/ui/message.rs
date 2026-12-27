@@ -291,7 +291,7 @@ fn sender_row(h: &MessageHeader, on_toggle: Option<Rc<dyn Fn()>>) -> gtk::Widget
     col.append(&gtk::Label::builder().label(&name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["heading"]).build());
     col.append(&gtk::Label::builder().label(from.as_ref().map(|a| a.email.clone()).unwrap_or_default()).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["data"]).build());
     row.append(&col);
-    row.append(&gtk::Label::builder().label(fmt::full_time(h.date)).css_classes(["caption", "inactive"]).wrap(true).max_width_chars(14).justify(gtk::Justification::Right).build());
+    row.append(&gtk::Label::builder().label(fmt::full_time(h.date)).css_classes(["caption", "inactive"]).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(14).justify(gtk::Justification::Right).build());
     match on_toggle {
         Some(f) => {
             let b = gtk::Button::builder().child(&row).css_classes(["flat"]).build();

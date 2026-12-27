@@ -9,7 +9,7 @@ use std::time::Duration;
 use imap_proto::{AttributeValue, BodyStructure, MailboxDatum, Response, ResponseCode, Status, StatusAttribute};
 
 use super::net::{self, Conn, Wire};
-use super::{MailError, Security, ServerConfig, auth_error};
+use super::{MailError, Security, ServerConfig, auth_error, refused_error};
 use crate::i18n::{f, t};
 
 /// One part of a message's structure (BODYSTRUCTURE), owned.
@@ -441,6 +441,8 @@ impl Imap {
             Err(CmdError::No(text)) if ["[LIMIT]", "[UNAVAILABLE]", "[INUSE]", "[SERVERBUG]", "[CONTACTADMIN]"].iter().any(|c| text.to_uppercase().starts_with(c)) => {
                 Err(MailError::other(f("The server said: {text}", &[("text", &text.split_once(']').map(|x| x.1.trim()).unwrap_or(&text))])))
             }
+            // A clear no: with its own code, or without any. Another code may mean something else (RFC 5530).
+            Err(CmdError::No(text)) if !text.trim_start().starts_with('[') || text.trim_start().to_uppercase().starts_with("[AUTHENTICATIONFAILED]") => Err(refused_error(&text)),
             Err(CmdError::No(text)) | Err(CmdError::Bad(text)) => Err(auth_error(&text)),
             Err(CmdError::Mail(e)) => Err(e),
         }

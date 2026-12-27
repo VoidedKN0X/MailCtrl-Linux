@@ -182,6 +182,7 @@ fn build(win: &Window, col: &gtk::Box) {
     // Instant with an open connection (IMAP IDLE).
     let (w, c) = (win.clone(), col.clone());
     g.add(&switch_row(t("Instant with an open connection"), Some(t("MailCtrl keeps a connection to each inbox open, and the mail server says so the moment mail arrives (IMAP IDLE). No ntfy needed. It uses more battery than the scheduled check.")), Some("network-transmit-receive-symbolic"), p.idle, move |on| {
+        bg::ask_refused_again();
         prefs::update(|p| p.idle = on);
         rebuild(&w, &c);
     }));

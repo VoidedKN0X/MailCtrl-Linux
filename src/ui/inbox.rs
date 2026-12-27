@@ -139,10 +139,13 @@ fn hero() -> Hero {
     inside.set_valign(gtk::Align::Center);
     let number = gtk::Label::builder().label("0").css_classes(["hero-number"]).build();
     inside.append(&number);
-    inside.append(&gtk::Label::builder().label(t("Unread")).css_classes(["hero-label"]).build());
+    let unread = gtk::Label::builder().label(t("Unread")).css_classes(["hero-label"]).build();
+    // (Large text: beside the ring, not over it.)
+    crate::ui::fit::number(&unread, 285);
+    inside.append(&unread);
     ov.add_overlay(&inside);
     root.append(&ov);
-    let line = gtk::Label::builder().css_classes(["hero-line"]).justify(gtk::Justification::Center).wrap(true).build();
+    let line = gtk::Label::builder().css_classes(["hero-line"]).justify(gtk::Justification::Center).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).build();
     root.append(&line);
     Hero { root, area, number, line, shown, target: Rc::new(Cell::new(0.0)), anim: Rc::new(Cell::new(None)) }
 }
@@ -195,7 +198,7 @@ fn inbox_zero() -> gtk::Box {
     b.set_margin_end(32);
     let island = gtk::Label::builder().label("🏝️").css_classes(["island"]).build();
     b.append(&island);
-    let title = gtk::Label::builder().label(t("Inbox zero 🎉")).css_classes(["egg-title"]).justify(gtk::Justification::Center).wrap(true).build();
+    let title = gtk::Label::builder().label(t("Inbox zero 🎉")).css_classes(["egg-title"]).justify(gtk::Justification::Center).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).build();
     b.append(&title);
     let body = gtk::Label::builder().label(t("Nothing left to read. Go outside, the sun misses you.")).css_classes(["dim-label"]).justify(gtk::Justification::Center).wrap(true).build();
     b.append(&body);
@@ -222,6 +225,7 @@ fn problem_banner(win: &Window, account_id: &str, e: &MailError, retry: Rc<dyn F
             w.push(&crate::ui::setup::page(&w, Some(id.clone()), false));
         } else {
             crate::data::secret::ask_again();
+            accounts::ask_again(&id);
             retry();
         }
     });
@@ -342,6 +346,9 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
         let c2 = c.clone();
         rt::spawn_local(async move {
             let ids2 = ids.clone();
+            if force {
+                ids2.iter().for_each(|id| accounts::ask_again(id));
+            }
             let errors = rt::run(crate::actions::refresh_inboxes(ids2, force)).await;
             {
                 let mut p = c2.problems.borrow_mut();
@@ -511,6 +518,9 @@ pub fn folder_page(win: &Window, account: &str, folder: &str) -> adw::Navigation
         Rc::new(move |force: bool| {
             if refreshing.get() || (!force && crate::actions::is_fresh(&a, &f)) {
                 return;
+            }
+            if force {
+                accounts::ask_again(&a);
             }
             refreshing.set(true);
             list.set_refreshing(true);

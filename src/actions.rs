@@ -451,6 +451,7 @@ pub enum SendOutcome {
 /// Sends a message (or puts it in the outbox for later). Until it's gone it stays a draft; if it fails, the
 /// draft is kept, a notification says why, and the reason is returned.
 pub async fn send(draft: Draft, attachments: Vec<OutgoingAttachment>, signer: Option<UnlockedKey>, send_at: Option<i64>) -> Result<SendOutcome, String> {
+    accounts::ask_again(&draft.account_id);
     let r = send_inner(&draft, attachments, signer, send_at).await;
     if let Err(reason) = &r {
         let _ = drafts::save(&draft);
@@ -593,6 +594,9 @@ pub fn take_back(id: &str) -> Result<Draft, &'static str> {
 
 /// Sends a waiting message now instead of at its time.
 pub fn send_now(id: &str) {
+    if let Some(i) = later::items().ok().and_then(|v| v.into_iter().find(|i| i.id == id)) {
+        accounts::ask_again(&i.account_id);
+    }
     later::reschedule(id, now_ms());
     crate::events::emit(crate::events::Event::Later);
     crate::bg::outbox_changed();

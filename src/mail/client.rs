@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::imap::{Fetched, Imap, Part, quote, uid_set};
 use super::smtp::Smtp;
 use super::{Attachment, FolderInfo, FolderRole, MailError, MessageBody, MessageHeader, OutgoingMessage, Security, has_control_chars, mime};
-use crate::data::accounts::{self, Account};
+use crate::data::accounts::{self, Account, Which};
 use crate::data::cache::{FlagState, FolderSync, KnownRange};
 use crate::i18n::t;
 
@@ -120,8 +120,15 @@ pub fn close(account: &str) {
 }
 
 pub async fn connect(a: &Account, timeout: Duration) -> Result<Imap, MailError> {
+    connect_since(a, timeout, a.sign_in(Which::Incoming).came()).await
+}
+
+/// [came]: how many sign-ins had ended when this one began to wait.
+async fn connect_since(a: &Account, timeout: Duration, came: u32) -> Result<Imap, MailError> {
+    let sign_in = a.sign_in(Which::Incoming);
+    let _ahead = sign_in.turn(came).await?;
     let pw = accounts::password(a).await?;
-    Imap::connect(&a.imap, &a.trusted_certs, &pw, timeout).await
+    sign_in.told(Imap::connect(&a.imap, &a.trusted_certs, &pw, timeout).await)
 }
 
 fn get_account(id: &str) -> Result<Account, MailError> {
@@ -167,6 +174,7 @@ impl Lease {
 /// The account's IMAP connection for [lane], signing in (again) when needed.
 pub async fn lease(account_id: &str, lane: Lane, fresh: bool) -> Result<Lease, MailError> {
     let a = get_account(account_id)?;
+    let mut came = a.sign_in(Which::Incoming).came();
     let s = slot(account_id, lane);
     let mut g = s.lock_owned().await;
     let sig = signature(&a);
@@ -181,10 +189,12 @@ pub async fn lease(account_id: &str, lane: Lane, fresh: bool) -> Result<Lease, M
             reused = true;
         } else {
             *g = None;
+            // (Lost: a new try, not one that was waiting.)
+            came = a.sign_in(Which::Incoming).came();
         }
     }
     if g.is_none() {
-        *g = Some(Link { imap: connect(&a, READ_TIMEOUT).await?, signature: sig, last_used: Instant::now() });
+        *g = Some(Link { imap: connect_since(&a, READ_TIMEOUT, came).await?, signature: sig, last_used: Instant::now() });
     }
     Ok(Lease { guard: g, account: a, reused })
 }
@@ -1346,8 +1356,10 @@ pub async fn transmit(account_id: &str, raw: &[u8], handing_over: impl FnOnce() 
     if rcpt.iter().any(|r| has_control_chars(r) || r.contains(['<', '>'])) || has_control_chars(&sender) {
         return Err(MailError::other(t("An address, a name, the subject or an attachment's name contains a line break or another hidden control character, so the message wasn't sent. Retype it and try again.")));
     }
+    let sign_in = a.sign_in(Which::Outgoing);
+    let _ahead = sign_in.turn(sign_in.came()).await?;
     let pw = accounts::password(&a).await?;
-    let mut smtp = Smtp::connect(&a.smtp, &a.trusted_certs, &pw).await.map_err(MailError::not_sent)?;
+    let mut smtp = sign_in.told(Smtp::connect(&a.smtp, &a.trusted_certs, &pw).await).map_err(MailError::not_sent)?;
     smtp.send(&sender, &rcpt, &mime::without_bcc(raw), handing_over).await?;
     tokio::spawn(smtp.quit());
     Ok(())

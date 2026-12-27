@@ -254,6 +254,7 @@ pub fn square_button(icon_name: &str, tooltip: &str) -> gtk::Button {
 
 pub fn pill(text: &str, suggested: bool, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     let b = gtk::Button::builder().label(text).css_classes(["pill"]).build();
+    crate::ui::fit::button(&b);
     if suggested {
         b.add_css_class("suggested-action");
     }
@@ -275,6 +276,7 @@ pub fn button(text: &str, icon_name: Option<&str>, on: impl Fn(&gtk::Button) + '
 
 pub fn flat(text: &str, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     let b = gtk::Button::builder().label(text).css_classes(["flat"]).build();
+    crate::ui::fit::button(&b);
     b.connect_clicked(on);
     b
 }

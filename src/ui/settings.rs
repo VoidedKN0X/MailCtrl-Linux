@@ -222,15 +222,15 @@ fn build(win: &Window, col: &gtk::Box) {
                     return;
                 }
                 // (Left without the PIN: this page is built again, with the row off.)
-                let (w2, c2, at) = (w.clone(), c.clone(), lock::locks());
-                crate::ui::lock::before_fingerprint(&w, std::rc::Rc::new(move || {
+                let (w2, c2) = (w.clone(), c.clone());
+                crate::ui::lock::before_fingerprint(&w, std::rc::Rc::new(move |at| {
                     if lock::locks() != at {
                         return;
                     }
                     let (w, c) = (w2.clone(), c2.clone());
                     w.toast(t("Touch the fingerprint sensor"));
                     rt::spawn_local(async move {
-                        let ok = lock::verify_fingerprint_since(at).await && rt::run(lock::enable_fingerprint()).await;
+                        let ok = crate::ui::lock::turn_on_fingerprint(&w, at).await;
                         if !ok && lock::locks() == at {
                             w.toast(t("Couldn't set up fingerprint unlock"));
                         }

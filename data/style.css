@@ -169,7 +169,6 @@ button.suggested-action.pill.write-fab { background: var(--accent-bg-color); col
 .lock-badge { border-radius: 24px; background: var(--accent-bg-color); color: var(--accent-fg-color); min-width: 72px; min-height: 72px; }
 .brand { font-family: monospace; font-weight: 500; font-size: 8.25pt; letter-spacing: 2px; color: var(--ctrl-muted); }
 .pin-dots { font-size: 21pt; letter-spacing: 8px; }
-.pin-dots.pin-dots-long { font-size: 14pt; letter-spacing: 4px; }
 .pin-key { min-width: 72px; min-height: 56px; font-size: 19.5pt; font-family: monospace; font-weight: 500; border-radius: 999px; background: var(--card-bg-color); }
 .footer-badges { font-family: monospace; font-weight: 500; font-size: 8.25pt; letter-spacing: 1.5px; color: var(--ctrl-muted); }
 
@@ -200,4 +199,11 @@ button.suggested-action.pill.write-fab { background: var(--accent-bg-color); col
 .avatar.av7 { background: color-mix(in srgb, #9FB4F2 var(--ctrl-tone), transparent); }
 /* Messages above the floating tab bar. */
 toastoverlay.above-bar > toast { margin-bottom: 76px; }
+/* A message of many lines keeps its words inside: as round as on one line, not a circle at its ends. */
+toastoverlay > toast { border-radius: 26px; }
 toastoverlay.above-fab > toast { margin-bottom: 144px; }
+
+/* The month to pick a day from (month.rs). */
+.ctrl-month button { min-width: 0; min-height: 40px; padding: 0; border-radius: 12px; }
+.ctrl-month button.today { color: var(--accent-color); box-shadow: inset 0 0 0 1px currentColor; }
+.ctrl-month button.picked { background: var(--accent-bg-color); color: var(--accent-fg-color); }

@@ -9,13 +9,15 @@
 //! - dark messages: while MailCtrl is dark, the message is drawn in the app's own colours; with
 //!   "Show original colours" (or in light mode) on white paper with the message's colours.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
+use crate::i18n::t;
+use crate::picsize;
 use crate::mail::html_doc::{Align, Doc, ImageSrc, Item, Size, Style};
 
 pub struct RenderOpts {
@@ -183,22 +185,102 @@ impl Tags {
     }
 }
 
-/// Bytes of a picture as a texture (PNG, JPEG, GIF, WebP and what else the phone's loaders read).
-pub fn texture(bytes: &[u8]) -> Option<gdk::Texture> {
-    gdk::Texture::from_bytes(&glib::Bytes::from(bytes)).ok()
+/// The most bytes all pictures of one message keep in memory together, and the most pixels they are decoded from.
+const KEPT: u64 = 128_000_000;
+const SOURCE: u64 = 600_000_000;
+
+/// About the pixels a phone has across a message. The same for every window, so that [Room] counts the same everywhere.
+const WIDE: u32 = 1050;
+
+/// The size a picture is kept at: one at least twice as wide as [WIDE] is made smaller.
+fn kept(w: u32, h: u32) -> (u32, u32) {
+    if w < WIDE * 2 { (w, h) } else { (WIDE, (h as u64 * WIDE as u64 / w as u64).max(1) as u32) }
 }
 
-fn picture(tex: Option<&gdk::Texture>, w: Option<u32>, h: Option<u32>, max: i32) -> gtk::Picture {
-    let p = gtk::Picture::builder().can_shrink(true).content_fit(gtk::ContentFit::Contain).build();
-    let (iw, ih) = match tex {
-        Some(t) => {
-            p.set_paintable(Some(t));
-            (w.map(|x| x as i32).unwrap_or(t.width()), h.map(|x| x as i32).unwrap_or(t.height()))
+const TOO_LARGE: &str = "This picture is too large to show";
+
+/// Whether a picture that didn't get a place is too large (not damaged, nor a drawing).
+fn too_large(bytes: &[u8]) -> bool {
+    picsize::sent_opens(bytes) || picsize::size(bytes).is_some_and(|(w, h)| !picsize::fits(w, h, picsize::SENT))
+}
+
+/// What is left of [KEPT] and [SOURCE] for the pictures of one message.
+pub struct Room(Cell<(u64, u64)>);
+
+impl Default for Room {
+    fn default() -> Self {
+        Room(Cell::new((KEPT, SOURCE)))
+    }
+}
+
+impl Room {
+    /// The size of a picture, when it opens and still has room; None: it is damaged, a drawing, or too large.
+    pub fn take(&self, bytes: &[u8]) -> Option<(u32, u32)> {
+        let (w, h) = picsize::sent_opens(bytes).then(|| picsize::size(bytes)).flatten()?;
+        let (kw, kh) = kept(w, h);
+        let (bytes, source) = self.0.get();
+        self.0.set((bytes.checked_sub(picsize::pixels(kw, kh) * 4)?, source.checked_sub(picsize::pixels(w, h))?));
+        Some((w, h))
+    }
+}
+
+/// A picture's places in a message: the widgets (gone when the message is closed) and the size it asked for.
+type Places = Vec<(glib::WeakRef<gtk::Picture>, Option<u32>, Option<u32>)>;
+
+/// Decodes a picture (PNG, JPEG, GIF, WebP and what else the phone's loaders read) and shows it in all its places: one
+/// at a time in the whole app, not on the main thread, and not at all once the message is closed.
+async fn show(bytes: Vec<u8>, places: Places, max: i32) {
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    if places.iter().all(|p| p.0.upgrade().is_none()) {
+        return;
+    }
+    let decoded = crate::rt::rt().spawn_blocking(move || {
+        let _turn = picsize::turn_for(&bytes);
+        let t = gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()?;
+        let (w, h) = (t.width(), t.height());
+        Some((smaller(t, kept(w as u32, h as u32)), w, h))
+    });
+    let Ok(Some((tex, tw, th))) = decoded.await else { return };
+    #[cfg(feature = "testhooks")]
+    eprintln!("TEST picture {tw}x{th} kept {}x{}", tex.width(), tex.height());
+    for (p, w, h) in places {
+        if let Some(p) = p.upgrade() {
+            p.set_paintable(Some(&tex));
+            size(&p, w.map_or(tw, |x| x as i32), h.map_or(th, |x| x as i32), max);
         }
-        None => (w.unwrap_or(24) as i32, h.unwrap_or(24) as i32),
-    };
-    size(&p, iw, ih, max);
-    p
+    }
+}
+
+/// [t] at the size it is [kept] at: each new pixel is the average of the ones it stands for.
+fn smaller(t: gdk::Texture, (nw, nh): (u32, u32)) -> gdk::Texture {
+    let (w, h) = (t.width() as usize, t.height() as usize);
+    let (nw, nh) = (nw as usize, nh as usize);
+    if nw == w {
+        return t;
+    }
+    let mut d = gdk::TextureDownloader::new(&t);
+    d.set_format(gdk::MemoryFormat::R8g8b8a8Premultiplied);
+    let (px, stride) = d.download_bytes();
+    drop((d, t));
+    let mut out = Vec::with_capacity(nw * nh * 4);
+    for y in 0..nh {
+        let (y0, y1) = (y * h / nh, ((y + 1) * h / nh).max(y * h / nh + 1));
+        for x in 0..nw {
+            let (x0, x1) = (x * w / nw, (x + 1) * w / nw);
+            let mut sum = [0u32; 4];
+            for yy in y0..y1 {
+                for p in px[yy * stride + x0 * 4..yy * stride + x1 * 4].chunks_exact(4) {
+                    for c in 0..4 {
+                        sum[c] += p[c] as u32;
+                    }
+                }
+            }
+            let n = ((x1 - x0) * (y1 - y0)) as u32;
+            out.extend(sum.map(|c| (c / n) as u8));
+        }
+    }
+    gdk::MemoryTexture::new(nw as i32, nh as i32, gdk::MemoryFormat::R8g8b8a8Premultiplied, &glib::Bytes::from_owned(out), nw * 4).upcast()
 }
 
 fn size(p: &gtk::Picture, iw: i32, ih: i32, max: i32) {
@@ -215,7 +297,11 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
     let buf = tv.buffer();
     let paper = if opts.dark { (0, 0, 0) } else { doc.background.unwrap_or((255, 255, 255)) };
     let mut tags = Tags { table: buf.tag_table(), cache: HashMap::new(), links, dark: opts.dark, paper, n: 0 };
-    let mut pending_remote: Vec<(gtk::Picture, String, Option<u32>, Option<u32>)> = vec![];
+    let max = max_width - 28;
+    let room = Rc::new(Room::default());
+    // Pictures inside the message, each with all its places (the same one can stand there many times).
+    let mut inside: Vec<(Option<&str>, &[u8], Option<(u32, u32)>, Places)> = vec![];
+    let mut pending_remote: Vec<(glib::WeakRef<gtk::Box>, glib::WeakRef<gtk::Picture>, String, Option<u32>, Option<u32>)> = vec![];
     for item in &doc.items {
         match item {
             Item::Text { text, style } => {
@@ -233,13 +319,31 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
                 tv.add_child_at_anchor(&sep, &anchor);
             }
             Item::Image { src, alt, width, height, style } => {
-                let tex = match src {
-                    ImageSrc::Cid(id) => opts.inline_images.get(id).or_else(|| opts.inline_images.get(&id.trim_matches(|c| c == '<' || c == '>').to_string())).and_then(|(_, b)| texture(b)),
-                    ImageSrc::Data { bytes, .. } => texture(bytes),
+                let found = match src {
+                    ImageSrc::Cid(id) => {
+                        let id = if opts.inline_images.contains_key(id) { id } else { id.trim_matches(|c| c == '<' || c == '>') };
+                        opts.inline_images.get(id).map(|(_, b)| (Some(id), &b[..]))
+                    }
+                    ImageSrc::Data { bytes, .. } => Some((None, &bytes[..])),
                     ImageSrc::Remote(_) => None,
                 };
+                let found = found.map(|(id, b)| {
+                    inside.iter().position(|i| id.is_some() && i.0 == id).unwrap_or_else(|| {
+                        inside.push((id, b, room.take(b), vec![]));
+                        inside.len() - 1
+                    })
+                });
+                let known = found.and_then(|n| inside[n].2);
                 let remote = matches!(src, ImageSrc::Remote(_));
-                if tex.is_none() && !(remote && opts.remote) {
+                if known.is_none() && !(remote && opts.remote) {
+                    if found.is_some_and(|n| too_large(inside[n].1)) {
+                        let mut s = style.clone();
+                        s.italic = true;
+                        let tag = tags.for_style(&s);
+                        let mut end = buf.end_iter();
+                        buf.insert_with_tags(&mut end, &format!("[{}]", t(TOO_LARGE)), &[&tag]);
+                        continue;
+                    }
                     // Blocked or missing: its description, if it has one.
                     if !alt.trim().is_empty() {
                         let mut s = style.clone();
@@ -252,7 +356,9 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
                 }
                 let mut end = buf.end_iter();
                 let anchor = buf.create_child_anchor(&mut end);
-                let pic = picture(tex.as_ref(), *width, *height, max_width - 28);
+                let pic = gtk::Picture::builder().can_shrink(true).content_fit(gtk::ContentFit::Contain).build();
+                let (iw, ih) = known.unwrap_or((24, 24));
+                size(&pic, width.unwrap_or(iw) as i32, height.unwrap_or(ih) as i32, max);
                 if !alt.is_empty() {
                     pic.set_alternative_text(Some(alt));
                 }
@@ -265,22 +371,38 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
                     buf.apply_tag(&tag, &start, &e2);
                     let _ = url;
                 }
-                tv.add_child_at_anchor(&pic, &anchor);
                 if let ImageSrc::Remote(url) = src {
-                    pending_remote.push((pic, url.clone(), *width, *height));
+                    let place = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                    place.append(&pic);
+                    tv.add_child_at_anchor(&place, &anchor);
+                    pending_remote.push((place.downgrade(), pic.downgrade(), url.clone(), *width, *height));
+                } else if let Some(n) = found {
+                    tv.add_child_at_anchor(&pic, &anchor);
+                    inside[n].3.push((pic.downgrade(), *width, *height));
                 }
             }
         }
     }
+    let inside: Vec<_> = inside.into_iter().filter(|i| !i.3.is_empty()).map(|(_, b, _, places)| (b.to_vec(), places)).collect();
+    if !inside.is_empty() {
+        crate::rt::spawn_local(async move {
+            for (bytes, places) in inside {
+                show(bytes, places, max).await;
+            }
+        });
+    }
     // Pictures from the internet, fetched now that they're allowed.
-    for (pic, url, w, h) in pending_remote {
-        let max = max_width - 28;
+    for (place, pic, url, w, h) in pending_remote {
+        let room = room.clone();
         crate::rt::spawn_local(async move {
             let r = crate::rt::run(async move { crate::http::fetch("GET", &url, &[("Accept", "image/*")], b"", 8 * 1024 * 1024, 4).await }).await;
-            if let Ok(resp) = r {
-                if let Some(t) = texture(&resp.body) {
-                    pic.set_paintable(Some(&t));
-                    size(&pic, w.map(|x| x as i32).unwrap_or(t.width()), h.map(|x| x as i32).unwrap_or(t.height()), max);
+            let Ok(resp) = r else { return };
+            if room.take(&resp.body).is_some() {
+                show(resp.body, vec![(pic, w, h)], max).await;
+            } else if too_large(&resp.body) {
+                if let (Some(place), Some(pic)) = (place.upgrade(), pic.upgrade()) {
+                    place.remove(&pic);
+                    place.append(&gtk::Label::builder().label(format!("[{}]", t(TOO_LARGE))).wrap(true).xalign(0.0).build());
                 }
             }
         });
@@ -350,5 +472,50 @@ fn relayout(tv: &gtk::TextView) {
                 tv.queue_resize();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        [b"\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR".as_slice(), &w.to_be_bytes(), &h.to_be_bytes(), &[8, 0, 0, 0, 0]].concat()
+    }
+
+    #[test]
+    fn pictures_of_a_message_fit_in_memory_together() {
+        let room = Room::default();
+        assert_eq!(room.take(&png(60000, 60000)), None);
+        assert!(too_large(&png(60000, 60000)));
+        for b in [&b"<svg width=\"9\" height=\"9\">"[..], b"hello", b""] {
+            assert_eq!(room.take(b), None);
+            assert!(!too_large(b));
+        }
+        assert_eq!(room.0.get(), (KEPT, SOURCE));
+        assert_eq!(kept(3000, 4000), (1050, 1400));
+        assert_eq!(kept(2099, 4000), (2099, 4000));
+        assert_eq!(kept(65_000_000, 1), (1050, 1));
+        // Twelve photos of a phone all show; very tall ones have an end, and so does the work.
+        assert!((0..12).all(|_| room.take(&png(3000, 4000)) == Some((3000, 4000))));
+        assert!((0..1000).filter(|_| room.take(&png(1000, 8000)).is_some()).count() < 4);
+        assert!(too_large(&png(1000, 8000)));
+        assert!(room.take(&png(20, 20)).is_some());
+        let room = Room::default();
+        assert_eq!((0..1000).filter(|_| room.take(&png(10000, 6000)).is_some()).count(), 10);
+    }
+
+    #[test]
+    fn a_smaller_picture_has_the_same_colours() {
+        // 7 x 4 becomes 3 x 1: 2, 2 and 3 pixels wide.
+        let (w, h) = (7usize, 4usize);
+        let px: Vec<u8> = (0..h).flat_map(|y| (0..w).flat_map(move |x| if x < 4 { [200, 100, y as u8 * 2, 255] } else { [0, 0, 40, 255] })).collect();
+        let t = gdk::MemoryTexture::new(w as i32, h as i32, gdk::MemoryFormat::R8g8b8a8Premultiplied, &glib::Bytes::from_owned(px), w * 4).upcast::<gdk::Texture>();
+        let s = smaller(t.clone(), (3, 1));
+        assert_eq!((s.width(), s.height()), (3, 1));
+        let mut d = gdk::TextureDownloader::new(&s);
+        d.set_format(gdk::MemoryFormat::R8g8b8a8Premultiplied);
+        assert_eq!(&d.download_bytes().0[..12], &[200, 100, 3, 255, 200, 100, 3, 255, 0, 0, 40, 255]);
+        assert_eq!(smaller(t, (7, 4)).width(), 7);
     }
 }

@@ -36,7 +36,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     chips_box.set_margin_end(20);
     col.append(&chips_box);
     // Why the list holds only what's on the phone.
-    let note = gtk::Label::builder().xalign(0.0).wrap(true).margin_start(22).margin_end(22).visible(false).css_classes(["dim-label", "caption"]).build();
+    let note = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).margin_start(22).margin_end(22).visible(false).css_classes(["dim-label", "caption"]).build();
     col.append(&note);
     let empty = adw::StatusPage::builder().icon_name("mailctrl-search-symbolic").title(t("Search your mail")).description(t("What's on this phone shows at once, without a connection too. Then your mail server looks through everything.")).build();
     let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: false, threaded: false, hide_snoozed: false }, None, &empty);

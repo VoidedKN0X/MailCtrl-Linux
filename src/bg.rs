@@ -445,6 +445,22 @@ pub fn notify_send_failed(a: &Account, subject: &str, reason: &str) {
     });
 }
 
+/// A mail server refused the password: said once, as nothing arrives any more. Not while the window shows it itself.
+pub fn notify_refused(account: &str) {
+    let id = account.to_string();
+    glib::idle_add_once(move || {
+        if crate::ui::window::Window::current().is_some_and(|w| w.widget().is_visible()) {
+            return;
+        }
+        let Some(a) = accounts::get(&id) else { return };
+        let mut n = crate::ntfyctrl::Note::new(&f("Can't sign in to {a0}", &[("a0", &a.title())]));
+        n.set_body(Some(t("The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.")));
+        n.set_icon(&gio::ThemedIcon::new(crate::APP_ID));
+        n.set_default_action("app.show");
+        send(&format!("refused:{id}"), &n);
+    });
+}
+
 /// Messages to send later went with the key this phone's keyring lost: said once, as they won't go out.
 pub fn notify_lost() {
     // (Without the key it isn't known yet.)
@@ -888,7 +904,7 @@ fn set_idle(account: &str, s: Option<IdleState>) {
 }
 
 fn idle_signature(a: &Account) -> String {
-    format!("{:?}|{:?}|{}", a.imap, a.trusted_certs, a.needs_password)
+    format!("{:?}|{:?}|{}|{}", a.imap, a.trusted_certs, a.needs_password, a.password_no)
 }
 
 fn sync_idle() {
@@ -922,6 +938,16 @@ fn sync_idle() {
     });
 }
 
+/// The window opens: a password that was refused goes out once more, also for the open connections that had ended with it.
+pub fn ask_refused_again() {
+    crate::refused::start_anew();
+    IDLE_TASKS.with(|t| t.borrow_mut().retain(|id, _| idle_state(id) != Some(IdleState::Refused)));
+    for a in accounts::all() {
+        withdraw(&format!("refused:{}", a.id));
+    }
+    glib::idle_add_once(sync_idle);
+}
+
 /// Every connection is made again (the network changed).
 fn restart_idle() {
     IDLE_TASKS.with(|t| t.borrow_mut().clear());
@@ -941,7 +967,7 @@ pub(crate) async fn idle_loop(id: String, wake: async_channel::Sender<()>) {
         set_idle(&id, Some(IdleState::Connecting));
         let mut imap = match client::open_idle(&id).await {
             Ok(i) => i,
-            Err(MailError::Auth(_)) | Err(MailError::PasswordNeeded) => {
+            Err(MailError::Auth(_) | MailError::Refused(_) | MailError::PasswordNeeded) => {
                 set_idle(&id, Some(IdleState::Refused));
                 return;
             }

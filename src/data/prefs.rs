@@ -68,6 +68,8 @@ pub struct Prefs {
     /// version that is installed again.
     pub app_lock: Option<bool>,
     pub app_lock_fingerprint: bool,
+    /// The fingers that were enrolled then (fprint.rs). None: turned on by a version that didn't look.
+    pub app_lock_fingers: Option<String>,
     pub lock_timeout: i64,
     /// Kept for settings files from Android; Phosh can't hide windows from screenshots or the app switcher.
     pub hide_screenshots: bool,
@@ -120,6 +122,7 @@ impl Default for Prefs {
             reduce_transparency: false,
             app_lock: None,
             app_lock_fingerprint: false,
+            app_lock_fingers: None,
             lock_timeout: 0,
             hide_screenshots: false,
             hide_recents: false,
