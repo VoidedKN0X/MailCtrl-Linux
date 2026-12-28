@@ -22,6 +22,7 @@ pub mod search;
 pub mod settings;
 pub mod setup;
 pub mod sheet;
+pub mod toast_button;
 pub mod smime;
 pub mod when;
 pub mod unreadable;

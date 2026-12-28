@@ -173,10 +173,11 @@ impl Window {
     /// A toast with Undo: [commit] runs once it's gone without Undo (also when it's pushed away by
     /// another toast), [undo] when Undo is tapped.
     pub fn toast_undo(&self, text: &str, undo: impl Fn() + 'static, commit: impl Fn() + 'static) {
-        let toast = adw::Toast::builder().title(glib::markup_escape_text(text)).button_label(t("Undo")).timeout(5).build();
+        let toast = adw::Toast::new("");
+        toast.set_timeout(5);
         let undone = Rc::new(std::cell::Cell::new(false));
         let u = undone.clone();
-        toast.connect_button_clicked(move |_| {
+        crate::ui::toast_button::set(&toast, text, t("Undo"), move || {
             u.set(true);
             undo();
         });
