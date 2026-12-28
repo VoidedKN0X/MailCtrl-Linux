@@ -480,6 +480,7 @@ fn text_box(col: &gtk::Box, text: &str, height: i32) -> gtk::TextView {
     let v = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).top_margin(8).bottom_margin(8).left_margin(10).right_margin(10).accepts_tab(false).css_classes(["compose-body"]).build();
     v.buffer().set_text(&text.replace("\r\n", "\n"));
     v.set_size_request(-1, height);
+    crate::ui::widgets::follows_width(&v);
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     frame.add_css_class("compose-frame");
     frame.append(&v);

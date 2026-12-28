@@ -41,6 +41,7 @@ fn view(on_link: Rc<dyn Fn(String)>) -> (gtk::TextView, Rc<RefCell<HashMap<Strin
         .pixels_below_lines(1)
         .css_classes(["html-view"])
         .build();
+    crate::ui::widgets::follows_width(&tv);
     let links: Rc<RefCell<HashMap<String, String>>> = Rc::new(RefCell::new(HashMap::new()));
     let click = gtk::GestureClick::new();
     click.set_button(1);

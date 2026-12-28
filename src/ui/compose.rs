@@ -565,6 +565,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
     let body = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).accepts_tab(false).top_margin(10).bottom_margin(10).left_margin(10).right_margin(10).css_classes(["compose-body"]).build();
     body.buffer().set_text(&start.body);
     body.set_size_request(-1, 260);
+    crate::ui::widgets::follows_width(&body);
     body.set_input_hints(gtk::InputHints::SPELLCHECK | gtk::InputHints::UPPERCASE_SENTENCES);
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     frame.add_css_class("compose-frame");
