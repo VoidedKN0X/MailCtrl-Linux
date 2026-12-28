@@ -4,6 +4,10 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.33 (2026-12-28)
+
+**Fixed: the end of a long message stays in sight after you turned the phone.** When you wrote a message and turned the phone sideways and back, its last lines could be gone from the screen. The same for your signature and for the text of a filter. In large text the answers of a question, such as "Delete for good", are whole. The app lock's PIN is kept more carefully: when the phone's storage is full or its keyring doesn't take a new PIN, MailCtrl says so and your old PIN keeps working, and your PIN and accounts stay when the phone's keyring service, gnome-keyring, is replaced by its successor oo7. A rare case in which the app wouldn't have opened is gone; it was found in another Ctrl app and never seen in MailCtrl. Tested on a PC with the phone's system and a made-up mail server: all of this, a full storage, "Forgot PIN?" and 100 starts in a row. On a Fairphone 6: the update from 1.0.32 with a PIN and mail from before. Not tried: a real mail server, a real finger, and turning the phone itself.
+
 ## v1.0.32 (2026-12-28)
 
 **Better: the button "Undo" after archiving or deleting is whole, also with large text.** With large text it stands under the message; before, it could be shortened. What it does is the same: the message only moves on the server once the bar is gone. Tried on a PC with the phone's system and on a Fairphone 6, with a stand-in mail server; not with a real one or a real finger.

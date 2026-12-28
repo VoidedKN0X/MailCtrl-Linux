@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.33" date="2026-12-28">
+      <description>
+        <p>When you wrote a message and turned the phone sideways and back, its last lines could be gone from the screen. The same for your signature and for the text of a filter. In large text the answers of a question, such as "Delete for good", are whole. The app lock's PIN is kept more carefully: when the phone's storage is full or its keyring doesn't take a new PIN, MailCtrl says so and your old PIN keeps working, and your PIN and accounts stay when the phone's keyring service, gnome-keyring, is replaced by its successor oo7. A rare case in which the app wouldn't have opened is gone; it was found in another Ctrl app and never seen in MailCtrl. Tested on a PC with the phone's system and a made-up mail server: all of this, a full storage, "Forgot PIN?" and 100 starts in a row. On a Fairphone 6: the update from 1.0.32 with a PIN and mail from before. Not tried: a real mail server, a real finger, and turning the phone itself.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.33</url>
+    </release>
     <release version="1.0.32" date="2026-12-28">
       <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.32</url>
     </release>
