@@ -278,6 +278,7 @@ pub fn too_easy(pin: &str) -> bool {
 }
 
 async fn store_pin(pin: &str, key: &[u8; 32]) -> bool {
+    PIN_UNCLEAR.store(false, Ordering::SeqCst);
     let mut salt = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut salt);
     let p = pin.to_string();
@@ -286,7 +287,18 @@ async fn store_pin(pin: &str, key: &[u8; 32]) -> bool {
     let wrapped = aes_seal(&k, key);
     guard::wipe(&mut k);
     let file = VaultFile { salt: b64().encode(salt), wrapped: b64().encode(wrapped), pin_len: pin.len(), v: WITH_PEPPER };
-    kr_put("vault", "MailCtrl app lock", serde_json::to_vec(&file).unwrap_or_default()).await
+    let bytes = serde_json::to_vec(&file).unwrap_or_default();
+    guard::ask_again();
+    let saved = guard::keyring_save(crate::app_id(), "vault", None, "MailCtrl app lock", bytes, super::secret::WAIT).await;
+    PIN_UNCLEAR.store(saved == guard::Saved::Unclear, Ordering::SeqCst);
+    saved == guard::Saved::Yes
+}
+
+/// The last new PIN: the keyring didn't say what came of it, so the old one or the new one may hold.
+static PIN_UNCLEAR: AtomicBool = AtomicBool::new(false);
+
+pub fn pin_unclear() -> bool {
+    PIN_UNCLEAR.load(Ordering::SeqCst)
 }
 
 /// Turns the app lock on with [pin]: passwords are sealed from now on (unless background checks are on).
@@ -534,6 +546,7 @@ pub fn note_fingers(fingers: String) {
 
 /// Fingerprint unlock on, for these fingers: a copy of the vault key for fprintd to release.
 pub async fn enable_fingerprint(fingers: String) -> bool {
+    guard::ask_again();
     let Some(key) = *KEY.lock().unwrap() else { return false };
     if !kr_put("vault-bio", "MailCtrl fingerprint unlock", key.to_vec()).await {
         return false;
@@ -542,12 +555,14 @@ pub async fn enable_fingerprint(fingers: String) -> bool {
 }
 
 pub async fn disable_fingerprint() {
+    guard::ask_again();
     kr_delete("vault-bio").await;
     crate::data::prefs::update(|p| (p.app_lock_fingerprint, p.app_lock_fingers) = (false, None));
 }
 
 /// After fprintd matched: opens the vault with the fingerprint copy. Not when the app was locked again since `at`.
 pub async fn unlock_with_fingerprint(at: u32) -> bool {
+    guard::ask_again();
     if pin_required() || lockout_remaining() > 0 {
         return false;
     }

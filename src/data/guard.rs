@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
 use gtk::gio;
@@ -113,14 +114,66 @@ fn attrs(app_id: &str, kind: &str) -> HashMap<&'static str, String> {
     HashMap::from([("application", app_id.to_string()), ("kind", kind.to_string())])
 }
 
+/// Every item is written with this label. The keyring service oo7 gives it to all items it takes over
+/// from gnome-keyring, and it replaces an item only when all labels are the same: written without it, a
+/// changed value came to stand beside the old one. gnome-keyring has always added it by itself, so both
+/// services now replace, and items that already stood side by side become one at the next change.
+/// Searching stays without it, so items of every earlier version are found.
+const SCHEMA: (&str, &str) = ("xdg:schema", "org.freedesktop.Secret.Generic");
+
+/// What decides between several items that fit one search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Stamp {
+    /// It has our labels and no others: not one of another account, say.
+    exact: bool,
+    /// It has [SCHEMA].
+    schema: bool,
+    /// Whole seconds.
+    created: u64,
+    modified: u64,
+}
+
+fn stamp_of(labels: &HashMap<String, String>, ours: &HashMap<&'static str, String>, created: u64, modified: u64) -> Stamp {
+    let exact = labels.iter().filter(|(k, _)| !k.starts_with("xdg:")).count() == ours.len() && ours.iter().all(|(k, v)| labels.get(*k) == Some(v));
+    Stamp { exact, schema: labels.contains_key(SCHEMA.0), created, modified }
+}
+
+/// The places of the items to look at, the one written last first. One without [SCHEMA] beside one that
+/// has it was written later, by a version of the app from before this: the times can't tell, a takeover
+/// sets them anew.
+fn newest_first(items: &[Stamp]) -> Vec<usize> {
+    let mut v = fitting(items);
+    v.sort_by_key(|i| (items[*i].schema, std::cmp::Reverse(items[*i].modified)));
+    v
+}
+
+/// The same, the one made first at the front.
+fn oldest_first(items: &[Stamp]) -> Vec<usize> {
+    let mut v = fitting(items);
+    v.sort_by_key(|i| (!items[*i].schema, items[*i].created));
+    v
+}
+
+/// Those with exactly our labels; when there are none, all that fit.
+fn fitting(items: &[Stamp]) -> Vec<usize> {
+    let exact: Vec<usize> = (0..items.len()).filter(|i| items[*i].exact).collect();
+    if exact.is_empty() { (0..items.len()).collect() } else { exact }
+}
+
 /// One keyring request. Every keyring call of an app goes through [keyring] with one of these, so
 /// the keyring client is compiled into the app once (the app's own keys module calls it too).
 pub enum Secret {
+    /// With several items (left by an earlier version, see [SCHEMA]): the value written last.
     Get,
+    /// The same for a key that is only made when there is none: the one made first. (Before saying that
+    /// it doesn't fit, try each of [keyring_all].)
+    GetKey,
     Put { label: String, value: Vec<u8> },
-    /// Like Put, but never in the place of an item that is there already (should one exist after
-    /// all, it stays; read again after this and only use the value if it reads back the same).
+    /// Like Put, but writes nothing when there is an item already: it stays. Read again after this and
+    /// only use the value if it reads back the same.
     PutNew { label: String, value: Vec<u8> },
+    /// Every item that fits, and looks again. Never only one of several: oo7 takes all that fit it out
+    /// of its file with it, which shows only after its next start.
     Delete,
 }
 
@@ -129,7 +182,7 @@ pub enum Secret {
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The keyring's password prompt was closed, or nobody answered it: it isn't brought up again until
 /// the keyring was unlocked some other way or [ask_again].
-static DECLINED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DECLINED: AtomicBool = AtomicBool::new(false);
 /// How long one request may take, and how long the keyring's password prompt may stay up.
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
 const PROMPT_WAIT: Duration = Duration::from_secs(120);
@@ -137,7 +190,7 @@ const PROMPT_WAIT: Duration = Duration::from_secs(120);
 /// You did something that needs the keyring (signing in, "Try again"): it may show its password
 /// prompt once more.
 pub fn ask_again() {
-    DECLINED.store(false, std::sync::atomic::Ordering::SeqCst);
+    DECLINED.store(false, SeqCst);
 }
 
 /// The keyring item (application=`app_id`, kind=`kind`) read, written or deleted; one request
@@ -151,12 +204,76 @@ pub async fn keyring(app_id: &str, kind: &str, what: Secret) -> Result<Option<Ve
 /// [keyring] for an app that keeps several items of one kind: `of` says which one, as in
 /// ("account", "alice@example.org").
 pub async fn keyring_of(app_id: &str, kind: &str, of: Option<(&'static str, &str)>, what: Secret) -> Result<Option<Vec<u8>>, ()> {
-    use std::sync::atomic::Ordering::SeqCst;
     let _one = ONE.lock().await;
     let mut a = attrs(app_id, kind);
     if let Some((name, value)) = of {
         a.insert(name, value.to_string());
     }
+    let kr = opened().await?;
+    let ask = async {
+        match what {
+            Secret::Get => Ok(values(&kr, &a, newest_first).await?.into_iter().next()),
+            Secret::GetKey => Ok(values(&kr, &a, oldest_first).await?.into_iter().next()),
+            Secret::Put { label, value } => store(&kr, &a, &label, value, &AtomicBool::new(false)).await.map(|_| None),
+            Secret::PutNew { label, value } => {
+                if found(&kr, &a).await?.iter().any(|(_, s)| s.exact) {
+                    return Ok(None);
+                }
+                room()?;
+                kr.create_item(&label, &written(&a), value, false).await.map(|_| None).map_err(|_| ())
+            }
+            Secret::Delete => remove(&kr, &a).await.map(|_| None),
+        }
+    };
+    tokio::time::timeout(ANSWER_WAIT, ask).await.map_err(|_| ())?
+}
+
+/// Every value that fits, the one made first at the front: for a key that is only made when there is
+/// none. The first that opens the data is the right one. Empty: the keyring answered and has none.
+pub async fn keyring_all(app_id: &str, kind: &str, of: Option<(&'static str, &str)>) -> Result<Vec<Vec<u8>>, ()> {
+    let _one = ONE.lock().await;
+    let mut a = attrs(app_id, kind);
+    if let Some((name, value)) = of {
+        a.insert(name, value.to_string());
+    }
+    let kr = opened().await?;
+    tokio::time::timeout(ANSWER_WAIT, values(&kr, &a, oldest_first)).await.map_err(|_| ())?
+}
+
+/// Deletes everything of the app except the kinds in `keep` ("Forgot PIN?"). Err: not all of it is gone,
+/// or the keyring didn't answer.
+pub async fn keyring_erase(app_id: &str, keep: &[&str]) -> Result<(), ()> {
+    let _one = ONE.lock().await;
+    let kr = opened().await?;
+    let work = async {
+        let a = HashMap::from([("application", app_id.to_string())]);
+        for last in [false, false, true] {
+            let mut left = vec![];
+            for i in kr.search_items(&a).await.map_err(|_| ())? {
+                // (One that is gone meanwhile has no labels.)
+                let Ok(labels) = i.attributes().await else { continue };
+                if !keep.contains(&labels.get("kind").map_or("", |k| k.as_str())) {
+                    left.push(i);
+                }
+            }
+            if left.is_empty() {
+                return Ok(());
+            }
+            if last {
+                break;
+            }
+            room()?;
+            for i in left {
+                let _ = i.delete().await;
+            }
+        }
+        Err(())
+    };
+    tokio::time::timeout(ANSWER_WAIT, work).await.map_err(|_| ())?
+}
+
+/// The keyring, unlocked; its password prompt comes up when it has to.
+async fn opened() -> Result<oo7::Keyring, ()> {
     let open = async {
         let kr = oo7::Keyring::new().await.map_err(|_| ())?;
         let locked = kr.is_locked().await.map_err(|_| ())?;
@@ -183,18 +300,167 @@ pub async fn keyring_of(app_id: &str, kind: &str, of: Option<(&'static str, &str
         }
     }
     DECLINED.store(false, SeqCst);
-    let ask = async {
-        match what {
-            Secret::Get => match kr.search_items(&a).await.map_err(|_| ())?.first() {
-                Some(i) => Ok(Some(i.secret().await.map_err(|_| ())?.to_vec())),
-                None => Ok(None),
-            },
-            Secret::Put { label, value } => kr.create_item(&label, &a, value, true).await.map(|_| None).map_err(|_| ()),
-            Secret::PutNew { label, value } => kr.create_item(&label, &a, value, false).await.map(|_| None).map_err(|_| ()),
-            Secret::Delete => kr.delete(&a).await.map(|_| None).map_err(|_| ()),
+    Ok(kr)
+}
+
+/// The labels an item is written with.
+fn written(a: &HashMap<&'static str, String>) -> HashMap<&'static str, String> {
+    let mut a = a.clone();
+    a.insert(SCHEMA.0, SCHEMA.1.to_string());
+    a
+}
+
+/// The items that fit, with what decides between them.
+async fn found(kr: &oo7::Keyring, a: &HashMap<&'static str, String>) -> Result<Vec<(oo7::Item, Stamp)>, ()> {
+    let mut all = vec![];
+    for i in kr.search_items(a).await.map_err(|_| ())? {
+        let labels = i.attributes().await.map_err(|_| ())?;
+        let (created, modified) = (i.created().await.map_err(|_| ())?.as_secs(), i.modified().await.map_err(|_| ())?.as_secs());
+        all.push((i, stamp_of(&labels, a, created, modified)));
+    }
+    Ok(all)
+}
+
+/// The values in the given order. (With one item, the usual case, nothing more is asked than its value.)
+async fn values(kr: &oo7::Keyring, a: &HashMap<&'static str, String>, order: fn(&[Stamp]) -> Vec<usize>) -> Result<Vec<Vec<u8>>, ()> {
+    let mut items = kr.search_items(a).await.map_err(|_| ())?;
+    let mut places: Vec<usize> = (0..items.len()).collect();
+    if items.len() > 1 {
+        let (i, stamps): (Vec<_>, Vec<_>) = found(kr, a).await?.into_iter().unzip();
+        places = order(&stamps);
+        items = i;
+    }
+    let mut v = vec![];
+    for i in places {
+        v.push(items[i].secret().await.map_err(|_| ())?.to_vec());
+    }
+    Ok(v)
+}
+
+/// Less than this free, and the keyring isn't asked to change anything.
+const ROOM: u64 = 5 * 1024 * 1024;
+
+/// Is there room to write the keyring's file? Asked before every change: on a full storage the service
+/// oo7 (0.7.3) says that it worked and leaves an empty file, and at its next start every password of
+/// every app is gone.
+fn room() -> Result<(), ()> {
+    if enough(free_at(&keyring_folder(&gtk::glib::user_data_dir()))) { Ok(()) } else { Err(()) }
+}
+
+/// For the message after a change that failed: it was for want of room.
+pub fn full() -> bool {
+    room().is_err()
+}
+
+/// `free`: None when it can't be told; the folder is there, so then something is wrong with it.
+fn enough(free: Option<u64>) -> bool {
+    free.is_some_and(|f| f >= ROOM)
+}
+
+/// Where the service keeps its file, or the nearest folder above it that is there.
+fn keyring_folder(data: &Path) -> std::path::PathBuf {
+    let k = data.join("keyrings");
+    k.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("/")).to_path_buf()
+}
+
+/// Bytes that a program of the user may still write there.
+fn free_at(folder: &Path) -> Option<u64> {
+    use gio::prelude::*;
+    let i = gio::File::for_path(folder).query_filesystem_info(gio::FILE_ATTRIBUTE_FILESYSTEM_FREE, gio::Cancellable::NONE).ok()?;
+    i.has_attribute(gio::FILE_ATTRIBUTE_FILESYSTEM_FREE).then(|| i.attribute_uint64(gio::FILE_ATTRIBUTE_FILESYSTEM_FREE))
+}
+
+/// The kind of the item that [store] tries with; nothing of ours searches for it.
+const TRIAL: &str = "save-trial";
+
+/// Writes the value in the place of every item with the same labels. oo7 does that in one step.
+/// gnome-keyring replaces one: should it hold another, that gets the new value too, so no old one can
+/// come back and nothing is deleted. `sent`: set just before the service is asked for the real change.
+///
+/// When oo7 can't write in its folder, it has dropped the item it was replacing, without
+/// saying so: the next save of anything makes that final. So an item that is there is only replaced
+/// after a save of the same size has worked.
+async fn store(kr: &oo7::Keyring, a: &HashMap<&'static str, String>, label: &str, value: Vec<u8>, sent: &AtomicBool) -> Result<(), ()> {
+    room()?;
+    if found(kr, a).await?.iter().any(|(_, s)| s.exact) {
+        let t = written(&attrs(&a["application"], TRIAL));
+        kr.create_item(label, &t, vec![0u8; value.len()], true).await.map_err(|_| ())?;
+        // (One that stays behind is overwritten the next time.)
+        if room().is_ok() {
+            let _ = kr.delete(&t).await;
         }
+    }
+    room()?;
+    sent.store(true, SeqCst);
+    kr.create_item(label, &written(a), value.clone(), true).await.map_err(|_| ())?;
+    if kr.search_items(a).await.map_err(|_| ())?.len() > 1 {
+        for (i, s) in found(kr, a).await? {
+            if s.exact && i.secret().await.map_err(|_| ())?.to_vec() != value {
+                i.set_secret(value.clone()).await.map_err(|_| ())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What became of a change that must not be reported wrongly, such as a new PIN.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Saved {
+    Yes,
+    /// What was there before still holds.
+    No,
+    /// The keyring was asked, but didn't say what came of it: the old one or the new one may hold.
+    Unclear,
+}
+
+/// [Secret::Put] that looks what the keyring has when no good answer came within `wait` (a keyring that
+/// is slow may carry the change out after all).
+pub async fn keyring_save(app_id: &str, kind: &str, of: Option<(&'static str, &str)>, label: &str, value: Vec<u8>, wait: Duration) -> Saved {
+    let sent = AtomicBool::new(false);
+    let put = async {
+        let _one = ONE.lock().await;
+        let mut a = attrs(app_id, kind);
+        if let Some((name, v)) = of {
+            a.insert(name, v.to_string());
+        }
+        store(&opened().await?, &a, label, value.clone(), &sent).await
     };
-    tokio::time::timeout(ANSWER_WAIT, ask).await.map_err(|_| ())?
+    let answer = tokio::time::timeout(wait, put).await;
+    if matches!(answer, Ok(Ok(()))) {
+        return Saved::Yes;
+    }
+    if !sent.load(SeqCst) {
+        return Saved::No;
+    }
+    let now = tokio::time::timeout(READ_BACK_WAIT, keyring_of(app_id, kind, of, Secret::Get)).await.unwrap_or(Err(()));
+    what_came_of(now, &value, answer.is_ok())
+}
+
+const READ_BACK_WAIT: Duration = Duration::from_secs(5);
+
+/// `now`: what the keyring has. `answered`: it said no. If not, it may still do it.
+fn what_came_of(now: Result<Option<Vec<u8>>, ()>, value: &[u8], answered: bool) -> Saved {
+    match now {
+        Ok(Some(v)) if v == value => Saved::Yes,
+        Ok(_) if answered => Saved::No,
+        _ => Saved::Unclear,
+    }
+}
+
+/// Deletes every item that fits. Err: one is still there. (That one of them is gone already is no
+/// fault: what counts is what the keyring has afterwards.)
+async fn remove(kr: &oo7::Keyring, a: &HashMap<&'static str, String>) -> Result<(), ()> {
+    for _ in 0..2 {
+        let items = kr.search_items(a).await.map_err(|_| ())?;
+        if items.is_empty() {
+            return Ok(());
+        }
+        room()?;
+        for i in items {
+            let _ = i.delete().await;
+        }
+    }
+    if kr.search_items(a).await.map_err(|_| ())?.is_empty() { Ok(()) } else { Err(()) }
 }
 
 /// Runs a keyring call on a thread and a small runtime of its own, so it works from any thread
@@ -325,13 +591,15 @@ pub fn mark_clear(app_id: &str) -> bool {
 /// None: there are none (or the keyring didn't answer); a PIN stored with a pepper can't be
 /// checked then.
 pub fn pepper(app_id: &str, create: bool) -> Result<Option<[u8; 32]>, ()> {
-    match kr_get(app_id, PEPPER)? {
+    match block(app_id, PEPPER, Secret::GetKey)? {
         Some(v) => Ok(<[u8; 32]>::try_from(v.as_slice()).ok()),
         None if create => {
             let mut p = [0u8; 32];
             let mut random = std::fs::File::open("/dev/urandom").map_err(|_| ())?;
             std::io::Read::read_exact(&mut random, &mut p).map_err(|_| ())?;
-            if kr_put(app_id, PEPPER, "App lock pepper", p.to_vec()) { Ok(Some(p)) } else { Err(()) }
+            block(app_id, PEPPER, Secret::PutNew { label: "App lock pepper".into(), value: p.to_vec() })?;
+            // What the keyring has now: should there have been one after all, it stayed.
+            block(app_id, PEPPER, Secret::GetKey)?.and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok()).map(Some).ok_or(())
         }
         None => Ok(None),
     }
@@ -484,6 +752,79 @@ mod tests {
         let mut k = [7u8; 32];
         wipe(&mut k);
         assert_eq!(k, [0u8; 32]);
+    }
+
+    fn labels(more: &[(&str, &str)]) -> HashMap<String, String> {
+        [("application", "a"), ("kind", "token"), ("xdg:content-type", "text/plain")].iter().chain(more).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn items_are_written_with_the_schema_and_searched_without() {
+        let a = attrs("a", "token");
+        assert!(!a.contains_key(SCHEMA.0));
+        let w = written(&a);
+        assert_eq!((w.len(), w[SCHEMA.0].as_str()), (3, "org.freedesktop.Secret.Generic"));
+    }
+
+    #[test]
+    fn labels_of_another_account_are_not_ours() {
+        let a = attrs("a", "token");
+        assert_eq!(stamp_of(&labels(&[]), &a, 1, 2), Stamp { exact: true, schema: false, created: 1, modified: 2 });
+        assert_eq!(stamp_of(&labels(&[SCHEMA]), &a, 1, 2), Stamp { exact: true, schema: true, created: 1, modified: 2 });
+        assert!(!stamp_of(&labels(&[("account", "alice")]), &a, 1, 2).exact);
+        let mut one = a.clone();
+        one.insert("account", "alice".into());
+        assert!(stamp_of(&labels(&[("account", "alice")]), &one, 1, 2).exact);
+        assert!(!stamp_of(&labels(&[("account", "bob")]), &one, 1, 2).exact);
+    }
+
+    #[test]
+    fn of_several_items_the_right_one_first() {
+        let s = |schema, created, modified| Stamp { exact: true, schema, created, modified };
+        // Taken over (the times are those of the takeover), then changed by an earlier version: also within
+        // the same second, and with a clock that was set back.
+        for new in [s(false, 9, 9), s(false, 5, 5), s(false, 2, 2)] {
+            assert_eq!(newest_first(&[s(true, 5, 5), new]), [1, 0]);
+            assert_eq!(newest_first(&[new, s(true, 5, 5)]), [0, 1]);
+            // A key that is only made when there is none: the first one made.
+            assert_eq!(oldest_first(&[new, s(true, 5, 5)]), [1, 0]);
+        }
+        // Two with the same labels.
+        assert_eq!(newest_first(&[s(true, 5, 6), s(true, 5, 8)]), [1, 0]);
+        assert_eq!(oldest_first(&[s(true, 7, 7), s(true, 5, 8)]), [1, 0]);
+        // Another account's only when there is none with just our labels.
+        let other = Stamp { exact: false, ..s(false, 1, 99) };
+        assert_eq!(newest_first(&[other, s(true, 5, 5)]), [1]);
+        assert_eq!(oldest_first(&[other, s(true, 5, 5)]), [1]);
+        assert_eq!(newest_first(&[other]), [0]);
+        assert!(newest_first(&[]).is_empty());
+    }
+
+    #[test]
+    fn nothing_is_changed_without_room() {
+        assert!(enough(Some(ROOM)) && enough(Some(u64::MAX)));
+        assert!(!enough(Some(ROOM - 1)) && !enough(Some(0)) && !enough(None));
+        let d = std::env::temp_dir().join(format!("ctrl-room-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(keyring_folder(&d), d);
+        assert_eq!(keyring_folder(&d.join("not/there")), d);
+        std::fs::create_dir(d.join("keyrings")).unwrap();
+        assert_eq!(keyring_folder(&d), d.join("keyrings"));
+        assert!(free_at(&d).is_some() && free_at(&d.join("not")).is_none());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_change_without_a_good_answer() {
+        let (old, new) = (|| Ok(Some(b"old".to_vec())), || Ok(Some(b"new".to_vec())));
+        for answered in [true, false] {
+            assert_eq!(what_came_of(new(), b"new", answered), Saved::Yes);
+            assert_eq!(what_came_of(Err(()), b"new", answered), Saved::Unclear);
+        }
+        // It said no, and the old one is there. Without an answer it may still come.
+        assert_eq!(what_came_of(old(), b"new", true), Saved::No);
+        assert_eq!(what_came_of(old(), b"new", false), Saved::Unclear);
+        assert_eq!(what_came_of(Ok(None), b"new", true), Saved::No);
     }
 
     #[test]

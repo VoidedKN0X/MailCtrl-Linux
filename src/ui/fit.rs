@@ -76,6 +76,143 @@ pub fn line(l: &gtk::Label, outer: i32) {
     });
 }
 
+/// Things side by side stand below each other when there is no room for them (large text). The space they get decides, so
+/// turning the phone needs nothing more. (The spacing and "homogeneous" of the box count as before.)
+#[allow(dead_code)]
+pub fn row(b: &gtk::Box) {
+    let row: Row = glib::Object::new();
+    // (Read first: a box without its own layout has neither.)
+    row.keep(b.spacing(), b.is_homogeneous());
+    b.set_layout_manager(Some(row));
+}
+
+glib::wrapper! {
+    pub struct Row(ObjectSubclass<row_imp::Row>) @extends gtk::LayoutManager;
+}
+
+impl Row {
+    fn keep(&self, gap: i32, same: bool) {
+        let me = gtk::subclass::prelude::ObjectSubclassIsExt::imp(self);
+        me.gap.set(gap);
+        me.same.set(same);
+    }
+}
+
+mod row_imp {
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+    use gtk::{glib, gsk, Orientation::Horizontal, Orientation::Vertical};
+
+    #[derive(Default)]
+    pub struct Row {
+        /// The space between the children, and if they are all as wide as each other.
+        pub gap: std::cell::Cell<i32>,
+        pub same: std::cell::Cell<bool>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Row {
+        const NAME: &'static str = "CtrlFitRow";
+        type Type = super::Row;
+        type ParentType = gtk::LayoutManager;
+    }
+
+    impl ObjectImpl for Row {}
+
+    fn visible(w: &gtk::Widget) -> Vec<gtk::Widget> {
+        let mut v = vec![];
+        let mut c = w.first_child();
+        while let Some(x) = c {
+            c = x.next_sibling();
+            if x.should_layout() {
+                v.push(x);
+            }
+        }
+        v
+    }
+
+    /// How wide each one gets side by side; None: there is no room for that.
+    fn widths(v: &[gtk::Widget], gap: i32, same: bool, width: i32) -> Option<Vec<i32>> {
+        let n = v.len() as i32;
+        let room = width - gap * (n - 1).max(0);
+        let least: Vec<i32> = v.iter().map(|x| x.measure(Horizontal, -1).0).collect();
+        if same {
+            let each = room / n.max(1);
+            return least.iter().all(|m| *m <= each).then(|| vec![each; v.len()]);
+        }
+        let mut left = room - least.iter().sum::<i32>();
+        if left < 0 {
+            return None;
+        }
+        // First what each would like to have, the smallest wish first; then the rest in equal parts.
+        let mut out = least;
+        let mut wish: Vec<(i32, usize)> = v.iter().enumerate().map(|(i, x)| (x.measure(Horizontal, -1).1 - out[i], i)).collect();
+        wish.sort();
+        for (k, (more, i)) in wish.iter().enumerate() {
+            let part = (*more).min(left / (wish.len() - k) as i32);
+            out[*i] += part;
+            left -= part;
+        }
+        for w in out.iter_mut() {
+            *w += left / n.max(1);
+        }
+        Some(out)
+    }
+
+    impl LayoutManagerImpl for Row {
+        fn request_mode(&self, _: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, w: &gtk::Widget, o: gtk::Orientation, size: i32) -> (i32, i32, i32, i32) {
+            let (v, gap, same) = (visible(w), self.gap.get(), self.same.get());
+            let gaps = gap * (v.len() as i32 - 1).max(0);
+            if o == Horizontal {
+                let m: Vec<_> = v.iter().map(|x| x.measure(o, -1)).collect();
+                let least = m.iter().map(|m| m.0).max().unwrap_or(0);
+                let wide = if same { m.iter().map(|m| m.1).max().unwrap_or(0) * v.len() as i32 } else { m.iter().map(|m| m.1).sum() };
+                return (least, least.max(wide + gaps), -1, -1);
+            }
+            let (mut min, mut natural) = (0, 0);
+            match if size < 0 { None } else { widths(&v, gap, same, size) } {
+                Some(each) => {
+                    for (x, w) in v.iter().zip(each) {
+                        let m = x.measure(o, w);
+                        (min, natural) = (min.max(m.0), natural.max(m.1));
+                    }
+                }
+                None => {
+                    for x in &v {
+                        let m = x.measure(o, size);
+                        (min, natural) = (min + m.0, natural + m.1);
+                    }
+                    (min, natural) = (min + gaps, natural + gaps);
+                }
+            }
+            (min, natural, -1, -1)
+        }
+
+        fn allocate(&self, w: &gtk::Widget, width: i32, height: i32, _: i32) {
+            let (v, gap, same) = (visible(w), self.gap.get(), self.same.get());
+            let to = |x: i32, y: i32| Some(gsk::Transform::new().translate(&gtk::graphene::Point::new(x as f32, y as f32)));
+            if let Some(each) = widths(&v, gap, same, width) {
+                let mut x = 0;
+                for (c, cw) in v.iter().zip(each) {
+                    c.allocate(cw, height, -1, to(x, 0));
+                    x += cw + gap;
+                }
+                return;
+            }
+            let mut y = 0;
+            for c in &v {
+                let h = c.measure(Vertical, width).1;
+                c.allocate(width, h, -1, to(0, y));
+                y += h + gap;
+            }
+        }
+    }
+}
+
 /// The words of a button with an icon take more lines when they don't fit on one: a button that can't shrink makes the
 /// whole page wider than the screen. (Not for the items of a menu: a menu with one that wraps doesn't open.)
 #[allow(dead_code)]

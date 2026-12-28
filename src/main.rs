@@ -180,6 +180,9 @@ fn key_came() {
 }
 
 fn main() -> glib::ExitCode {
+    // The main thread owns the main context from here on: a thread that is ready before run() starts would take it otherwise, and the app wouldn't open.
+    let context = gtk::glib::MainContext::default();
+    let _main = context.acquire();
     #[cfg(feature = "selftest")]
     if crate::hook!("MAILCTRL_SELFTEST").ok().is_some() {
         rt::rt().block_on(selftest::run());

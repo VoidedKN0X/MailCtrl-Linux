@@ -119,5 +119,6 @@
  "It goes to the Trash folder, or is deleted for good if it's already there.": "Het gaat naar de prullenbak, of wordt definitief verwijderd als het daar al in ligt.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Een verwijderd of verplaatst bericht staat weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} verwijderde of verplaatste berichten staan weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
- "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan."
+ "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan.",
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Het is niet duidelijk of de nieuwe pincode bewaard is. Voer ze opnieuw in. Tot dat lukt, kan elk van beide pincodes de app openen."
 }

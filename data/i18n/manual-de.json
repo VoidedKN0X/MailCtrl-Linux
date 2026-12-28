@@ -119,5 +119,6 @@
  "It goes to the Trash folder, or is deleted for good if it's already there.": "Sie kommt in den Papierkorb oder wird endgültig gelöscht, wenn sie schon dort ist.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Eine gelöschte oder verschobene Nachricht ist wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} gelöschte oder verschobene Nachrichten sind wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
- "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und schalte das Entsperren per Fingerabdruck dann wieder ein."
+ "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und schalte das Entsperren per Fingerabdruck dann wieder ein.",
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Es ist nicht klar, ob die neue PIN gespeichert wurde. Gib sie noch einmal ein. Bis das klappt, kann jede der beiden PINs die App öffnen."
 }

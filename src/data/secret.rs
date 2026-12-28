@@ -22,7 +22,7 @@ use super::intact::{self, State};
 static DATA_KEY: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
 /// A keyring that says nothing (a prompt nobody sees, a stuck service) is given up on after this.
-const WAIT: Duration = Duration::from_secs(15);
+pub const WAIT: Duration = Duration::from_secs(15);
 
 /// The item of this [kind] (and [id], for an account's password) read, written or deleted. Ok(None): the
 /// keyring answered and has no such item, or it's done. Err: it didn't answer or refused; then nothing is
@@ -65,14 +65,14 @@ const DATA: &str = "data-key";
 /// something that isn't a key; then nothing is made, as a new key would take the place of the one in use.
 async fn get_or_make(ask: impl AsyncFn(Secret) -> Result<Option<Vec<u8>>, ()>) -> Result<([u8; 32], bool), ()> {
     let read = |v: Vec<u8>| <[u8; 32]>::try_from(v.as_slice()).map_err(|_| ());
-    if let Some(v) = ask(Secret::Get).await? {
+    if let Some(v) = ask(Secret::GetKey).await? {
         return Ok((read(v)?, false));
     }
     let mut k = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut k);
     ask(Secret::PutNew { label: "MailCtrl data key".into(), value: k.to_vec() }).await?;
     // Only used once it's safely in the keyring; of two made at once, both use the one that's there.
-    let back = read(ask(Secret::Get).await?.ok_or(())?)?;
+    let back = read(ask(Secret::GetKey).await?.ok_or(())?)?;
     Ok((back, back == k))
 }
 
@@ -310,7 +310,7 @@ mod keyring_tests {
             }
             let mut item = self.item.borrow_mut();
             match what {
-                Secret::Get => return Ok(item.clone()),
+                Secret::Get | Secret::GetKey => return Ok(item.clone()),
                 Secret::Put { value, .. } => *item = Some(value),
                 Secret::PutNew { value, .. } => *item = Some(item.take().unwrap_or(value)),
                 Secret::Delete => *item = None,

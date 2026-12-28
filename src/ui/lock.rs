@@ -552,7 +552,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                                 // Locked meanwhile: asked again after the unlock.
                                 return p2.set_message(t("Enter your current PIN"), false);
                             }
-                            p2.set_message(if verify_only { t("This phone's keyring didn't answer, or nothing could be saved, so the lock is still on. Try again.") } else { t("Couldn't save the PIN. Try again.") }, true);
+                            p2.set_message(if crate::data::guard::full() { t("This couldn't be saved. Is this phone's storage full?") } else if verify_only { t("This phone's keyring didn't answer, or nothing could be saved, so the lock is still on. Try again.") } else if verify_current && lock::pin_unclear() { t("It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.") } else { t("Couldn't save the PIN. Try again.") }, true);
                         }
                     });
                 }
@@ -637,7 +637,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
         })
     };
     let p = pad(title, submit, None);
-    p.keep_room(&[&intro, t("Too easy to guess. Try a less obvious PIN."), t("The PINs didn't match. Start again."), t("Couldn't save the PIN. Try again.")]);
+    p.keep_room(&[&intro, t("Too easy to guess. Try a less obvious PIN."), t("The PINs didn't match. Start again."), t("Couldn't save the PIN. Try again."), if verify_current && !verify_only { t("It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.") } else { "" }]);
     if verify_current {
         p.keep_room(&[&f("Too many tries. Try again in {seconds} s", &[("seconds", &99999)]), refused(PinResult::NoKeyring), t("This phone's keyring didn't answer, so the lock is still on. Try again.")]);
     }
