@@ -79,7 +79,7 @@ Everything MailCtrl for Android does, on a Linux phone:
   at restart, drafts encrypted with the PIN while locked, passwords sealed with it too while
   notifications are off, and **Forgot PIN?** (deletes everything MailCtrl keeps on the phone, then
   turns the lock off; your mail on the server stays)
-- The **Ctrl Tonal** look of MailCtrl 0.14 for Android: every screen built from deep tones of one
+- The **Ctrl Tonal** look of MailCtrl for Android: every screen built from deep tones of one
   colour family (soft light ones in light mode), worked out from the phone's accent colour with
   **Colour from wallpaper** (on by default) or from MailCtrl's own indigo; cards and settings groups
   as solid 28px blocks, row icons in small tiles, accent switches that tick, the unread count in a
@@ -104,7 +104,7 @@ only hides a message on this phone; nothing changes on the server.
 ### Notifications and ntfy
 
 Turn on notifications under profile picture › **Notifications**. MailCtrl then keeps running in
-the background (and starts at login) to check your inboxes. For instant notifications:
+the background (and starts at login) to check your inboxes. With [NtfyCtrl](https://github.com/VoidedKN0X/NtfyCtrl-Linux) installed and switched on, MailCtrl doesn't keep running for this: NtfyCtrl's small service wakes it for each push or check. It then only keeps running for the open connection below, and while a message waits to be sent later or is snoozed. For instant notifications:
 
 - **Instant with an open connection** keeps one IMAP IDLE connection to each notifying account's
   inbox open; the server says so the moment mail arrives. It uses more battery.
@@ -187,7 +187,7 @@ MailCtrl or attach it in the composer, and attachments are opened with "Open wit
 shared), hiding notification text on the lock screen (Phosh's own setting), keeping other windows
 from drawing over the PIN pad (Wayland doesn't allow that anyway), confirming "Forgot PIN?" with
 the phone's screen lock (no such prompt for apps; MailCtrl asks for your fingerprint when fprintd
-has one), and the Android Keystore/StrongBox (passwords and the data key live in the keyring,
+has one), and the Android Keystore (passwords and the data key live in the keyring,
 gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps its text, links,
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
 side by side. The app icon is the Android one on its own tile (Phosh has no themed,
