@@ -4,6 +4,16 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.35 (2026-12-30)
+
+"Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
+
+**Fixed:** with a keyboard, Enter on the PIN page always gives the PIN. Before, it could press a number button instead.
+
+**Fixed:** with large text, page titles and headings go over two lines, and the buttons under a message are no longer cut off. The date goes under the sender, so more of the name fits. The flag and archive symbols are as large as the bin beside them.
+
+Checked on a PC with the phone's system and a made-up mail server: "Forgot PIN?" with a wrong and a closed question, with a fingerprint during the question, and with two taps at once (nothing was deleted each time), and confirmed (the account, the messages on the phone and the keys were gone); messages, senders, folders and attachments with very long names; all pages at large text in German and French; 200 starts one after another, half of them with the app lock on. On a Fairphone 6: updated over 1.0.34 with an app PIN, and "Forgot PIN?" refused and confirmed with a stand-in for the phone's question. Not tried: a real mail server, the phone's own password question with a real password, and a real finger on the screen.
+
 ## v1.0.34 (2026-12-29)
 
 **Fixed: a tap in a long message no longer makes the page jump, and a link asks about the right address.** In a message longer than the screen, the first tap could jump to its end, and the question "Open this link?" could then name another link than the one you tapped. A page also scrolls when your finger starts on the text of a message or on a long list of recipients; before, it stood still and marked the text. After you close a selection the list stays where you were. Swiping back from the edge works inside a folder, and a tap beside the tabs at the bottom reaches the message under it. The field you type in stays in sight when the window is low or the text is large, also in the filters. Pictures in a message follow the width when the window is turned. Tested on a PC with the phone's system, a simulated finger and a made-up mail server: all of this, making a filter and an answer while away, and 100 starts in a row. On a Fairphone 6: the update from 1.0.33 with a PIN and mail from before, a wrong PIN refused, selecting, opening and tapping a message, locking and unlocking. Not tried: a real mail server, a real finger on the phone, and turning the phone itself.
