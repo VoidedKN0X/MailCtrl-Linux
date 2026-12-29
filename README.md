@@ -166,7 +166,15 @@ the release notes, and check where it was built with the [GitHub CLI](https://cl
 
 ## Privacy
 
-MailCtrl has no server of its own and no analytics. It only talks to the servers and services you set up or that the app is for, and sends your data, sign-ins and keys nowhere else.
+MailCtrl has no server of its own and no analytics. It only talks to:
+
+- **the mail servers of your accounts** (IMAP and SMTP)
+- **the websites whose pictures a message shows**, only when you load its pictures or chose to always
+  load them
+- **a recipient's mail domain**, only when you tap to look up their OpenPGP key
+- **your ntfy server**, only when you turn on push
+
+The links on the You page and the links you tap open in your browser.
 
 ## Security
 
