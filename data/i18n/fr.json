@@ -1,4 +1,5 @@
 {
+"Archive folder": "Archives",
 "It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Il n’est pas certain que le nouveau code PIN soit enregistré. Saisissez-le à nouveau. En attendant, l’un ou l’autre code peut ouvrir l’app.",
 "This couldn't be saved. Is this phone's storage full?": "Impossible d'enregistrer. Le stockage de ce téléphone est-il plein ?",
 "Today": "Aujourd’hui",
@@ -243,7 +244,7 @@
 "MailCtrl can't encrypt to this person with S/MIME any more until it has their certificate again.": "MailCtrl ne peut plus chiffrer pour cette personne avec S/MIME tant qu'il n'a pas de nouveau son certificat.",
 "MailCtrl checks your inboxes itself, now and then, and tells you about new mail. Nothing goes through Google or any other push service.": "MailCtrl vérifie lui-même vos boîtes de réception de temps en temps et vous prévient des nouveaux e-mails. Rien ne passe par Google ni par un autre service push.",
 "MailCtrl forgets this account, its password, its drafts and its message list. Your mail stays on the server.": "MailCtrl oublie ce compte, son mot de passe, ses brouillons et sa liste de messages. Vos e-mails restent sur le serveur.",
-"MailCtrl has no analytics or tracking. It only connects to your own mail servers.": "MailCtrl n'a ni statistiques ni pistage. Il se connecte uniquement à vos propres serveurs de messagerie.",
+"MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl n'a ni statistiques ni pistage. Il se connecte uniquement à vos propres serveurs de messagerie, à d'autres sites web quand les images d'un message sont chargées, et au domaine de messagerie d'un contact quand vous cherchez sa clé. Si le push via ntfy est activé, l'app se connecte aussi au serveur ntfy que vous avez choisi.",
 "MailCtrl is free and open source. Sponsor development on GitHub": "MailCtrl est gratuit et open source. Sponsorisez le développement sur GitHub",
 "MailCtrl is locked. Unlock it to check this account.": "MailCtrl est verrouillé. Déverrouillez-le pour relever ce compte.",
 "MailCtrl keeps a connection to each inbox open, and the mail server says so the moment mail arrives (IMAP IDLE). No ntfy needed. It uses more battery than the scheduled check.": "MailCtrl garde une connexion ouverte vers chaque boîte de réception, et le serveur de mail le signale dès qu'un message arrive (IMAP IDLE). Pas besoin de ntfy. Cela consomme plus de batterie que la vérification planifiée.",
@@ -587,7 +588,6 @@
 "Your certificate and your contacts' certificates": "Votre certificat et ceux de vos contacts",
 "Your certificate with its private key, from your certificate provider as a .p12 or .pfx file. It's kept encrypted on the phone without the file's password, so signing and decrypting don't ask for it.": "Votre certificat avec sa clé privée, fourni par votre fournisseur de certificat sous forme de fichier .p12 ou .pfx. Il est gardé chiffré sur le téléphone sans le mot de passe du fichier, donc signer et déchiffrer ne le demandent pas.",
 "Your certificates": "Vos certificats",
-"Your fingerprint is asked for first, so only you can reset it.": "Votre empreinte est demandée d'abord, pour que vous seul puissiez le réinitialiser.",
 "Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.": "Votre empreinte, vérifiée par le service d'empreintes du téléphone (fprintd). Le code PIN reste nécessaire après un redémarrage et toutes les 72 heures.",
 "Your key": "Votre clé",
 "Your key is locked: enter its passphrase to sign": "Votre clé est verrouillée : saisissez sa phrase secrète pour signer",
@@ -638,10 +638,10 @@
 "{n} ms": "{n} ms",
 "{n} second": "{n} seconde",
 "{n} seconds": "{n} secondes",
-"{n} selected": "{n} sélectionné",
+"{n} selected": "Sélection : {n}",
 "{n} sender": "{n} expéditeur",
 "{n} senders": "{n} expéditeurs",
-"{n} unread": "{n} non lu",
+"{n} unread": "Non lus : {n}",
 "{n} year": "{n} an",
 "{n} years": "{n} ans",
 "{scheduled} to send later, {snoozed} snoozed": "{scheduled} à envoyer plus tard, {snoozed} reportés",
@@ -672,7 +672,6 @@
 "Delete everything": "Tout supprimer",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Tout n'a pas pu être supprimé : le verrouillage reste actif. Réessayez.",
 "Touch the fingerprint sensor": "Posez votre doigt sur le capteur d'empreintes",
-"No matching fingerprint. Nothing was deleted.": "Aucune empreinte correspondante. Rien n'a été supprimé.",
 " and ": " et ",
 " or ": " ou ",
 "Add a rule": "Ajouter une règle",
@@ -825,5 +824,8 @@
 "It goes to the Trash folder, or is deleted for good if it's already there.": "Il va dans la corbeille, ou est supprimé définitivement s'il y est déjà.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Un message supprimé ou déplacé est de retour dans sa liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
-"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte."
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte.",
+"You'll confirm with your phone's password first.": "Vous confirmerez d'abord avec le mot de passe de votre téléphone.",
+"Confirm with your phone's password": "Confirmez avec le mot de passe de votre téléphone",
+"Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé."
 }

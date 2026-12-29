@@ -165,7 +165,7 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
                 items.push((Scope::Sent, t("Sent").into()));
             }
             if cur.as_ref().is_some_and(|a| a.archive_folder.is_some()) {
-                items.push((Scope::Archive, t("Archive").into()));
+                items.push((Scope::Archive, t("Archive folder").into()));
             }
             items.push((Scope::Everywhere, t("All folders").into()));
             if !items.iter().any(|(s, _)| *s == scope.get()) {

@@ -1,4 +1,6 @@
 {
+ "Archive folder": "Archiv",
+ "MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl hat keine Analysen und kein Tracking. Die App verbindet sich nur mit deinen eigenen Mailservern, mit anderen Websites, wenn die Bilder einer Nachricht geladen werden, und mit der Mail-Domain eines Kontakts, wenn du dessen Schlüssel suchst. Ist Push über ntfy an, verbindet sich die App auch mit dem ntfy-Server, den du gewählt hast.",
  "Can't sign in to {a0}": "Anmeldung bei {a0} fehlgeschlagen",
  "The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "Der Mailserver hat das Passwort abgelehnt, deshalb werden neue Mails nicht angekündigt. Öffne MailCtrl, um es neu einzugeben.",
  "Touch the fingerprint sensor": "Berühre den Fingerabdrucksensor",
@@ -27,7 +29,6 @@
  "Theme": "Design",
  "Waiting for ntfy…": "Warte auf ntfy …",
  "With ntfy, whatever watches your mail (for example goimapnotify on your server) posts to MailCtrl's push address the moment mail arrives; MailCtrl then checks and notifies you. The README shows how.": "Mit ntfy schickt das, was deine Mails beobachtet (zum Beispiel goimapnotify auf deinem Server), eine Nachricht an die Push-Adresse von MailCtrl, sobald Mail ankommt; MailCtrl prüft dann und benachrichtigt dich. Die README zeigt, wie.",
- "Your fingerprint is asked for first, so only you can reset it.": "Zuerst wird dein Fingerabdruck abgefragt, damit nur du sie zurücksetzen kannst.",
  "Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.": "Dein Fingerabdruck, geprüft vom Fingerabdruckdienst des Handys (fprintd). Die PIN ist nach einem Neustart und alle 72 Stunden trotzdem nötig.",
  "Your password is kept encrypted in your keyring and only ever sent to your own mail servers.": "Dein Passwort wird verschlüsselt in deinem Schlüsselbund aufbewahrt und nur an deine eigenen Mailserver geschickt.",
  "Your secret keys stay on this phone, encrypted and protected by their passphrase. Only public keys can be shared.": "Deine geheimen Schlüssel bleiben auf diesem Handy, verschlüsselt und durch ihre Passphrase geschützt. Nur öffentliche Schlüssel können geteilt werden.",
@@ -120,5 +121,8 @@
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Eine gelöschte oder verschobene Nachricht ist wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} gelöschte oder verschobene Nachrichten sind wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
  "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und schalte das Entsperren per Fingerabdruck dann wieder ein.",
-"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Es ist nicht klar, ob die neue PIN gespeichert wurde. Gib sie noch einmal ein. Bis das klappt, kann jede der beiden PINs die App öffnen."
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Es ist nicht klar, ob die neue PIN gespeichert wurde. Gib sie noch einmal ein. Bis das klappt, kann jede der beiden PINs die App öffnen.",
+ "You'll confirm with your phone's password first.": "Du bestätigst zuerst mit dem Passwort deines Smartphones.",
+ "Confirm with your phone's password": "Bestätige mit dem Passwort deines Smartphones",
+ "Couldn't confirm it's you. Nothing was deleted.": "Konnte nicht bestätigen, dass du es bist. Es wurde nichts gelöscht."
 }

@@ -200,7 +200,7 @@ fn build(win: &Window, col: &gtk::Box) {
     let footer = if lock_on && p.notify_enabled {
         t("Notifications are on, so background checks can sign in while MailCtrl is locked: passwords are then only encrypted in your keyring, as without the app lock. Turn off notifications to seal them with your PIN too. MailCtrl has no analytics or tracking.")
     } else {
-        t("MailCtrl has no analytics or tracking. It only connects to your own mail servers.")
+        t("MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.")
     };
     let g = group(Some(t("Privacy and security")), Some(footer));
     let w = win.clone();

@@ -1,4 +1,5 @@
 {
+"Archive folder": "Archief",
 "It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Het is niet duidelijk of de nieuwe pincode bewaard is. Voer ze opnieuw in. Tot dat lukt, kan elk van beide pincodes de app openen.",
 "This couldn't be saved. Is this phone's storage full?": "Dit kon niet bewaard worden. Is de opslag van deze telefoon vol?",
 "Today": "Vandaag",
@@ -243,7 +244,7 @@
 "MailCtrl can't encrypt to this person with S/MIME any more until it has their certificate again.": "MailCtrl kan dan niet meer met S/MIME naar deze persoon versleutelen tot het hun certificaat opnieuw heeft.",
 "MailCtrl checks your inboxes itself, now and then, and tells you about new mail. Nothing goes through Google or any other push service.": "MailCtrl controleert je inboxen zelf, af en toe, en laat je weten wanneer er nieuwe mail is. Er gaat niets via Google of een andere pushdienst.",
 "MailCtrl forgets this account, its password, its drafts and its message list. Your mail stays on the server.": "MailCtrl vergeet dit account, het wachtwoord, de concepten en de berichtenlijst ervan. Je mail blijft op de server staan.",
-"MailCtrl has no analytics or tracking. It only connects to your own mail servers.": "MailCtrl heeft geen analytics of tracking. Het maakt alleen verbinding met je eigen mailservers.",
+"MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl heeft geen analytics of tracking. Het maakt alleen verbinding met je eigen mailservers, met andere websites wanneer de afbeeldingen van een bericht geladen worden, en met het maildomein van een contact wanneer je diens sleutel opzoekt. Staat push via ntfy aan, dan maakt de app ook verbinding met de ntfy-server die je koos.",
 "MailCtrl is free and open source. Sponsor development on GitHub": "MailCtrl is gratis en open source. Sponsor de ontwikkeling op GitHub",
 "MailCtrl is locked. Unlock it to check this account.": "MailCtrl is vergrendeld. Ontgrendel het om dit account te controleren.",
 "MailCtrl keeps a connection to each inbox open, and the mail server says so the moment mail arrives (IMAP IDLE). No ntfy needed. It uses more battery than the scheduled check.": "MailCtrl houdt een verbinding met elke inbox open, en de mailserver laat het weten zodra er mail aankomt (IMAP IDLE). Geen ntfy nodig. Het verbruikt meer batterij dan de geplande controle.",
@@ -587,7 +588,6 @@
 "Your certificate and your contacts' certificates": "Je eigen certificaat en dat van je contacten",
 "Your certificate with its private key, from your certificate provider as a .p12 or .pfx file. It's kept encrypted on the phone without the file's password, so signing and decrypting don't ask for it.": "Je certificaat met zijn privésleutel, van je certificaatleverancier als .p12- of .pfx-bestand. Het wordt versleuteld op de telefoon bewaard zonder het wachtwoord van het bestand, dus ondertekenen en ontsleutelen vragen er niet om.",
 "Your certificates": "Je certificaten",
-"Your fingerprint is asked for first, so only you can reset it.": "Eerst wordt je vingerafdruk gevraagd, zodat alleen jij het kunt resetten.",
 "Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.": "Je vingerafdruk, gecontroleerd door de vingerafdrukdienst van de telefoon (fprintd). De pincode blijft nodig na een herstart en om de 72 uur.",
 "Your key": "Je sleutel",
 "Your key is locked: enter its passphrase to sign": "Je sleutel is vergrendeld: vul de wachtwoordzin in om te ondertekenen",
@@ -672,7 +672,6 @@
 "Delete everything": "Alles wissen",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Niet alles kon gewist worden, dus blijft de app-vergrendeling aan. Probeer opnieuw.",
 "Touch the fingerprint sensor": "Leg je vinger op de vingerafdruksensor",
-"No matching fingerprint. Nothing was deleted.": "Geen passende vingerafdruk. Er is niets verwijderd.",
 " and ": " en ",
 " or ": " of ",
 "Add a rule": "Regel toevoegen",
@@ -825,5 +824,8 @@
 "It goes to the Trash folder, or is deleted for good if it's already there.": "Het gaat naar de prullenbak, of wordt definitief verwijderd als het daar al in ligt.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Een verwijderd of verplaatst bericht staat weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} verwijderde of verplaatste berichten staan weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
-"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan."
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan.",
+"You'll confirm with your phone's password first.": "Je bevestigt eerst met het wachtwoord van je telefoon.",
+"Confirm with your phone's password": "Bevestig met het wachtwoord van je telefoon",
+"Couldn't confirm it's you. Nothing was deleted.": "Kon niet bevestigen dat jij het bent. Er is niets verwijderd."
 }

@@ -1,4 +1,6 @@
 {
+ "Archive folder": "Archives",
+ "MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl n'a ni statistiques ni pistage. Il se connecte uniquement à vos propres serveurs de messagerie, à d'autres sites web quand les images d'un message sont chargées, et au domaine de messagerie d'un contact quand vous cherchez sa clé. Si le push via ntfy est activé, l'app se connecte aussi au serveur ntfy que vous avez choisi.",
  "Can't sign in to {a0}": "Connexion à {a0} impossible",
  "The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "Le serveur de messagerie a refusé le mot de passe, les nouveaux e-mails ne sont donc plus annoncés. Ouvrez MailCtrl pour le saisir à nouveau.",
  "Touch the fingerprint sensor": "Touchez le capteur d'empreintes",
@@ -27,7 +29,6 @@
  "Theme": "Thème",
  "Waiting for ntfy…": "En attente de ntfy…",
  "With ntfy, whatever watches your mail (for example goimapnotify on your server) posts to MailCtrl's push address the moment mail arrives; MailCtrl then checks and notifies you. The README shows how.": "Avec ntfy, ce qui surveille votre courrier (par exemple goimapnotify sur votre serveur) envoie un message à l'adresse push de MailCtrl dès qu'un e-mail arrive ; MailCtrl vérifie alors et vous prévient. Le README explique comment.",
- "Your fingerprint is asked for first, so only you can reset it.": "Votre empreinte est demandée d'abord, pour que vous seul puissiez le réinitialiser.",
  "Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.": "Votre empreinte, vérifiée par le service d'empreintes du téléphone (fprintd). Le code PIN reste nécessaire après un redémarrage et toutes les 72 heures.",
  "Your password is kept encrypted in your keyring and only ever sent to your own mail servers.": "Votre mot de passe est conservé chiffré dans votre trousseau et n'est envoyé qu'à vos propres serveurs de mail.",
  "Your secret keys stay on this phone, encrypted and protected by their passphrase. Only public keys can be shared.": "Vos clés secrètes restent sur ce téléphone, chiffrées et protégées par leur phrase secrète. Seules les clés publiques peuvent être partagées.",
@@ -120,5 +121,10 @@
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Un message supprimé ou déplacé est de retour dans sa liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} messages supprimés ou déplacés sont de retour dans leur liste : votre serveur de messagerie répond toujours de façon incomplète, l'opération n'a donc pas pu se faire.",
  "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte.",
-"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Il n’est pas certain que le nouveau code PIN soit enregistré. Saisissez-le à nouveau. En attendant, l’un ou l’autre code peut ouvrir l’app."
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Il n’est pas certain que le nouveau code PIN soit enregistré. Saisissez-le à nouveau. En attendant, l’un ou l’autre code peut ouvrir l’app.",
+ "You'll confirm with your phone's password first.": "Vous confirmerez d'abord avec le mot de passe de votre téléphone.",
+ "Confirm with your phone's password": "Confirmez avec le mot de passe de votre téléphone",
+ "Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé.",
+"{n} selected": "Sélection : {n}",
+"{n} unread": "Non lus : {n}"
 }

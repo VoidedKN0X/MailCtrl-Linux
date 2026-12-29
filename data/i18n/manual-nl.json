@@ -1,4 +1,6 @@
 {
+ "Archive folder": "Archief",
+ "MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl heeft geen analytics of tracking. Het maakt alleen verbinding met je eigen mailservers, met andere websites wanneer de afbeeldingen van een bericht geladen worden, en met het maildomein van een contact wanneer je diens sleutel opzoekt. Staat push via ntfy aan, dan maakt de app ook verbinding met de ntfy-server die je koos.",
  "Can't sign in to {a0}": "Kan niet inloggen bij {a0}",
  "The mail server refused the password, so new mail isn't announced. Open MailCtrl to type it again.": "De mailserver heeft het wachtwoord geweigerd, dus nieuwe mail wordt niet gemeld. Open MailCtrl om het opnieuw te typen.",
  "Touch the fingerprint sensor": "Raak de vingerafdruksensor aan",
@@ -27,7 +29,6 @@
  "Theme": "Thema",
  "Waiting for ntfy…": "Wachten op ntfy…",
  "With ntfy, whatever watches your mail (for example goimapnotify on your server) posts to MailCtrl's push address the moment mail arrives; MailCtrl then checks and notifies you. The README shows how.": "Met ntfy stuurt wat je mail in het oog houdt (bijvoorbeeld goimapnotify op je server) een bericht naar het pushadres van MailCtrl zodra er mail aankomt; MailCtrl controleert dan en verwittigt je. In de README staat hoe.",
- "Your fingerprint is asked for first, so only you can reset it.": "Eerst wordt je vingerafdruk gevraagd, zodat alleen jij het kunt resetten.",
  "Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.": "Je vingerafdruk, gecontroleerd door de vingerafdrukdienst van de telefoon (fprintd). De pincode blijft nodig na een herstart en om de 72 uur.",
  "Your password is kept encrypted in your keyring and only ever sent to your own mail servers.": "Je wachtwoord wordt versleuteld bewaard in je sleutelbos en wordt alleen naar je eigen mailservers gestuurd.",
  "Your secret keys stay on this phone, encrypted and protected by their passphrase. Only public keys can be shared.": "Je geheime sleutels blijven op deze telefoon, versleuteld en beschermd door hun wachtwoordzin. Alleen publieke sleutels kunnen gedeeld worden.",
@@ -120,5 +121,8 @@
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Een verwijderd of verplaatst bericht staat weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} verwijderde of verplaatste berichten staan weer in de lijst: je mailserver blijft onvolledig antwoorden, dus het is niet gelukt.",
  "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan.",
-"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Het is niet duidelijk of de nieuwe pincode bewaard is. Voer ze opnieuw in. Tot dat lukt, kan elk van beide pincodes de app openen."
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Het is niet duidelijk of de nieuwe pincode bewaard is. Voer ze opnieuw in. Tot dat lukt, kan elk van beide pincodes de app openen.",
+ "You'll confirm with your phone's password first.": "Je bevestigt eerst met het wachtwoord van je telefoon.",
+ "Confirm with your phone's password": "Bevestig met het wachtwoord van je telefoon",
+ "Couldn't confirm it's you. Nothing was deleted.": "Kon niet bevestigen dat jij het bent. Er is niets verwijderd."
 }

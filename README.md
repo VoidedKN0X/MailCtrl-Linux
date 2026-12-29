@@ -77,8 +77,8 @@ Everything MailCtrl for Android does, on a Linux phone:
 - **App lock** with its own PIN (600,000 rounds of PBKDF2), fingerprint unlock through fprintd, a
   wait after wrong PINs that survives restarts, **Lock again** after 0 to 60 minutes away or only
   at restart, drafts encrypted with the PIN while locked, passwords sealed with it too while
-  notifications are off, and **Forgot PIN?** (deletes everything MailCtrl keeps on the phone, then
-  turns the lock off; your mail on the server stays)
+  notifications are off, and **Forgot PIN?** (asks for your phone's password, deletes everything
+  MailCtrl keeps on the phone, then turns the lock off; your mail on the server stays)
 - The **Ctrl Tonal** look of MailCtrl for Android: every screen built from deep tones of one
   colour family (soft light ones in light mode), worked out from the phone's accent colour with
   **Colour from wallpaper** (on by default) or from MailCtrl's own indigo; cards and settings groups
@@ -193,9 +193,7 @@ mail" foreground-service notification (not needed: MailCtrl just keeps running i
 background), **Share to MailCtrl** from other apps' share sheets (Phosh has none: open a file with
 MailCtrl or attach it in the composer, and attachments are opened with "Open with" instead of
 shared), hiding notification text on the lock screen (Phosh's own setting), keeping other windows
-from drawing over the PIN pad (Wayland doesn't allow that anyway), confirming "Forgot PIN?" with
-the phone's screen lock (no such prompt for apps; MailCtrl asks for your fingerprint when fprintd
-has one), and the Android Keystore (passwords and the data key live in the keyring,
+from drawing over the PIN pad (Wayland doesn't allow that anyway), and the Android Keystore (passwords and the data key live in the keyring,
 gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps its text, links,
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
 side by side. The app icon is the Android one on its own tile (Phosh has no themed,

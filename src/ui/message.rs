@@ -314,7 +314,19 @@ fn sender_row(h: &MessageHeader, on_toggle: Option<Rc<dyn Fn()>>) -> gtk::Widget
     col.append(&gtk::Label::builder().label(&name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["heading"]).build());
     col.append(&gtk::Label::builder().label(from.as_ref().map(|a| a.email.clone()).unwrap_or_default()).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["data"]).build());
     row.append(&col);
-    row.append(&gtk::Label::builder().label(fmt::full_time(h.date)).css_classes(["caption", "inactive"]).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(14).justify(gtk::Justification::Right).build());
+    let date = || gtk::Label::builder().label(fmt::full_time(h.date)).css_classes(["caption", "inactive"]).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar);
+    let beside = date().max_width_chars(14).justify(gtk::Justification::Right).build();
+    row.append(&beside);
+    // In large text the date stands under the sender, whose name and address would be cut beside it.
+    let under = date().xalign(0.0).visible(false).build();
+    col.append(&under);
+    crate::ui::fit::when_sized(&row, move |_, width| {
+        beside.set_visible(true); // (measured as 0 while hidden)
+        // (110: the picture, the gaps and the page's margins.)
+        let small = (width - 110 - beside.measure(gtk::Orientation::Horizontal, -1).1) * 5 < width * 2;
+        beside.set_visible(!small);
+        under.set_visible(small);
+    });
     match on_toggle {
         Some(f) => {
             let b = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
@@ -727,6 +739,15 @@ fn show(st: &Rc<State>) {
         buttons.append(&mk(t("Reply all"), "mail-reply-all-symbolic", "all"));
     }
     buttons.append(&mk(t("Forward"), "mail-forward-symbolic", "fwd"));
+    // (Below each other, their words whole, where they don't fit side by side: large text.)
+    let mut b = buttons.first_child();
+    while let Some(x) = b {
+        if let Some(c) = x.downcast_ref::<gtk::Button>().and_then(|b| b.child()).and_downcast::<adw::ButtonContent>() {
+            c.set_can_shrink(false);
+        }
+        b = x.next_sibling();
+    }
+    crate::ui::fit::row(&buttons);
     c.append(&buttons);
 }
 

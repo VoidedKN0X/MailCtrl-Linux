@@ -26,10 +26,6 @@ struct Pad {
     finger: gtk::Button,
     keys: RefCell<Vec<gtk::Button>>,
     bottom: gtk::Box,
-    /// The reader is being asked to unlock.
-    asking: Cell<bool>,
-    /// ...and its answer is for "Forgot PIN?".
-    forgetting: Cell<bool>,
 }
 
 impl Pad {
@@ -105,7 +101,7 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
     let ok = gtk::Button::builder().label(t("OK")).css_classes(["pin-key", "suggested-action"]).build();
     let finger = gtk::Button::builder().icon_name("auth-fingerprint-symbolic").css_classes(["pin-key"]).tooltip_text(t("Use fingerprint")).build();
     finger.set_widget_name(if fingerprint.is_some() { "on" } else { "" });
-    let p = Rc::new(Pad { root, message, room, dots, pin: RefCell::new(String::new()), ok: ok.clone(), finger: finger.clone(), keys: RefCell::new(vec![]), bottom: vbox(0), asking: Cell::new(false), forgetting: Cell::new(false) });
+    let p = Rc::new(Pad { root, message, room, dots, pin: RefCell::new(String::new()), ok: ok.clone(), finger: finger.clone(), keys: RefCell::new(vec![]), bottom: vbox(0) });
     for (i, d) in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].iter().enumerate() {
         let (r, c) = ((i / 3) as i32, (i % 3) as i32);
         if d.is_empty() {
@@ -152,19 +148,32 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
     }
     // A hardware keyboard works too.
     let keys = gtk::EventControllerKey::new();
+    // (Before the button that has the focus: Enter typed that digit instead of giving the PIN.)
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let (p2, s) = (p.clone(), on_submit);
     keys.connect_key_pressed(move |_, key, _, _| {
+        // (Off while a PIN is checked and after too many tries, as the buttons are.)
+        let on = p2.ok.is_sensitive();
         if let Some(c) = key.to_unicode().filter(|c| c.is_ascii_digit()) {
-            if p2.pin.borrow().len() < PIN_MAX {
+            if on && p2.pin.borrow().len() < PIN_MAX {
                 p2.pin.borrow_mut().push(c);
                 p2.show_pin();
+                // (After "Forgot PIN?" and Cancel that button has the focus: Enter is for the PIN again.)
+                if p2.bottom.focus_child().is_some() {
+                    p2.root.grab_focus();
+                }
             }
         } else if key == gtk::gdk::Key::BackSpace {
-            p2.pin.borrow_mut().pop();
-            p2.show_pin();
+            if on {
+                p2.pin.borrow_mut().pop();
+                p2.show_pin();
+            }
         } else if key == gtk::gdk::Key::Return || key == gtk::gdk::Key::KP_Enter {
+            if p2.finger.has_focus() || p2.bottom.focus_child().is_some() {
+                return glib::Propagation::Proceed;
+            }
             let pin = p2.pin.borrow().clone();
-            if pin.len() >= PIN_MIN {
+            if on && pin.len() >= PIN_MIN {
                 s(pin);
             }
         } else {
@@ -174,8 +183,34 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
     });
     p.root.add_controller(keys);
     p.root.set_focusable(true);
+    keep_keys(&p.root);
     p.show_pin();
     p
+}
+
+/// A hardware keyboard goes on typing here when nothing has the focus any more: a button that can't be pressed for a while
+/// loses it, and the pages that open under the lock take it away.
+fn keep_keys(root: &gtk::Box) {
+    let watched: Rc<Cell<Option<(gtk::Window, glib::SignalHandlerId)>>> = Rc::default();
+    let w2 = watched.clone();
+    root.connect_map(move |root| {
+        let Some(win) = root.root().and_downcast::<gtk::Window>() else { return };
+        let root = root.downgrade();
+        let id = win.connect_focus_widget_notify(move |_| {
+            let root = root.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(root) = root.upgrade().filter(|r| r.is_mapped() && r.root().is_some_and(|w| w.focus().is_none())) {
+                    root.grab_focus();
+                }
+            });
+        });
+        w2.set(Some((win, id)));
+    });
+    root.connect_unmap(move |_| {
+        if let Some((win, id)) = watched.take() {
+            win.disconnect(id);
+        }
+    });
 }
 
 fn lockout_ticker(p: &Rc<Pad>) {
@@ -374,22 +409,17 @@ pub fn lock_screen(win: &Window) {
             fingers: Box::new(|| lock::fingers().filter(|_| crate::data::prefs::load().app_lock_fingerprint && !lock::pin_required() && lock::lockout_remaining() == 0)),
             asking: Box::new(move |on| {
                 let Some(p) = p2.upgrade() else { return };
-                p.asking.set(on);
                 if on {
-                    // (A new question is never the one of "Forgot PIN?".)
-                    p.forgetting.set(false);
                     p.set_message(t("Use fingerprint"), false);
                 }
             }),
             answer: Box::new(move |a| {
                 let Some(p) = p3.upgrade() else { return };
-                let forgetting = p.forgetting.replace(false);
                 match a {
                     Answer::Changed => {
                         rt::spawn_local(async { rt::run(lock::disable_fingerprint()).await });
                         p.set_message(t("A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again."), true);
                     }
-                    a if forgetting => forget_after(&p, a),
                     Answer::Match => {
                         let (at, done, w) = (lock::locks(), done.clone(), w.clone());
                         rt::spawn_local(async move {
@@ -435,49 +465,42 @@ pub async fn turn_on_fingerprint(win: &Window, at: u32) -> bool {
     still() && rt::run(lock::enable_fingerprint(fingers)).await
 }
 
-/// What the finger that "Forgot PIN?" asked for says.
-fn forget_after(p: &Pad, a: Answer) {
-    if a == Answer::Match {
-        crate::data::reset::start();
-        p.set_message(t("Something went wrong"), true);
-    } else {
-        p.set_message(t("No matching fingerprint. Nothing was deleted."), true);
+/// "Forgot PIN?" erases only for the phone's owner: asks for the phone's own password (its polkit prompt). False: nothing
+/// may be erased. It was refused or closed, the phone can't ask, or the app was unlocked meanwhile.
+async fn owner_agrees(win: &Window, pad: &Pad) -> bool {
+    pad.set_enabled(false);
+    pad.set_message(t("Confirm with your phone's password"), false);
+    let at = lock::locks();
+    let yes = crate::data::guard::phone_password().await;
+    pad.set_enabled(lock::lockout_remaining() == 0);
+    // (A finger or the PIN may have opened it while the prompt was there; locked again, it asks anew.)
+    if !crate::ui::cover::shown(win.widget()) || lock::locks() != at || !pad.root.is_mapped() {
+        return false;
     }
+    if !yes {
+        pad.set_message(t("Couldn't confirm it's you. Nothing was deleted."), true);
+    }
+    yes
 }
 
 /// "Forgot PIN?": the PIN can't be recovered, so everything MailCtrl keeps on the phone is deleted before
-/// the lock goes off ([crate::data::reset]). Asked twice, and confirmed with your fingerprint when the
-/// phone has one set up.
+/// the lock goes off ([crate::data::reset]). Asked twice, and confirmed with the phone's own password.
 fn forgot(win: &Window, pad: &Rc<Pad>) {
     let (w, pad) = (win.clone(), pad.clone());
-    rt::spawn_local(async move {
-        let has_finger = lock::fingerprint_available().await;
-        let body = format!("{}{}", t("The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched."), if has_finger { format!("\n\n{}", t("Your fingerprint is asked for first, so only you can reset it.")) } else { String::new() });
-        let w2 = w.clone();
-        own(|| confirm(w.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
-            let pad = pad.clone();
-            own(|| confirm(w2.widget(), t("Delete everything in MailCtrl?"), t("Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more."), t("Delete everything"), true, move || {
-                let pad = pad.clone();
-                rt::spawn_local(async move {
-                    if has_finger {
-                        // The keys stay usable: the right PIN is still the better way out.
-                        pad.set_message(t("Touch the fingerprint sensor"), false);
-                        // The reader is being asked to unlock: that finger is the answer to this now.
-                        if pad.asking.get() {
-                            pad.forgetting.set(true);
-                            return;
-                        }
-                        let (page, at) = (pad.root.downgrade(), lock::locks());
-                        let still = move || lock::locks() == at && page.upgrade().is_some_and(|p| p.is_mapped() && p.root().and_downcast::<gtk::Window>().is_some_and(|w| w.is_active()));
-                        let a = fprint::ask(None, still).await;
-                        return forget_after(&pad, a);
-                    }
-                    crate::data::reset::start();
-                    pad.set_message(t("Something went wrong"), true);
-                });
-            }));
+    let body = format!("{} {}", t("The PIN can't be recovered. MailCtrl will delete everything it keeps on this phone: your accounts and their passwords, copies of messages, drafts, messages waiting to be sent, OpenPGP and S/MIME keys, and its settings. Then the app lock goes off. Mail on your servers isn't touched."), t("You'll confirm with your phone's password first."));
+    own(|| confirm(win.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
+        let (w2, pad) = (w.clone(), pad.clone());
+        own(|| confirm(w.widget(), t("Delete everything in MailCtrl?"), t("Messages waiting to be sent won't be sent. Without a copy of your OpenPGP and S/MIME keys, mail encrypted to them can't be read any more."), t("Delete everything"), true, move || {
+            let (w, pad) = (w2.clone(), pad.clone());
+            rt::spawn_local(async move {
+                if !owner_agrees(&w, &pad).await {
+                    return;
+                }
+                crate::data::reset::start();
+                pad.set_message(t("Something went wrong"), true);
+            });
         }));
-    });
+    }));
 }
 
 /// Whether this page is the one that shows (and wasn't left with the back button).

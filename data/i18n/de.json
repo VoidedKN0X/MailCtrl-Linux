@@ -1,4 +1,5 @@
 {
+"Archive folder": "Archiv",
 "It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Es ist nicht klar, ob die neue PIN gespeichert wurde. Gib sie noch einmal ein. Bis das klappt, kann jede der beiden PINs die App öffnen.",
 "This couldn't be saved. Is this phone's storage full?": "Das konnte nicht gespeichert werden. Ist der Speicher dieses Telefons voll?",
 "Today": "Heute",
@@ -243,7 +244,7 @@
 "MailCtrl can't encrypt to this person with S/MIME any more until it has their certificate again.": "MailCtrl kann für diese Person nicht mehr mit S/MIME verschlüsseln, bis es ihr Zertifikat wieder hat.",
 "MailCtrl checks your inboxes itself, now and then, and tells you about new mail. Nothing goes through Google or any other push service.": "MailCtrl ruft deine Posteingänge selbst ab und zu ab und meldet neue E-Mails. Nichts läuft über Google oder einen anderen Push-Dienst.",
 "MailCtrl forgets this account, its password, its drafts and its message list. Your mail stays on the server.": "MailCtrl vergisst dieses Konto, sein Passwort, seine Entwürfe und seine Nachrichtenliste. Deine E-Mails bleiben auf dem Server.",
-"MailCtrl has no analytics or tracking. It only connects to your own mail servers.": "MailCtrl hat keine Analysen und kein Tracking. Die App verbindet sich nur mit deinen eigenen Mailservern.",
+"MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl hat keine Analysen und kein Tracking. Die App verbindet sich nur mit deinen eigenen Mailservern, mit anderen Websites, wenn die Bilder einer Nachricht geladen werden, und mit der Mail-Domain eines Kontakts, wenn du dessen Schlüssel suchst. Ist Push über ntfy an, verbindet sich die App auch mit dem ntfy-Server, den du gewählt hast.",
 "MailCtrl is free and open source. Sponsor development on GitHub": "MailCtrl ist kostenlos und Open Source. Unterstütze die Entwicklung auf GitHub",
 "MailCtrl is locked. Unlock it to check this account.": "MailCtrl ist gesperrt. Entsperre es, um dieses Konto abzurufen.",
 "MailCtrl keeps a connection to each inbox open, and the mail server says so the moment mail arrives (IMAP IDLE). No ntfy needed. It uses more battery than the scheduled check.": "MailCtrl hält eine Verbindung zu jedem Posteingang offen, und der Mailserver meldet sich, sobald Mail ankommt (IMAP IDLE). Kein ntfy nötig. Es braucht mehr Akku als die geplante Prüfung.",
@@ -587,7 +588,6 @@
 "Your certificate and your contacts' certificates": "Dein Zertifikat und die deiner Kontakte",
 "Your certificate with its private key, from your certificate provider as a .p12 or .pfx file. It's kept encrypted on the phone without the file's password, so signing and decrypting don't ask for it.": "Dein Zertifikat mit privatem Schlüssel, von deinem Zertifikatsanbieter als .p12- oder .pfx-Datei. Es wird ohne das Passwort der Datei verschlüsselt auf dem Telefon gespeichert, daher fragen Signieren und Entschlüsseln nicht danach.",
 "Your certificates": "Deine Zertifikate",
-"Your fingerprint is asked for first, so only you can reset it.": "Zuerst wird dein Fingerabdruck abgefragt, damit nur du sie zurücksetzen kannst.",
 "Your fingerprint, checked by the phone's fingerprint service (fprintd). The PIN is still needed after a restart and every 72 hours.": "Dein Fingerabdruck, geprüft vom Fingerabdruckdienst des Handys (fprintd). Die PIN ist nach einem Neustart und alle 72 Stunden trotzdem nötig.",
 "Your key": "Dein Schlüssel",
 "Your key is locked: enter its passphrase to sign": "Dein Schlüssel ist gesperrt: Gib seine Passphrase ein, um zu signieren",
@@ -672,7 +672,6 @@
 "Delete everything": "Alles löschen",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Es konnte nicht alles gelöscht werden, daher bleibt die App-Sperre an. Versuche es noch einmal.",
 "Touch the fingerprint sensor": "Lege den Finger auf den Fingerabdrucksensor",
-"No matching fingerprint. Nothing was deleted.": "Kein passender Fingerabdruck. Es wurde nichts gelöscht.",
 " and ": " und ",
 " or ": " oder ",
 "Add a rule": "Regel hinzufügen",
@@ -825,5 +824,8 @@
 "It goes to the Trash folder, or is deleted for good if it's already there.": "Sie kommt in den Papierkorb oder wird endgültig gelöscht, wenn sie schon dort ist.",
 "A message you deleted or moved is back in its list: your mail server keeps answering incompletely, so it couldn't be done.": "Eine gelöschte oder verschobene Nachricht ist wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
 "{n} messages you deleted or moved are back in their list: your mail server keeps answering incompletely, so it couldn't be done.": "{n} gelöschte oder verschobene Nachrichten sind wieder in ihrer Liste: Dein Mailserver antwortet immer wieder unvollständig, daher hat es nicht geklappt.",
-"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und schalte das Entsperren per Fingerabdruck dann wieder ein."
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und schalte das Entsperren per Fingerabdruck dann wieder ein.",
+"You'll confirm with your phone's password first.": "Du bestätigst zuerst mit dem Passwort deines Smartphones.",
+"Confirm with your phone's password": "Bestätige mit dem Passwort deines Smartphones",
+"Couldn't confirm it's you. Nothing was deleted.": "Konnte nicht bestätigen, dass du es bist. Es wurde nichts gelöscht."
 }

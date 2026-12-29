@@ -165,10 +165,12 @@ pub fn page(win: &Window) -> adw::NavigationPage {
             col.append(&s);
             let b = label(&t("Google-free · Telemetry-free · ARM64").to_uppercase(), &["footer-badges"]);
             b.set_halign(gtk::Align::Center);
+            b.set_justify(gtk::Justification::Center);
             b.set_margin_top(16);
             col.append(&b);
             let v = label(&f("MailCtrl {version} · VKNXWorks", &[("version", &env!("CARGO_PKG_VERSION"))]).to_uppercase(), &["data"]);
             v.set_halign(gtk::Align::Center);
+            v.set_justify(gtk::Justification::Center);
             col.append(&v);
         }
     };
