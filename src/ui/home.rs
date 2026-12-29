@@ -84,6 +84,8 @@ fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static
 
 pub fn page(win: &Window) -> adw::NavigationPage {
     let stack = adw::ViewStack::new();
+    // (Each tab as high as it needs to be, not as the highest of them.)
+    stack.set_vhomogeneous(false);
     let tabs: [(&'static str, &'static str, &'static str); 3] = [
         ("inbox", t("Inbox"), "mailctrl-inbox-symbolic"),
         ("folders", t("Folders"), "mailctrl-folders-symbolic"),
@@ -97,6 +99,7 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         hb.pack_end(&profile_button(win));
         let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         title_row.add_css_class("tab-head");
+        crate::ui::room::only_with(win.widget(), &title_row);
         let head = TabHead { hb: hb.clone(), title_row: title_row.clone() };
         let content: gtk::Widget = match name {
             "inbox" => crate::ui::inbox::tab(win, &head),
@@ -130,6 +133,7 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&stack));
     overlay.add_overlay(&holder);
+    crate::ui::room::bar(win.widget(), &holder);
     win.hooks().selecting = Some(Rc::new(move |on| holder.set_visible(!on)));
     // MAILCTRL_TEST_FRAMES=12 (test instances): after 12 s, scrolls the visible tab for 4 s and prints
     // the frame times (with or without blur: CTRL_BLUR=0).

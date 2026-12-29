@@ -438,7 +438,7 @@ pub fn follows_width(view: &gtk::TextView) {
     let (width, view) = (std::cell::Cell::new(0.0), view.downgrade());
     a.connect_page_size_notify(move |a| {
         let before = width.replace(a.page_size());
-        if let (Some(v), true) = (view.upgrade(), before > 0.0 && before != a.page_size()) {
+        if let (Some(v), true) = (view.upgrade(), before != a.page_size()) {
             // (After this layout.)
             v.add_tick_callback(|v, _| {
                 v.queue_resize();

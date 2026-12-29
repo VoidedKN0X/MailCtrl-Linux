@@ -31,15 +31,17 @@ pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, sender, recipient or text")).margin_start(20).margin_end(20).margin_top(4).build();
     entry.update_property(&[gtk::accessible::Property::Label(t("Subject, sender, recipient or text"))]);
     col.append(&entry);
+    // (In the list, so that they scroll with it: on its side in large text they left no room for what was found.)
+    let head = vbox(8);
     let chips_box = vbox(6);
     chips_box.set_margin_start(20);
     chips_box.set_margin_end(20);
-    col.append(&chips_box);
+    head.append(&chips_box);
     // Why the list holds only what's on the phone.
     let note = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).margin_start(22).margin_end(22).visible(false).css_classes(["dim-label", "caption"]).build();
-    col.append(&note);
+    head.append(&note);
     let empty = adw::StatusPage::builder().icon_name("mailctrl-search-symbolic").title(t("Search your mail")).description(t("What's on this phone shows at once, without a connection too. Then your mail server looks through everything.")).build();
-    let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: false, threaded: false, hide_snoozed: false }, None, &empty);
+    let list = MessageList::new(win, ListConfig { account_names: false, show_recipients: false, threaded: false, hide_snoozed: false }, Some(head.upcast_ref()), &empty);
     list.has_more.set(false);
     {
         let w = win.clone();

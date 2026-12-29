@@ -94,6 +94,12 @@ impl MessageList {
         let closed = crate::ui::widgets::empty("system-lock-screen-symbolic", t("Your list can't be opened right now"), t("This phone's keyring isn't answering. Your mail is still there, and MailCtrl keeps trying."));
         closed.set_visible(false);
         empty_holder.append(&closed);
+        // (As tall as their text, the list scrolls: by themselves they shrink to a piece of their icon in a low window.)
+        for page in [empty.upcast_ref::<gtk::Widget>(), closed.upcast_ref()] {
+            if let Some(inner) = page.first_child().and_downcast::<gtk::ScrolledWindow>() {
+                inner.set_vscrollbar_policy(gtk::PolicyType::Never);
+            }
+        }
         empty_holder.set_visible(false);
         empty_holder.set_vexpand(true);
         let spinner_bottom = adw::Spinner::builder().width_request(22).height_request(22).halign(gtk::Align::Center).margin_top(16).margin_bottom(16).visible(false).build();
