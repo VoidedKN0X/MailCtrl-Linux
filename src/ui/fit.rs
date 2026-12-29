@@ -14,10 +14,11 @@ fn room_for(w: &impl IsA<gtk::Widget>) -> i32 {
     if screen > 0 { root.width().min(screen) } else { root.width() }
 }
 
-/// Runs `f` with that width each time `w` comes on screen.
-fn when_sized<W: IsA<gtk::Widget>>(w: &W, f: impl Fn(&W, i32) + 'static) {
-    let f = Rc::new(f);
-    w.connect_map(move |w| {
+/// Runs `f` with that width each time `w` comes on screen, and when the window gets another width meanwhile (the phone was
+/// turned: what came on screen on its side is too wide upright).
+pub fn when_sized<W: IsA<gtk::Widget>>(w: &W, f: impl Fn(&W, i32) + 'static) {
+    let f: Rc<dyn Fn(&W, i32)> = Rc::new(f);
+    fn look<W: IsA<gtk::Widget>>(w: &W, f: &Rc<dyn Fn(&W, i32)>) {
         let f = f.clone();
         w.add_tick_callback(move |w, _| match room_for(w) {
             0 => glib::ControlFlow::Continue,
@@ -26,6 +27,26 @@ fn when_sized<W: IsA<gtk::Widget>>(w: &W, f: impl Fn(&W, i32) + 'static) {
                 glib::ControlFlow::Break
             }
         });
+    }
+    let watched: Rc<std::cell::RefCell<Option<(gtk::gdk::Surface, glib::SignalHandlerId)>>> = Rc::default();
+    let on = watched.clone();
+    w.connect_map(move |w| {
+        look(w, &f);
+        let Some(s) = w.root().and_then(|r| r.surface()) else { return };
+        let (w, f) = (w.downgrade(), f.clone());
+        let id = s.connect_width_notify(move |_| {
+            if let Some(w) = w.upgrade() {
+                look(&w, &f);
+            }
+        });
+        if let Some((s, id)) = on.replace(Some((s, id))) {
+            s.disconnect(id);
+        }
+    });
+    w.connect_unmap(move |_| {
+        if let Some((s, id)) = watched.take() {
+            s.disconnect(id);
+        }
     });
 }
 

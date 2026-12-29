@@ -20,13 +20,11 @@ pub fn watch(win: &adw::ApplicationWindow, nav: &adw::NavigationView) {
         s.set_gtk_label_select_on_focus(false);
     }
     let w = win.downgrade();
+    // (At once, not from an idle: on a busy phone that came after the page had given its own search field the cursor.)
     nav.connect_pushed(move |_| {
-        let w = w.clone();
-        glib::idle_add_local_once(move || {
-            if let Some(w) = w.upgrade() {
-                gtk::prelude::GtkWindowExt::set_focus(&w, gtk::Widget::NONE);
-            }
-        });
+        if let Some(w) = w.upgrade() {
+            gtk::prelude::GtkWindowExt::set_focus(&w, gtk::Widget::NONE);
+        }
     });
     let last: std::rc::Rc<glib::WeakRef<adw::Dialog>> = Default::default();
     win.connect_visible_dialog_notify(move |w| {

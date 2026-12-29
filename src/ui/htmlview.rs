@@ -230,7 +230,7 @@ type Places = Vec<(glib::WeakRef<gtk::Picture>, Option<u32>, Option<u32>)>;
 
 /// Decodes a picture (PNG, JPEG, GIF, WebP and what else the phone's loaders read) and shows it in all its places: one
 /// at a time in the whole app, not on the main thread, and not at all once the message is closed.
-async fn show(bytes: Vec<u8>, places: Places, max: i32) {
+async fn show(bytes: Vec<u8>, places: Places, wide: &Wide) {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
     if places.iter().all(|p| p.0.upgrade().is_none()) {
@@ -248,7 +248,7 @@ async fn show(bytes: Vec<u8>, places: Places, max: i32) {
     for (p, w, h) in places {
         if let Some(p) = p.upgrade() {
             p.set_paintable(Some(&tex));
-            size(&p, w.map_or(tw, |x| x as i32), h.map_or(th, |x| x as i32), max);
+            wide.size(&p, w.map_or(tw, |x| x as i32), h.map_or(th, |x| x as i32));
         }
     }
 }
@@ -284,21 +284,62 @@ fn smaller(t: gdk::Texture, (nw, nh): (u32, u32)) -> gdk::Texture {
     gdk::MemoryTexture::new(nw as i32, nh as i32, gdk::MemoryFormat::R8g8b8a8Premultiplied, &glib::Bytes::from_owned(out), nw * 4).upcast()
 }
 
-fn size(p: &gtk::Picture, iw: i32, ih: i32, max: i32) {
-    let iw = iw.max(1);
-    let ih = ih.max(1);
+/// How wide the pictures and lines of a message may be in a window this wide: a wider one would push the page off the
+/// screen. (The page's margins, 20 and 4 on either side, and the message's own.)
+fn widest(window: i32) -> i32 {
+    window.clamp(300, 680) - 48 - 28
+}
+
+/// The pictures and lines of one message, which follow when the phone is turned: a message opened on its side was wider than
+/// the screen upright.
+struct Wide {
+    max: Cell<i32>,
+    pictures: RefCell<Vec<(glib::WeakRef<gtk::Picture>, i32, i32)>>,
+    lines: RefCell<Vec<glib::WeakRef<gtk::Separator>>>,
+}
+
+impl Wide {
+    /// `p` shows a picture of this size, or less where there is no room for it.
+    fn size(&self, p: &gtk::Picture, iw: i32, ih: i32) {
+        let (iw, ih) = (iw.max(1), ih.max(1));
+        let mut all = self.pictures.borrow_mut();
+        all.retain(|(q, ..)| q.upgrade().is_some_and(|q| &q != p));
+        all.push((p.downgrade(), iw, ih));
+        fit(p, iw, ih, self.max.get());
+    }
+
+    fn turned(&self, max: i32) {
+        if self.max.replace(max) == max {
+            return;
+        }
+        for (p, iw, ih) in self.pictures.borrow().iter() {
+            if let Some(p) = p.upgrade() {
+                fit(&p, *iw, *ih, max);
+            }
+        }
+        for l in self.lines.borrow().iter().filter_map(|l| l.upgrade()) {
+            l.set_size_request(max, 1);
+        }
+    }
+}
+
+fn fit(p: &gtk::Picture, iw: i32, ih: i32, max: i32) {
     let wd = iw.min(max);
     let hd = (ih as f64 * wd as f64 / iw as f64).round() as i32;
     p.set_size_request(wd, hd.max(1));
 }
 
-/// Draws [doc] in a text view. [max_width]: the widest a picture may be.
-pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(String)>) -> gtk::Widget {
+/// Draws [doc] in a text view. [window]: how wide the window is now.
+pub fn render(doc: &Doc, opts: &RenderOpts, window: i32, on_link: Rc<dyn Fn(String)>) -> gtk::Widget {
     let (tv, links) = view(on_link);
     let buf = tv.buffer();
     let paper = if opts.dark { (0, 0, 0) } else { doc.background.unwrap_or((255, 255, 255)) };
     let mut tags = Tags { table: buf.tag_table(), cache: HashMap::new(), links, dark: opts.dark, paper, n: 0 };
-    let max = max_width - 28;
+    let wide = Rc::new(Wide { max: Cell::new(widest(window)), pictures: RefCell::default(), lines: RefCell::default() });
+    {
+        let wide = wide.clone();
+        crate::ui::fit::when_sized(&tv, move |_, window| wide.turned(widest(window)));
+    }
     let room = Rc::new(Room::default());
     // Pictures inside the message, each with all its places (the same one can stand there many times).
     let mut inside: Vec<(Option<&str>, &[u8], Option<(u32, u32)>, Places)> = vec![];
@@ -314,7 +355,8 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
                 let mut end = buf.end_iter();
                 let anchor = buf.create_child_anchor(&mut end);
                 let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
-                sep.set_size_request(max_width - 28, 1);
+                sep.set_size_request(wide.max.get(), 1);
+                wide.lines.borrow_mut().push(sep.downgrade());
                 sep.set_margin_top(6);
                 sep.set_margin_bottom(6);
                 tv.add_child_at_anchor(&sep, &anchor);
@@ -359,7 +401,7 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
                 let anchor = buf.create_child_anchor(&mut end);
                 let pic = gtk::Picture::builder().can_shrink(true).content_fit(gtk::ContentFit::Contain).build();
                 let (iw, ih) = known.unwrap_or((24, 24));
-                size(&pic, width.unwrap_or(iw) as i32, height.unwrap_or(ih) as i32, max);
+                wide.size(&pic, width.unwrap_or(iw) as i32, height.unwrap_or(ih) as i32);
                 if !alt.is_empty() {
                     pic.set_alternative_text(Some(alt));
                 }
@@ -386,20 +428,21 @@ pub fn render(doc: &Doc, opts: &RenderOpts, max_width: i32, on_link: Rc<dyn Fn(S
     }
     let inside: Vec<_> = inside.into_iter().filter(|i| !i.3.is_empty()).map(|(_, b, _, places)| (b.to_vec(), places)).collect();
     if !inside.is_empty() {
+        let wide = wide.clone();
         crate::rt::spawn_local(async move {
             for (bytes, places) in inside {
-                show(bytes, places, max).await;
+                show(bytes, places, &wide).await;
             }
         });
     }
     // Pictures from the internet, fetched now that they're allowed.
     for (place, pic, url, w, h) in pending_remote {
-        let room = room.clone();
+        let (room, wide) = (room.clone(), wide.clone());
         crate::rt::spawn_local(async move {
             let r = crate::rt::run(async move { crate::http::fetch("GET", &url, &[("Accept", "image/*")], b"", 8 * 1024 * 1024, 4).await }).await;
             let Ok(resp) = r else { return };
             if room.take(&resp.body).is_some() {
-                show(resp.body, vec![(pic, w, h)], max).await;
+                show(resp.body, vec![(pic, w, h)], &wide).await;
             } else if too_large(&resp.body) {
                 if let (Some(place), Some(pic)) = (place.upgrade(), pic.upgrade()) {
                     place.remove(&pic);

@@ -148,7 +148,9 @@ pub fn page(win: &Window, account: String, folder: String, uid: u32) -> adw::Nav
     }
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&h.hb);
-    tv.set_content(Some(&scrolled(&content)));
+    let page = scrolled(&content);
+    stays(&page);
+    tv.set_content(Some(&page));
     let page = adw::NavigationPage::builder().title(t("Message")).child(&tv).build();
     let buttons = [more_btn, delete_btn, archive_btn, flag_btn];
     load(&st, buttons);
@@ -272,6 +274,27 @@ fn crypt(st: &Rc<State>) {
             });
         }
     });
+}
+
+/// A tap on a message gives its text the focus, and GTK brings a text taller than the page into sight by its end. So the
+/// page follows the focus for a keyboard only, not for a finger or a mouse.
+fn stays(page: &gtk::ScrolledWindow) {
+    use gtk::gdk::EventType as E;
+    let Some(v) = page.child().and_downcast::<gtk::Viewport>() else { return };
+    let c = gtk::EventControllerLegacy::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+    c.connect_event(move |_, e| {
+        match e.event_type() {
+            E::TouchBegin | E::ButtonPress => v.set_scroll_to_focus(false),
+            // Once the tap has been dealt with.
+            E::TouchEnd | E::TouchCancel | E::ButtonRelease => {
+                let v = v.clone();
+                glib::idle_add_local_once(move || v.set_scroll_to_focus(true));
+            }
+            _ => {}
+        }
+        glib::Propagation::Proceed
+    });
+    page.add_controller(c);
 }
 
 fn subject_label(h: &MessageHeader) -> gtk::Label {
@@ -513,6 +536,8 @@ pub fn link_dialog(win: &Window, url: &str, account: Option<String>) {
             open_uri(w.widget(), &url);
         }
     });
+    // (Else the focus goes back to the message when this closes, and the page jumps to the message's top.)
+    gtk::prelude::GtkWindowExt::set_focus(win.widget(), gtk::Widget::NONE);
     d.present(Some(win.widget()));
 }
 
@@ -652,8 +677,7 @@ fn show(st: &Rc<State>) {
     let dark_mode = adw::StyleManager::default().is_dark();
     let p = prefs::load();
     let dark = p.dark_messages && !st.original_colours.get() && dark_mode;
-    // The page's margins (20 and 4 on either side): a wider picture would push the page off the screen.
-    let width = st.win.widget().width().clamp(300, 680) - 48;
+    let width = st.win.widget().width();
     // One part of the message: each page of it is a view of its own.
     let part = |text: Option<&str>, html: &[String], images: &std::collections::HashMap<String, (String, Vec<u8>)>, files: Vec<Attachment>| {
         for page in html {

@@ -157,6 +157,7 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
     signature.buffer().set_text(&e.signature);
     signature.set_size_request(-1, 80);
     crate::ui::widgets::follows_width(&signature);
+    crate::ui::widgets::follows_cursor(&signature);
     let identities_group = group(Some(t("Identities")), Some(t("Other addresses you send from with this account, such as an alias. Mail still goes out through this account's server, which must allow the address (Gmail: add it under \"Send mail as\" first; Proton: use an address of your Proton account).")));
     let unified = switch_row(t("Show in All inboxes"), Some(t("Its mail and unread count are part of All inboxes")), Some("mailctrl-all-inbox-symbolic"), e.unified, |_| {});
     let autocrypt = switch_row(t("Send my key (Autocrypt)"), Some(t("Adds your public key to every message you send, so people can write back encrypted")), Some("send-to-symbolic"), e.autocrypt && e.pgp_key.is_some(), |_| {});

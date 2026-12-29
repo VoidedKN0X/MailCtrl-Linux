@@ -313,6 +313,7 @@ fn picture_senders(win: &Window, settings_col: &gtk::Box) {
                 x.connect_clicked(move |_| {
                     lists::set_picture_sender(&s, false);
                     list2.remove(&r2);
+                    crate::ui::release::removed(&r2);
                 });
             }
         })

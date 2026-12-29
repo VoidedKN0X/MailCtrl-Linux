@@ -64,7 +64,7 @@ pub fn install(win: &adw::ApplicationWindow, content: &impl IsA<gtk::Widget>) {
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     outer.append(&app);
     outer.append(&lock);
-    win.set_content(Some(&outer));
+    win.set_content(Some(&crate::ui::room::whole(&outer)));
     let dialogs = win.dialogs();
     let c = Rc::new(Cover {
         win: win.downgrade(),

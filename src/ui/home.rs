@@ -128,7 +128,13 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     track_tab_list(&bar, &stack);
     bar.set_halign(gtk::Align::Center);
     bar.set_valign(gtk::Align::End);
-    let holder = gtk::Box::builder().halign(gtk::Align::Center).valign(gtk::Align::End).build();
+    // (Room around the bar, here and not in the CSS: a CSS margin lies inside the BlurBar, which would take the taps there.)
+    bar.set_margin_start(20);
+    bar.set_margin_end(20);
+    bar.set_margin_bottom(12);
+    let holder = crate::ui::through::vertical(0);
+    holder.set_halign(gtk::Align::Center);
+    holder.set_valign(gtk::Align::End);
     holder.append(&bar);
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&stack));

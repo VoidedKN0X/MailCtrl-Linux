@@ -306,18 +306,27 @@ impl MessageList {
                 (c, if same { old.remove(&key).map(|(_, r)| r) } else { None })
             })
             .collect();
-        for (_, r) in old.into_values() {
-            self.rows_box.remove(&r);
+        // A row with the focus that is taken out gives it to none, not to the first mail. With a keyboard the new one gets it back.
+        let held = RefCell::new(None);
+        let take_out = |c: &RowContent, r: &gtk::ListBoxRow| {
+            if r.has_focus() || r.focus_child().is_some() {
+                held.replace(self.win.widget().gets_focus_visible().then(|| c.thread[0].key()));
+                self.no_focus();
+            }
+            self.rows_box.remove(r);
+        };
+        for (c, r) in old.into_values() {
+            take_out(&c, &r);
             crate::ui::release::removed(&r);
         }
-        let drawn = kept
+        let drawn: Vec<(RowContent, gtk::ListBoxRow)> = kept
             .into_iter()
             .enumerate()
             .map(|(i, (c, r))| {
                 let r = match r {
                     Some(r) => {
                         if r.index() != i as i32 {
-                            self.rows_box.remove(&r);
+                            take_out(&c, &r);
                             self.rows_box.insert(&r, i as i32);
                         }
                         r
@@ -331,6 +340,9 @@ impl MessageList {
                 (c, r)
             })
             .collect();
+        if let Some((_, r)) = held.take().and_then(|k| drawn.iter().find(|(c, _)| c.thread[0].key() == k)) {
+            r.grab_focus();
+        }
         self.drawn.replace(drawn);
         self.fill();
     }
@@ -389,8 +401,20 @@ impl MessageList {
     }
 
     pub fn clear_selection(self: &Rc<Self>) {
+        // (The buttons of the selection go away. With the focus on one of them it went to the first mail, and the list with it.)
+        // (With a keyboard the first one that was selected gets it.)
+        let first = self.win.widget().gets_focus_visible().then(|| self.chosen().first().map(|h| h.key())).flatten();
+        self.no_focus();
         self.selection.borrow_mut().clear();
         self.rebuild();
+        let row = first.and_then(|k| self.drawn.borrow().iter().find(|(c, _)| c.thread[0].key() == k).map(|(_, r)| r.clone()));
+        if let Some(r) = row {
+            r.grab_focus();
+        }
+    }
+
+    fn no_focus(&self) {
+        gtk::prelude::GtkWindowExt::set_focus(self.win.widget(), gtk::Widget::NONE);
     }
 
     fn toggle(self: &Rc<Self>, key: &str) {
@@ -533,7 +557,14 @@ impl MessageList {
         let decided = Rc::new(Cell::new(0i8)); // 0 undecided, 1 horizontal, -1 vertical
         {
             let decided = decided.clone();
-            drag.connect_drag_begin(move |_, _, _| decided.set(0));
+            let win = self.win.clone();
+            drag.connect_drag_begin(move |g, x, _| {
+                decided.set(0);
+                // From the very edge of the screen a swipe stays "back", in a folder one can go back from.
+                if x < 24.0 && win.nav().navigation_stack().n_items() > 1 {
+                    g.set_state(gtk::EventSequenceState::Denied);
+                }
+            });
         }
         {
             let (front, back, decided) = (front.clone(), back.clone(), decided.clone());
