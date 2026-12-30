@@ -14,7 +14,7 @@ Checked on a PC with the phone's system and made-up data: the pages in German an
 
 ## v1.0.38 (2026-12-30)
 
-turning the app lock off could lose a draft that was saved at that very moment. It is now kept.
+**Fixed:** turning the app lock off could lose a draft that was saved at that very moment. It is now kept.
 
 **Faster:** with a keyring that is still locked, the window shows after about 2.6 seconds. Before, it took about 5.6.
 
@@ -26,7 +26,7 @@ Checked on a PC with the phone's system and made-up data: the keyring's password
 
 ## v1.0.37 (2026-12-30)
 
-a damaged picture in a message could keep the phone busy until MailCtrl was closed, and the pictures in every message opened after it stayed empty. MailCtrl now leaves such a picture out. For the same reason it doesn't show JPEG XL pictures or drawings (SVG) in messages; you can still open them as attachments with another app.
+**Fixed:** a damaged picture in a message could keep the phone busy until MailCtrl was closed, and the pictures in every message opened after it stayed empty. MailCtrl now leaves such a picture out. For the same reason it doesn't show JPEG XL pictures or drawings (SVG) in messages; you can still open them as attachments with another app.
 
 **Fixed:** a picture in a message that says only its width or only its height, as in many newsletters, had a large empty space above and below it. It now keeps its shape.
 
@@ -36,13 +36,13 @@ Checked on a PC with the phone's system and a made-up mail server: messages with
 
 ## v1.0.36 (2026-12-30)
 
-a folder with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.
+**Fixed:** a folder with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.
 
 Checked on a PC with the phone's system and a made-up mail server: folders with long names at normal and large text, with every button at the top tapped, with messages selected and with a folder renamed; "Forgot PIN?" refused and confirmed; 400 starts one after another, half of them with the app lock on and half on one processor core. On a Fairphone 6: updated over 1.0.35 with an app PIN, a folder with a long name at normal and large text, and "Forgot PIN?" refused and confirmed with a stand-in for the phone's question. Not tried: a real mail server, the phone's own password question with a real password, and a real finger on the screen.
 
 ## v1.0.35 (2026-12-30)
 
-"Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
+**Changed:** "Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
 
 **Fixed:** with a keyboard, Enter on the PIN page always gives the PIN. Before, it could press a number button instead.
 
@@ -64,15 +64,15 @@ Checked on a PC with the phone's system and a made-up mail server: "Forgot PIN?"
 
 ## v1.0.31 (2026-12-27)
 
-A password that your mail server refused is no longer sent again by itself, also not by the checks in the background: you are told once, and opening the app, pulling down to refresh or sending a message sends it once more. Before, it went out again at every check, and two connections at once could send it twice, which can block your address or account. "Try later" from the server doesn't count as a refusal. A damaged saved password is named as such. The day for "Send later" and "Snooze" is picked in a new calendar. When the app locks while you are changing your PIN and a finger opens it again, the current PIN is asked first once more; before, a new PIN could be set without it. When the app lock comes on while Settings checks your PIN, that page asks for it again after you unlock. Unlocking with your fingerprint: the app asks for your finger on every lock while it is in front, stops asking when you leave it, and tries once more when another program has the reader. When you leave Settings while it asks for your finger to turn this on, it stays off. Before, the reader could stay busy after you left, so that nothing else could use it (found by reading the code). After this update the app asks for your PIN once before your fingerprint opens it again, and a finger that is added to the phone later opens it only after your PIN and turning this on again. A picture in a message that has very many pixels no longer takes all of the memory, which could end the app: it isn't shown, and stays in the list of attachments. Drawings (SVG) in a message are treated the same way. Several large photos in a message are decoded one after another. The delete key of the PIN page has a name for screen readers. The dots of a long PIN fit on the screen with very large text too. Short messages at the bottom are no longer broken inside a word, and long ones stay inside their frame. With very large text, pages are no longer wider than the screen. Checked with a stand-in mail server on a Fairphone 6 and on a PC with the phone's system; the very large pictures only on the PC, and the fingerprint only with a stand-in reader, not with a real finger.
+**Fixed:** A password that your mail server refused is no longer sent again by itself, also not by the checks in the background: you are told once, and opening the app, pulling down to refresh or sending a message sends it once more. Before, it went out again at every check, and two connections at once could send it twice, which can block your address or account. "Try later" from the server doesn't count as a refusal. A damaged saved password is named as such. The day for "Send later" and "Snooze" is picked in a new calendar. When the app locks while you are changing your PIN and a finger opens it again, the current PIN is asked first once more; before, a new PIN could be set without it. When the app lock comes on while Settings checks your PIN, that page asks for it again after you unlock. Unlocking with your fingerprint: the app asks for your finger on every lock while it is in front, stops asking when you leave it, and tries once more when another program has the reader. When you leave Settings while it asks for your finger to turn this on, it stays off. Before, the reader could stay busy after you left, so that nothing else could use it (found by reading the code). After this update the app asks for your PIN once before your fingerprint opens it again, and a finger that is added to the phone later opens it only after your PIN and turning this on again. A picture in a message that has very many pixels no longer takes all of the memory, which could end the app: it isn't shown, and stays in the list of attachments. Drawings (SVG) in a message are treated the same way. Several large photos in a message are decoded one after another. The delete key of the PIN page has a name for screen readers. The dots of a long PIN fit on the screen with very large text too. Short messages at the bottom are no longer broken inside a word, and long ones stay inside their frame. With very large text, pages are no longer wider than the screen. Checked with a stand-in mail server on a Fairphone 6 and on a PC with the phone's system; the very large pictures only on the PC, and the fingerprint only with a stand-in reader, not with a real finger.
 
 ## v1.0.30 (2026-12-26)
 
-When the app lock came on while "Turn off app lock" was still waiting for this phone's keyring, no PIN opened MailCtrl any more and only "Forgot PIN?" was left (seen with 1.0.29); now the lock stays on and your PIN opens it. Turning on "Unlock with fingerprint" asks for your PIN first. Leaving the PIN page in Settings while the PIN is being checked no longer turns anything on or off afterwards. A message you deleted or moved no longer stays out of sight when your mail server keeps answering incompletely: after three tries on three occasions it comes back in its list, and MailCtrl says so. When the Trash that MailCtrl knows is gone on the server, it looks for the account's folders again, instead of only showing the server's error. A message you send goes out as soon as the Undo time is over; before, it could take up to 15 seconds more. Checked with a stand-in mail server on a Fairphone 6 and on a PC with the phone's system; a real fingerprint hasn't been tried.
+**Fixed:** When the app lock came on while "Turn off app lock" was still waiting for this phone's keyring, no PIN opened MailCtrl any more and only "Forgot PIN?" was left (seen with 1.0.29); now the lock stays on and your PIN opens it. Turning on "Unlock with fingerprint" asks for your PIN first. Leaving the PIN page in Settings while the PIN is being checked no longer turns anything on or off afterwards. A message you deleted or moved no longer stays out of sight when your mail server keeps answering incompletely: after three tries on three occasions it comes back in its list, and MailCtrl says so. When the Trash that MailCtrl knows is gone on the server, it looks for the account's folders again, instead of only showing the server's error. A message you send goes out as soon as the Undo time is over; before, it could take up to 15 seconds more. Checked with a stand-in mail server on a Fairphone 6 and on a PC with the phone's system; a real fingerprint hasn't been tried.
 
 ## v1.0.29 (2026-12-26)
 
-Deleting a message never deletes it for good by itself any more. When the server's list of folders came back empty or without Trash, MailCtrl took the account for one that has no Trash and deleted the message on the server for good. Now it goes to Trash, waits, or MailCtrl asks "Delete for good?" first. Messages deleted without a connection come back in their list when the account has no Trash, and MailCtrl says how many. Answers from the server with something missing no longer empty a list or remove the copies on the phone, and filter rules missing from the server's list aren't written over. Saving the settings or an attachment no longer cuts an older file short when the phone is full, and says when something may be missing. The fault was found by reading the code; automatic tests then showed it in 1.0.28, and so did a Fairphone 6 with made-up mail and a test server. Seen there with this version: the question, answered with yes and with no, also with the app locked in between; an ordinary delete that goes to Trash; and the update from 1.0.28 with a PIN and two messages deleted without a connection. Only in automatic tests: the other incomplete answers and the filter rules. Not tried: the question for several messages at once, and real mail providers.
+**Fixed:** Deleting a message never deletes it for good by itself any more. When the server's list of folders came back empty or without Trash, MailCtrl took the account for one that has no Trash and deleted the message on the server for good. Now it goes to Trash, waits, or MailCtrl asks "Delete for good?" first. Messages deleted without a connection come back in their list when the account has no Trash, and MailCtrl says how many. Answers from the server with something missing no longer empty a list or remove the copies on the phone, and filter rules missing from the server's list aren't written over. Saving the settings or an attachment no longer cuts an older file short when the phone is full, and says when something may be missing. The fault was found by reading the code; automatic tests then showed it in 1.0.28, and so did a Fairphone 6 with made-up mail and a test server. Seen there with this version: the question, answered with yes and with no, also with the app locked in between; an ordinary delete that goes to Trash; and the update from 1.0.28 with a PIN and two messages deleted without a connection. Only in automatic tests: the other incomplete answers and the filter rules. Not tried: the question for several messages at once, and real mail providers.
 
 ## v1.0.28 (2026-12-25)
 
@@ -84,15 +84,15 @@ What can't be read, because a file is damaged or the phone is full, no longer co
 
 ## v1.0.26 (2026-12-25)
 
-emptying Trash or Junk while the connection breaks deleted mail that arrived in between as well, for good; now only what was in the folder when you asked. When your mail server refuses something you did without a connection, the message comes back in the list and MailCtrl says so; before, it stayed away. On a server that can only delete everything marked as deleted at once, MailCtrl no longer takes along what another app marked, and says why. **New:** drafts, waiting messages, snoozed messages and message lists that can't be opened are no longer shown as empty: MailCtrl says so, and how many drafts and messages it is about when this phone's keyring lost their key.
+**Fixed:** emptying Trash or Junk while the connection breaks deleted mail that arrived in between as well, for good; now only what was in the folder when you asked. When your mail server refuses something you did without a connection, the message comes back in the list and MailCtrl says so; before, it stayed away. On a server that can only delete everything marked as deleted at once, MailCtrl no longer takes along what another app marked, and says why. **New:** drafts, waiting messages, snoozed messages and message lists that can't be opened are no longer shown as empty: MailCtrl says so, and how many drafts and messages it is about when this phone's keyring lost their key.
 
 ## v1.0.25 (2026-12-25)
 
-a message you send without a connection now waits by itself and goes out once there is one; before, it became a draft. **Fixed:** when the phone's storage could not be written while a message was going out, it could be sent twice; now it is only handed over once that is noted, and nothing is sent that cannot be kept. A draft that cannot be saved is said, stays in the list and is tried again. When a message may already have arrived, MailCtrl now also says that sending it again may deliver it twice.
+**Changed:** a message you send without a connection now waits by itself and goes out once there is one; before, it became a draft. **Fixed:** when the phone's storage could not be written while a message was going out, it could be sent twice; now it is only handed over once that is noted, and nothing is sent that cannot be kept. A draft that cannot be saved is said, stays in the list and is tried again. When a message may already have arrived, MailCtrl now also says that sending it again may deliver it twice.
 
 ## v1.0.24 (2026-12-25)
 
-a message you flag, unflag and flag again without a connection now ends up flagged on the server; the same for read and unread. If the keyring loses MailCtrl's key more than once, messages waiting to be sent that were put aside the time before are no longer deleted.
+**Fixed:** a message you flag, unflag and flag again without a connection now ends up flagged on the server; the same for read and unread. If the keyring loses MailCtrl's key more than once, messages waiting to be sent that were put aside the time before are no longer deleted.
 
 ## v1.0.23 (2026-12-24)
 
@@ -116,7 +116,7 @@ Security fix, please update if you read encrypted mail (OpenPGP or S/MIME). When
 
 ## v1.0.18 (2026-12-24)
 
-make, rename and delete your own folders. Deleting asks first, says how many messages are in the folder and moves them to Trash; Inbox, Sent and Trash can't be touched. Addresses with letters like ü work when your mail server supports them. **Fixed:** when only a part of a message was encrypted, MailCtrl now says so and keeps everything else apart (text, files and pictures around it used to be shown as if they were encrypted too, or were left out without a word). A picture that the text doesn't show is listed as an attachment. Snoozed messages no longer count as unread. A moved message isn't copied twice when the connection drops halfway. The wait after five wrong PINs runs on while the app is closed and doesn't start again when it is over. Short notes at the bottom stay on one line.
+**New:** make, rename and delete your own folders. Deleting asks first, says how many messages are in the folder and moves them to Trash; Inbox, Sent and Trash can't be touched. Addresses with letters like ü work when your mail server supports them. **Fixed:** when only a part of a message was encrypted, MailCtrl now says so and keeps everything else apart (text, files and pictures around it used to be shown as if they were encrypted too, or were left out without a word). A picture that the text doesn't show is listed as an attachment. Snoozed messages no longer count as unread. A moved message isn't copied twice when the connection drops halfway. The wait after five wrong PINs runs on while the app is closed and doesn't start again when it is over. Short notes at the bottom stay on one line.
 
 ## v1.0.17 (2026-12-24)
 
@@ -124,7 +124,7 @@ Security fix, please update. Somebody who passes on or changes a signed message 
 
 ## v1.0.16 (2026-12-24)
 
-filters that run on your mail server (sort, mark or forward mail, and an answer while you're away), encrypted mail with elliptic-curve S/MIME certificates, and changes you make without a connection are kept and done later. What you write is kept as a draft by itself. **Fixed:** a message is never sent twice or lost when the connection drops, all text of a message is shown, many odd characters and file names are read correctly, a keyring that doesn't answer no longer costs you a password or a PIN try, "Tap to try again" works in a folder, and sheets show all their choices.
+**New:** filters that run on your mail server (sort, mark or forward mail, and an answer while you're away), encrypted mail with elliptic-curve S/MIME certificates, and changes you make without a connection are kept and done later. What you write is kept as a draft by itself. **Fixed:** a message is never sent twice or lost when the connection drops, all text of a message is shown, many odd characters and file names are read correctly, a keyring that doesn't answer no longer costs you a password or a PIN try, "Tap to try again" works in a folder, and sheets show all their choices.
 
 ## v1.0.15 (2026-12-23)
 
@@ -136,7 +136,7 @@ Tapping a message in the list or in search opens it (in earlier versions it did 
 
 ## v1.0.13 (2026-12-22)
 
-search looks through the mail on your phone at once, also without a connection, and then asks your server. Suggestions while you type a recipient, which never showed up before, now do; with a new switch under Settings they can also come from your phone's address book. Picking a suggestion no longer selects the whole field.
+**New:** search looks through the mail on your phone at once, also without a connection, and then asks your server. Suggestions while you type a recipient, which never showed up before, now do; with a new switch under Settings they can also come from your phone's address book. Picking a suggestion no longer selects the whole field.
 
 ## v1.0.12 (2026-12-22)
 

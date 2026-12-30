@@ -180,13 +180,9 @@ The links on the You page and the links you tap open in your browser.
 
 Found a security problem? Please don't open a public issue: [report it privately](https://github.com/VoidedKN0X/MailCtrl-Linux/security/advisories/new). [SECURITY.md](SECURITY.md) says what counts, which versions get fixes and how releases are built and protected.
 
-## Build
+## Not possible on Phosh
 
-Building from source, the tests and the test hooks: see [DEVELOPMENT.md](DEVELOPMENT.md).
-
-License: GPL-3.0-only, like MailCtrl.
-
-Not possible on Phosh: **Hide in screenshots** and **Hide in recent apps** (apps can't hide
+**Hide in screenshots** and **Hide in recent apps** (apps can't hide
 themselves from screenshots or the app switcher there; the switches are kept for settings files),
 the Android battery-optimisation row (Linux has no per-app battery limits), the "Waiting for new
 mail" foreground-service notification (not needed: MailCtrl just keeps running in the
@@ -199,6 +195,12 @@ lists, quotes, tables, headings, colours and pictures, but not exact CSS layout 
 side by side. JPEG XL pictures and drawings (SVG) in a message aren't shown: a damaged one, or one made for
 it, would keep the phone busy. The app icon is the Android one on its own tile (Phosh has no themed,
 monochrome icons). Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.
+
+## Build
+
+Building from source, the tests and the test hooks: see [DEVELOPMENT.md](DEVELOPMENT.md).
+
+License: GPL-3.0-only, like MailCtrl.
 
 ## Support the project
 
