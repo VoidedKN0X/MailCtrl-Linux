@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.40" date="2026-12-30">
+      <description>
+        <p>When the phone's keyring stayed shut, what MailCtrl keeps on the phone could already be erased although the app lock stayed on. Now nothing is erased until the keyring is open.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.40</url>
+    </release>
     <release version="1.0.39" date="2026-12-30">
       <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.39</url>
     </release>
