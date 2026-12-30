@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.36" date="2026-12-30">
+      <description>
+        <p>A folder with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.36</url>
+    </release>
     <release version="1.0.35" date="2026-12-29">
       <description>
         <p>"Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.</p>

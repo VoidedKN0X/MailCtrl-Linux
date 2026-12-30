@@ -4,6 +4,12 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.36 (2026-12-30)
+
+a folder with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.
+
+Checked on a PC with the phone's system and a made-up mail server: folders with long names at normal and large text, with every button at the top tapped, with messages selected and with a folder renamed; "Forgot PIN?" refused and confirmed; 400 starts one after another, half of them with the app lock on and half on one processor core. On a Fairphone 6: updated over 1.0.35 with an app PIN, a folder with a long name at normal and large text, and "Forgot PIN?" refused and confirmed with a stand-in for the phone's question. Not tried: a real mail server, the phone's own password question with a real password, and a real finger on the screen.
+
 ## v1.0.35 (2026-12-30)
 
 "Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
