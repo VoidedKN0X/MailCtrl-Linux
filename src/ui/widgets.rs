@@ -230,7 +230,7 @@ pub fn chip_row<T: Clone + PartialEq + 'static>(items: Vec<(T, String)>, selecte
 pub struct BackBar {
     pub hb: adw::HeaderBar,
     pub back: gtk::Button,
-    title: gtk::Label,
+    title: super::title_slot::Slot,
 }
 
 impl BackBar {
@@ -248,12 +248,14 @@ impl BackBar {
         hb.pack_start(&back);
         // (Two lines when it doesn't fit on one, in large text.)
         let tl = gtk::Label::builder().label(title).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["back-title"]).valign(gtk::Align::Center).build();
-        hb.pack_start(&tl);
-        BackBar { hb, back, title: tl }
+        // (Beside the buttons at the other end, not under them.)
+        let title = super::title_slot::Slot::around(&tl);
+        hb.pack_start(&title);
+        BackBar { hb, back, title }
     }
 
     /// The title, or another widget in its place (a selection count).
-    pub fn title_label(&self) -> &gtk::Label {
+    pub fn title_label(&self) -> &impl IsA<gtk::Widget> {
         &self.title
     }
 

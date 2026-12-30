@@ -26,6 +26,7 @@ pub mod settings;
 pub mod setup;
 pub mod sheet;
 pub mod through;
+mod title_slot;
 pub mod touchtext;
 pub mod toast_button;
 pub mod smime;
