@@ -28,6 +28,10 @@ pub const WAIT: Duration = Duration::from_secs(15);
 /// keyring answered and has no such item, or it's done. Err: it didn't answer or refused; then nothing is
 /// known, and nothing may be deleted, replaced, made or remembered because of it.
 async fn ask(kind: &str, id: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> {
+    ask_for(WAIT, kind, id, what).await
+}
+
+async fn ask_for(wait: Duration, kind: &str, id: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> {
     // Test builds: MAILCTRL_KEYRING_SILENT=<kind> gives no answer about that kind.
     if crate::hook!("MAILCTRL_KEYRING_SILENT").as_deref() == Ok(kind) {
         return Err(());
@@ -37,12 +41,18 @@ async fn ask(kind: &str, id: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> 
         tokio::time::sleep(Duration::from_secs(s)).await;
     }
     let of = (!id.is_empty()).then_some(("id", id));
-    tokio::time::timeout(WAIT, guard::keyring_of(crate::app_id(), kind, of, what)).await.map_err(|_| ())?
+    tokio::time::timeout(wait, guard::keyring_of(crate::app_id(), kind, of, what)).await.map_err(|_| ())?
 }
 
 /// Ok(None): the keyring answered and has none. Err: it didn't answer.
 pub async fn kr_get(kind: &str, id: &str) -> Result<Option<Vec<u8>>, ()> {
     ask(kind, id, Secret::Get).await
+}
+
+/// Like [kr_get], for a PIN somebody just typed: the question about the keyring's password stays up for two minutes, so there is time
+/// to type it. (Every other step has its own limit in guard.rs.)
+pub async fn kr_get_asked(kind: &str) -> Result<Option<Vec<u8>>, ()> {
+    ask_for(Duration::from_secs(150), kind, "", Secret::Get).await
 }
 
 pub async fn kr_put(kind: &str, id: &str, label: &str, value: Vec<u8>) -> bool {

@@ -247,11 +247,13 @@ fn rsa_key_round_trip() {
     assert_eq!(SigStatus::Valid, verify_detached(data, &sig, &lookup(vec![rsa.clone()])).status);
     assert_eq!(SigStatus::Bad, verify_detached(b"RSA work", &sig, &lookup(vec![rsa.clone()])).status);
     assert_eq!(Some(PgpFailure::WrongPassphrase), unlock(&rsa, "nope").err());
-    // GnuPG reads it too. (Not with the larger prime first, as rPGP writes half of all keys: "Bad secret key" from newer versions.
-    // MailCtrl gives no secret key away; if it ever does, the primes have to be put in order first.)
-    let SecretParams::Plain(pgp::types::PlainSecretParams::RSA(sub)) = unlocked.key.secret_subkeys[0].key.secret_params() else { panic!("not RSA") };
-    let (_, p, q, _) = sub.to_bytes().unwrap();
-    if let Some(g) = Gpg::new("rsa-ours").filter(|_| p < q) {
+    // The smaller prime first, in both keys: GnuPG reads it then.
+    for secret in [unlocked.key.primary_key.secret_params(), unlocked.key.secret_subkeys[0].key.secret_params()] {
+        let SecretParams::Plain(pgp::types::PlainSecretParams::RSA(k)) = secret else { panic!("not RSA") };
+        let (_, p, q, _) = k.to_bytes().unwrap();
+        assert!(p < q);
+    }
+    if let Some(g) = Gpg::new("rsa-ours") {
         g.import(&rsa.to_bytes());
         let (out, status) = g.run(&["--decrypt"], &msg);
         assert_eq!(data.to_vec(), out, "{status}");

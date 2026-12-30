@@ -311,8 +311,8 @@ fn sender_row(h: &MessageHeader, on_toggle: Option<Rc<dyn Fn()>>) -> gtk::Widget
     row.append(&fmt::avatar(&name, from.as_ref().map(|a| a.email.as_str()).unwrap_or("?"), "big"));
     let col = vbox(2);
     col.set_hexpand(true);
-    col.append(&gtk::Label::builder().label(&name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["heading"]).build());
-    col.append(&gtk::Label::builder().label(from.as_ref().map(|a| a.email.clone()).unwrap_or_default()).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["data"]).build());
+    col.append(&gtk::Label::builder().label(&name).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).css_classes(["heading"]).build());
+    col.append(&gtk::Label::builder().label(from.as_ref().map(|a| a.email.clone()).unwrap_or_default()).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::Char).css_classes(["data"]).build());
     row.append(&col);
     let date = || gtk::Label::builder().label(fmt::full_time(h.date)).css_classes(["caption", "inactive"]).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar);
     let beside = date().max_width_chars(14).justify(gtk::Justification::Right).build();

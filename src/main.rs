@@ -219,7 +219,7 @@ fn main() -> glib::ExitCode {
         let p = data::prefs::load();
         theme::init("/com/vknxworks/MailCtrl", &p.theme, p.wallpaper_colour, p.reduce_transparency);
         // The data key is needed to read anything kept on the phone.
-        let ok = data::secret::start(std::time::Duration::from_secs(5), key_came);
+        let ok = data::secret::start(std::time::Duration::from_secs(2), key_came);
         if !ok {
             eprintln!("MailCtrl: the keyring doesn't answer yet; what is kept on this phone can't be read until it does");
         }

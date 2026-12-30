@@ -274,7 +274,7 @@ impl MessageList {
         let n = self.drawn.borrow().len().max(FIRST);
         self.draw(n);
         let empty = self.rows.borrow().is_empty();
-        self.empty_holder.set_visible(empty && !self.spinner_top.is_visible());
+        self.empty_holder.set_visible(empty && (self.closed.get() || !self.spinner_top.is_visible()));
         self.rows_box.set_visible(!empty);
         self.update_selection_bar();
     }

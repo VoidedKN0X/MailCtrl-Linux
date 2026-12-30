@@ -28,7 +28,7 @@ use pgp::packet::{
 };
 use pgp::ser::Serialize;
 use pgp::types::{
-    CompressionAlgorithm, DecryptionKey, EskType, ExpirationDuration, KeyDetails, KeyId, Password, PublicParams,
+    CompressionAlgorithm, DecryptionKey, EskType, ExpirationDuration, KeyDetails, KeyId, Password, PlainSecretParams, PublicParams,
     S2kParams, SecretParams, SigningKey, StringToKey, Tag, Timestamp,
 };
 use rand10::{Rng, RngExt};
@@ -523,6 +523,50 @@ fn sp(data: SubpacketData) -> Result<Subpacket, PgpFailure> {
     Subpacket::regular(data).map_err(|_| PgpFailure::Broken)
 }
 
+/// The smaller prime of an RSA key first, as OpenPGP asks (RFC 9580, 5.5.5.1): rPGP leaves them as they come, and newer versions of
+/// GnuPG say "Bad secret key" to the other order. For a key without a passphrase yet.
+fn primes_in_order(key: &mut SignedSecretKey) -> Result<(), PgpFailure> {
+    let k = &key.primary_key;
+    if let Some(secret) = in_order(k.secret_params(), k.public_key())? {
+        key.primary_key = pgp::packet::SecretKey::new(k.public_key().clone(), secret).map_err(|_| PgpFailure::Broken)?;
+    }
+    for sub in &mut key.secret_subkeys {
+        let k = &sub.key;
+        if let Some(secret) = in_order(k.secret_params(), k.public_key())? {
+            sub.key = pgp::packet::SecretSubkey::new(k.public_key().clone(), secret).map_err(|_| PgpFailure::Broken)?;
+        }
+    }
+    Ok(())
+}
+
+/// The secret half with p and q changed over, None when p is the smaller one already. (The number u that belongs to them is worked
+/// out again by rPGP whenever it writes the key.)
+fn in_order(secret: &SecretParams, public: &impl KeyDetails) -> Result<Option<SecretParams>, PgpFailure> {
+    let SecretParams::Plain(PlainSecretParams::RSA(k)) = secret else { return Ok(None) };
+    let (d, p, q, u) = k.to_bytes().map_err(|_| PgpFailure::Broken)?;
+    let mut numbers = [d, q, p, u];
+    let out = swapped(&numbers, public);
+    for n in &mut numbers {
+        crate::data::guard::wipe(n);
+    }
+    out
+}
+
+/// (`numbers`: d, then the two primes already changed over, then u.)
+fn swapped(numbers: &[Vec<u8>; 4], public: &impl KeyDetails) -> Result<Option<SecretParams>, PgpFailure> {
+    let [_, q, p, _] = numbers;
+    let first = |x: &[u8]| x.iter().position(|b| *b != 0).unwrap_or(x.len());
+    if (p.len() - first(p), &p[first(p)..]) < (q.len() - first(q), &q[first(q)..]) {
+        return Ok(None);
+    }
+    // (Room for all of it at once: a buffer that grows leaves copies behind.)
+    let mut body = Vec::with_capacity(numbers.iter().map(|n| n.len() + 2).sum());
+    let written = numbers.iter().try_for_each(|n| pgp::types::Mpi::from_slice(n).to_writer(&mut body));
+    let plain = written.is_ok().then(|| PlainSecretParams::try_from_reader_no_checksum(&body[..], public.version(), public.algorithm(), public.public_params()));
+    crate::data::guard::wipe(&mut body);
+    Ok(Some(SecretParams::Plain(plain.and_then(|p| p.ok()).ok_or(PgpFailure::Broken)?)))
+}
+
 /// Makes a new key for `email`, protected with `passphrase` (AES-256, iterated and salted SHA-256; none when
 /// empty), valid for `valid_seconds` (0 = no end date).
 pub fn generate(
@@ -545,26 +589,28 @@ pub fn generate(
     let pw = if passphrase.is_empty() { None } else { Some(passphrase.to_string()) };
 
     let mut sub = SubkeyParamsBuilder::default();
-    sub.key_type(sub_type).can_encrypt(EncryptionCaps::All).passphrase(pw.clone());
-    if pw.is_some() {
-        sub.s2k(Some(s2k_params(&mut rng)));
-    }
+    sub.key_type(sub_type).can_encrypt(EncryptionCaps::All);
     let mut params = SecretKeyParamsBuilder::default();
     params
         .key_type(primary_type)
         .can_certify(true)
         .can_sign(true)
         .primary_user_id(user_id)
-        .passphrase(pw.clone())
         .subkey(sub.build().map_err(|_| PgpFailure::Broken)?);
-    if pw.is_some() {
-        params.s2k(Some(s2k_params(&mut rng)));
-    }
     let mut key = params
         .build()
         .map_err(|_| PgpFailure::Broken)?
         .generate(&mut rng)
         .map_err(|_| PgpFailure::Broken)?;
+    if kind == KeyType::Rsa4096 {
+        primes_in_order(&mut key)?;
+    }
+    if let Some(pw) = pw.as_deref().map(Password::from) {
+        key.primary_key.set_password_with_s2k(&pw, s2k_params(&mut rng)).map_err(|_| PgpFailure::Broken)?;
+        for sub in &mut key.secret_subkeys {
+            sub.key.set_password_with_s2k(&pw, s2k_params(&mut rng)).map_err(|_| PgpFailure::Broken)?;
+        }
+    }
 
     // rPGP's own self-signatures carry no key expiry and fixed preferences: made again here, the way MailCtrl wants
     // them (SHA-512, like the Android app).

@@ -352,14 +352,41 @@ pub async fn change_pin(pin: String) -> bool {
 pub async fn disable(at: u32) -> bool {
     use crate::data::{accounts, drafts};
     let _one = SEALING.lock().await;
+    let leaving = Leaving::new();
     UNSEALED.store(true, Ordering::SeqCst);
     // (A draft may have been saved while the keyring took its time: looked at again right before the lock goes.)
     if accounts::apply_sealing(false).await && drafts::unseal_all() && remove(|| locks() == at && drafts::unseal_all()).await {
         UNSEALED.store(false, Ordering::SeqCst);
         return true;
     }
+    drop(leaving);
     seal_unsealed().await;
     false
+}
+
+/// The app lock is being turned off: nothing may be sealed with it any more, as its key goes in a moment.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// [LEAVING] for as long as this lives.
+struct Leaving;
+
+impl Leaving {
+    fn new() -> Leaving {
+        LEAVING.store(true, Ordering::SeqCst);
+        Leaving
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        LEAVING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Whether what is written now is sealed. Asked with the lock of what is written, or it can be out of date by then. (The
+/// app may have locked while the lock goes off: then nothing is written without it either.)
+pub fn seal_now() -> bool {
+    enabled() && !(LEAVING.load(Ordering::SeqCst) && is_open())
 }
 
 /// One at a time: turning the lock on or off, sealing what is saved, and saving or deleting a password.
@@ -458,7 +485,7 @@ async fn check_pin(pin: String, still: impl Fn() -> bool + Send) -> PinResult {
     let dbg = crate::hook!("MAILCTRL_DEBUG").ok().is_some();
     // Somebody is at the PIN page: the keyring's own password prompt may show again.
     super::secret::ask_again();
-    let file = match kr_get("vault").await {
+    let file = match super::secret::kr_get_asked("vault").await {
         Ok(v) => v.and_then(|b| serde_json::from_slice::<VaultFile>(&b).ok()),
         Err(()) => return PinResult::NoKeyring,
     };

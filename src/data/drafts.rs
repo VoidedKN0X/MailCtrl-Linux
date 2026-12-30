@@ -166,7 +166,7 @@ pub fn save(d: &Draft) -> bool {
 /// nothing is written.
 fn write(d: &Draft) -> bool {
     let Ok(json) = serde_json::to_string(d) else { return false };
-    let text = if !lock::enabled() { Some(json) } else if lock::is_open() { lock::seal(&json) } else { None };
+    let text = if !lock::seal_now() { Some(json) } else if lock::is_open() { lock::seal(&json) } else { None };
     text.is_some_and(|t| write_inner(&d.id, &t))
 }
 
@@ -266,6 +266,21 @@ pub fn reseal_all() {
 /// False when one may still be sealed.
 pub fn unseal_all() -> bool {
     rewrite(|s| if lock::is_sealed(s) { lock::open(s) } else { None })
+}
+
+/// Test hook: CTRL_TEST_GAP=30 goes on saving a draft for that many seconds from the PIN on that turns the lock off, and says
+/// each time whether it is sealed.
+#[cfg(feature = "testhooks")]
+pub fn test_gap() {
+    let Some(n) = std::env::var("CTRL_TEST_GAP").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    std::thread::spawn(move || {
+        for i in 0..n * 2 {
+            let d = Draft { id: "gap".into(), subject: format!("kept in the gap {i}"), ..Default::default() };
+            let saved = save(&d);
+            println!("TEST gap {i}: lock on {}, open {}, saved {saved}, draft sealed {:?}", lock::enabled(), lock::is_open(), inner(&file("gap")).map(|s| lock::is_sealed(&s)));
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    });
 }
 
 #[cfg(test)]
