@@ -248,7 +248,8 @@ async fn show(bytes: Vec<u8>, places: Places, wide: &Wide) {
     for (p, w, h) in places {
         if let Some(p) = p.upgrade() {
             p.set_paintable(Some(&tex));
-            wide.size(&p, w.map_or(tw, |x| x as i32), h.map_or(th, |x| x as i32));
+            let (w, h) = asked(w, h, (tw as u32, th as u32));
+            wide.size(&p, w, h);
         }
     }
 }
@@ -321,6 +322,19 @@ impl Wide {
             l.set_size_request(max, 1);
         }
     }
+}
+
+/// The size a picture is shown at: what the message asks for. With only its width or only its height, the other goes along,
+/// as in a browser (else there's a gap above and below it).
+fn asked(w: Option<u32>, h: Option<u32>, (tw, th): (u32, u32)) -> (i32, i32) {
+    let along = |x: u32, of: u32, to: u32| ((x as u64 * to as u64 / of.max(1) as u64).clamp(1, 100_000)) as u32;
+    let (w, h) = match (w, h) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, along(w, tw, th)),
+        (None, Some(h)) => (along(h, th, tw), h),
+        (None, None) => (tw, th),
+    };
+    (w.min(100_000) as i32, h.min(100_000) as i32)
 }
 
 fn fit(p: &gtk::Picture, iw: i32, ih: i32, max: i32) {
@@ -400,8 +414,8 @@ pub fn render(doc: &Doc, opts: &RenderOpts, window: i32, on_link: Rc<dyn Fn(Stri
                 let mut end = buf.end_iter();
                 let anchor = buf.create_child_anchor(&mut end);
                 let pic = gtk::Picture::builder().can_shrink(true).content_fit(gtk::ContentFit::Contain).build();
-                let (iw, ih) = known.unwrap_or((24, 24));
-                wide.size(&pic, width.unwrap_or(iw) as i32, height.unwrap_or(ih) as i32);
+                let (w, h) = known.map_or((width.unwrap_or(24) as i32, height.unwrap_or(24) as i32), |real| asked(*width, *height, real));
+                wide.size(&pic, w, h);
                 if !alt.is_empty() {
                     pic.set_alternative_text(Some(alt));
                 }
@@ -522,6 +536,16 @@ fn relayout(tv: &gtk::TextView) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_keeps_its_shape_when_only_one_side_is_asked_for() {
+        assert_eq!(asked(Some(600), None, (1200, 500)), (600, 250));
+        assert_eq!(asked(None, Some(50), (1200, 500)), (120, 50));
+        assert_eq!(asked(Some(30), Some(40), (1200, 500)), (30, 40));
+        assert_eq!(asked(None, None, (1200, 500)), (1200, 500));
+        assert_eq!(asked(Some(u32::MAX), None, (1, u32::MAX)), (100_000, 100_000));
+        assert_eq!(asked(Some(9), None, (0, 0)), (9, 1));
+    }
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         [b"\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR".as_slice(), &w.to_be_bytes(), &h.to_be_bytes(), &[8, 0, 0, 0, 0]].concat()

@@ -196,7 +196,8 @@ shared), hiding notification text on the lock screen (Phosh's own setting), keep
 from drawing over the PIN pad (Wayland doesn't allow that anyway), and the Android Keystore (passwords and the data key live in the keyring,
 gnome-keyring, instead). HTML mail is shown without a web engine, so it keeps its text, links,
 lists, quotes, tables, headings, colours and pictures, but not exact CSS layout such as columns
-side by side. The app icon is the Android one on its own tile (Phosh has no themed,
+side by side. JPEG XL pictures and drawings (SVG) in a message aren't shown: a damaged one, or one made for
+it, would keep the phone busy. The app icon is the Android one on its own tile (Phosh has no themed,
 monochrome icons). Very old .p12 files encrypted with RC2 need OpenSSL's legacy provider.
 
 ## Support the project

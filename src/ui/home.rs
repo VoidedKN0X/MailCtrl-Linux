@@ -181,7 +181,7 @@ pub fn page(win: &Window) -> adw::NavigationPage {
             let s = stack.clone();
             steps.push((tab, Rc::new(move || s.set_visible_child_name(tab))));
         }
-        for p in ["msg:INBOX:2", "settings", "folder:INBOX", "notifications", "msg:INBOX:5", "you", "later", "drafts", "write"] {
+        for p in ["msg:INBOX:2", "settings", "folder:INBOX", "notifications", "msg:INBOX:5", "you", "later", "drafts", "write", "add", "account", "pgp", "pgpgen", "smime", "filters"] {
             let (w, s) = (win.clone(), stack.clone());
             steps.push((p, Rc::new(move || {
                 s.set_visible_child_name("inbox");

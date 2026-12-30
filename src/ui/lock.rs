@@ -45,6 +45,17 @@ impl Pad {
             self.room.add_child(&l);
         }
     }
+    /// Back to where the text is: on its side the page is longer than the window, and who had scrolled down to the last digits
+    /// saw neither the dots nor "Wrong PIN". (Once after a try and at a new step, never from the countdown: the page would go
+    /// up every second.)
+    fn to_top(&self) {
+        if let Some(v) = self.root.ancestor(gtk::Viewport::static_type()).and_downcast::<gtk::Viewport>() {
+            v.set_scroll_to_focus(false);
+            if let Some(a) = v.vadjustment() {
+                a.set_value(0.0);
+            }
+        }
+    }
     fn set_message(&self, text: &str, error: bool) {
         self.message.set_label(text);
         if error {
@@ -177,15 +188,30 @@ fn pad(title: &str, on_submit: Rc<dyn Fn(String)>, fingerprint: Option<Rc<dyn Fn
                 s(pin);
             }
         } else {
+            use gtk::gdk::Key;
+            if matches!(key, Key::Tab | Key::ISO_Left_Tab | Key::Up | Key::Down | Key::Left | Key::Right) {
+                still_page(&p2.root, false);
+            }
             return glib::Propagation::Proceed;
         }
         glib::Propagation::Stop
     });
     p.root.add_controller(keys);
     p.root.set_focusable(true);
+    // Opened on its side the page went to its end: it had followed the focus, which is on the whole pad. The title and
+    // the dots were out of sight. (The first Tab or arrow key makes it follow again.)
+    p.root.connect_map(|r| still_page(r, true));
+    p.root.connect_unmap(|r| still_page(r, false));
     keep_keys(&p.root);
     p.show_pin();
     p
+}
+
+/// Whether the page stays where it is when the focus moves.
+fn still_page(root: &gtk::Box, still: bool) {
+    if let Some(v) = root.ancestor(gtk::Viewport::static_type()).and_downcast::<gtk::Viewport>() {
+        v.set_scroll_to_focus(!still);
+    }
 }
 
 /// A hardware keyboard goes on typing here when nothing has the focus any more: a button that can't be pressed for a while
@@ -359,6 +385,7 @@ pub fn lock_screen(win: &Window) {
                         p2.clear();
                         p2.set_enabled(true);
                         p2.set_message(refused(r), true);
+                        p2.to_top();
                         crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         if lock::lockout_remaining() > 0 {
                             lockout_ticker(&p2);
@@ -479,6 +506,7 @@ async fn owner_agrees(win: &Window, pad: &Pad) -> bool {
     }
     if !yes {
         pad.set_message(t("Couldn't confirm it's you. Nothing was deleted."), true);
+        pad.to_top();
     }
     yes
 }
@@ -576,6 +604,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                                 return p2.set_message(t("Enter your current PIN"), false);
                             }
                             p2.set_message(if crate::data::guard::full() { t("This couldn't be saved. Is this phone's storage full?") } else if verify_only { t("This phone's keyring didn't answer, or nothing could be saved, so the lock is still on. Try again.") } else if verify_current && lock::pin_unclear() { t("It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.") } else { t("Couldn't save the PIN. Try again.") }, true);
+                            p2.to_top();
                         }
                     });
                 }
@@ -624,9 +653,11 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                             } else {
                                 step.set(1);
                                 p2.set_message(&intro, false);
+                                p2.to_top();
                             }
                         } else {
                             p2.set_message(refused(r), true);
+                            p2.to_top();
                             crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                             if lock::lockout_remaining() > 0 {
                                 lockout_ticker(&p2);
@@ -638,12 +669,14 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                     p.clear();
                     if lock::too_easy(&pin) {
                         p.set_message(t("Too easy to guess. Try a less obvious PIN."), true);
+                        p.to_top();
                         crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         return;
                     }
                     first.replace(pin);
                     step.set(2);
                     p.set_message(t("Enter the same PIN again"), false);
+                    p.to_top();
                 }
                 _ => {
                     p.clear();
@@ -651,6 +684,7 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                         first.borrow_mut().clear();
                         step.set(1);
                         p.set_message(t("The PINs didn't match. Start again."), true);
+                        p.to_top();
                         crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
                         return;
                     }

@@ -5,6 +5,10 @@
 //! A file of a few megabytes can say it is 60000 by 60000 pixels. Decoding takes about 14 bytes a pixel for a moment, so
 //! such a picture took all the memory there was, and the app and everything else that was open ended with it. A picture
 //! somebody sends you must never do that.
+//!
+//! And no JPEG XL picture opens at all, your own neither: the system's reader for them never comes to an end with a damaged
+//! one. It kept a processor core busy until the app was closed, and a page that waited for it stood still. A drawing (SVG) of a
+//! few kilobytes can be made to do the same: see [own_drawing_opens].
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -26,16 +30,39 @@ pub fn fits(w: u32, h: u32, most: u64) -> bool {
     w > 0 && h > 0 && pixels(w, h) <= most
 }
 
-/// Whether a picture may be decoded. One whose size can't be read isn't: it is damaged, or of a kind nobody sends.
+/// Whether these bytes are JPEG XL: the bare picture, or one in boxes. Told by the first bytes: the name and the type can say
+/// anything.
 #[allow(dead_code)]
-pub fn opens(b: &[u8], most: u64) -> bool {
-    size(b).is_some_and(|(w, h)| fits(w, h, most))
+pub fn jpeg_xl(b: &[u8]) -> bool {
+    b.starts_with(&[0xFF, 0x0A]) || b.starts_with(b"\0\0\0\x0CJXL ")
 }
 
-/// [opens] for a picture somebody else sent: never a drawing either, which can hold a picture of any size inside.
+/// [jpeg_xl] for a file. (False for one that can't be read.)
+#[allow(dead_code)]
+pub fn file_jpeg_xl(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut b = vec![];
+    std::fs::metadata(path).is_ok_and(|m| m.is_file()) && std::fs::File::open(path).is_ok_and(|f| f.take(8).read_to_end(&mut b).is_ok()) && jpeg_xl(&b)
+}
+
+/// Whether a picture may be decoded. One whose size can't be read isn't: it is damaged, or of a kind nobody sends.
+/// Never a drawing (SVG) either.
+#[allow(dead_code)]
+pub fn opens(b: &[u8], most: u64) -> bool {
+    size(b).is_some_and(|(w, h)| fits(w, h, most)) && svg(b).is_none()
+}
+
+/// [opens] for a picture somebody else sent.
 #[allow(dead_code)]
 pub fn sent_opens(b: &[u8]) -> bool {
-    opens(b, SENT) && svg(b).is_none()
+    opens(b, SENT)
+}
+
+/// Whether this is a drawing (SVG) that may be opened: only where the user opens that file himself, on a page of its own. Not on
+/// the main thread, and nothing may wait for it: one made for it is never done.
+#[allow(dead_code)]
+pub fn own_drawing_opens(b: &[u8]) -> bool {
+    svg(b).is_some_and(|(w, h)| fits(w, h, OWN))
 }
 
 /// [opens] for a file.
@@ -76,7 +103,7 @@ pub fn turn_for(b: &[u8]) -> Option<MutexGuard<'static, ()>> {
     size(b).and_then(|(w, h)| turn(w, h))
 }
 
-/// Width and height as the file says: PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, HEIF and AVIF, JPEG XL, SVG.
+/// Width and height as the file says: PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, HEIF and AVIF, SVG. (None for JPEG XL: see above.)
 pub fn size(b: &[u8]) -> Option<(u32, u32)> {
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
         return (b.get(12..16)? == b"IHDR").then_some((be32(b, 16)?, be32(b, 20)?));
@@ -101,15 +128,6 @@ pub fn size(b: &[u8]) -> Option<(u32, u32)> {
     }
     if b.get(4..8) == Some(b"ftyp") {
         return heif(b);
-    }
-    if b.starts_with(&[0xFF, 0x0A]) {
-        return jxl(&b[2..]);
-    }
-    if b.get(4..12) == Some(b"JXL \r\n\x87\n") {
-        // In boxes: the picture itself, or its first part.
-        let at = |name: &[u8; 4]| find(b, name).map(|i| i + 4);
-        let i = at(b"jxlc").or_else(|| at(b"jxlp").map(|i| i + 4))?;
-        return (b.get(i..i + 2)? == [0xFF, 0x0A]).then(|| jxl(&b[i + 2..])).flatten();
     }
     svg(b)
 }
@@ -253,38 +271,6 @@ fn heif(b: &[u8]) -> Option<(u32, u32)> {
     most
 }
 
-fn jxl(b: &[u8]) -> Option<(u32, u32)> {
-    let mut at = 0;
-    let mut bits = |n: usize| -> Option<u32> {
-        let mut v = 0;
-        for k in 0..n {
-            v |= (*b.get(at / 8)? as u32 >> (at % 8) & 1) << k;
-            at += 1;
-        }
-        Some(v)
-    };
-    let small = bits(1)? == 1;
-    let side = |bits: &mut dyn FnMut(usize) -> Option<u32>| -> Option<u32> {
-        if small {
-            return Some((bits(5)? + 1) * 8);
-        }
-        let n = [9, 13, 18, 30][bits(2)? as usize];
-        Some(bits(n)? + 1)
-    };
-    let h = side(&mut bits)?;
-    let (a, c) = match bits(3)? {
-        0 => return Some((side(&mut bits)?, h)),
-        1 => (1, 1),
-        2 => (12, 10),
-        3 => (4, 3),
-        4 => (3, 2),
-        5 => (16, 9),
-        6 => (5, 4),
-        _ => (2, 1),
-    };
-    Some(((h as u64 * a / c).min(u32::MAX as u64) as u32, h))
-}
-
 /// The size an SVG is drawn at: its width and height, or its view box.
 fn svg(b: &[u8]) -> Option<(u32, u32)> {
     let s = String::from_utf8_lossy(&b[..b.len().min(64 << 10)]);
@@ -393,16 +379,28 @@ mod tests {
         assert_eq!(size(&ico), Some((30000, 30000)));
         let ispe = |w: u32, h: u32| [&b"\0\0\0\x14ispe\0\0\0\0"[..], &w.to_be_bytes(), &h.to_be_bytes()].concat();
         assert_eq!(size(&[&b"\0\0\0\x18ftypheic\0\0\0\0"[..], &ispe(512, 512), &ispe(8000, 6000), &ispe(320, 240)].concat()), Some((8000, 6000)));
-        // JPEG XL: 8 times 32 square; then sizes written out (height 1000, width 60000).
-        assert_eq!(size(&[0xFF, 0x0A, 0b0111_1111, 0]), Some((256, 256)));
-        let mut v: u64 = 0;
-        let mut n = 0;
-        for (x, len) in [(0u64, 1), (1, 2), (999, 13), (0, 3), (2, 2), (59999, 18)] {
-            v |= x << n;
-            n += len;
+    }
+
+    #[test]
+    fn jpeg_xl_never_opens() {
+        let dir = std::env::temp_dir().join(format!("ctrl-jpegxl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("photo.jpg");
+        for b in [&b"\xFF\x0A\x7F\0\0\0\0\0"[..], b"\xFF\x0A:5\xC8\xA7\x05\xD2N)", b"\0\0\0\x0CJXL \r\n\x87\n\0\0\0\0jxlc\xFF\x0A\x7F\0\0"] {
+            assert!(jpeg_xl(b) && size(b).is_none() && !opens(b, OWN) && !sent_opens(b));
+            std::fs::write(&f, b).unwrap();
+            assert!(file_jpeg_xl(&f) && !file_opens(&f, OWN));
         }
-        assert_eq!(size(&[&[0xFF, 0x0A][..], &v.to_le_bytes()].concat()), Some((60000, 1000)));
-        assert_eq!(size(&[&b"\0\0\0\x0CJXL \r\n\x87\n\0\0\0\0jxlc\xFF\x0A"[..], &v.to_le_bytes()].concat()), Some((60000, 1000)));
+        for b in [&b""[..], b"\xFF", b"\0\0\0\x0CJXL", &png(9, 9)] {
+            assert!(!jpeg_xl(b));
+            std::fs::write(&f, b).unwrap();
+            assert!(!file_jpeg_xl(&f));
+        }
+        // One that isn't there, a folder, a device.
+        for p in [dir.join("none.jpg"), dir.clone(), "/dev/zero".into()] {
+            assert!(!file_jpeg_xl(&p) && !file_opens(&p, OWN));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -429,9 +427,10 @@ mod tests {
         assert_eq!(of("<svg/>"), None);
         assert_eq!(of(&format!("<!--{}-->{big}", " ".repeat(70_000))), None);
         assert_eq!(of("<!-- <svg width=\"1\" height=\"1\">"), None);
-        // From others: no drawings, also a harmless one.
+        // Only on a page of its own, also a harmless one.
         let small = b"<svg width=\"9\" height=\"9\">";
-        assert!(opens(small, SENT) && !sent_opens(small));
+        assert!(own_drawing_opens(small) && !opens(small, OWN) && !sent_opens(small));
+        assert!(!own_drawing_opens(big.as_bytes()) && !own_drawing_opens(&png(9, 9)) && !own_drawing_opens(b"\xFF\x0A:5\xC8\xA7\x05\xD2N)"));
         assert!(sent_opens(&png(8000, 6000)) && !sent_opens(&png(12000, 12000)));
     }
 
