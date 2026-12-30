@@ -4,6 +4,14 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.39 (2026-12-30)
+
+**Better with large text:** the names of empty fields are shorter and shown whole, with a line under them where that says more. The lists you choose from show every choice whole, and the encryption of a server stands under its name.
+
+**Better with large text:** a sheet with buttons at the bottom is as high as what is in it.
+
+Checked on a PC with the phone's system and made-up data: the pages in German and French with large text and long names; the keyring's password refused, "Tap to try again", the password, and the mail is there; the app lock turned on and off with both keyring services; 400 starts one after another, half of them with the app lock on and half on one processor core. On a Fairphone 6: updated from the last version with an app PIN, a wrong and the right PIN, five starts. Not tried: a real finger on the screen.
+
 ## v1.0.38 (2026-12-30)
 
 turning the app lock off could lose a draft that was saved at that very moment. It is now kept.
