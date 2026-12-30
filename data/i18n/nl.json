@@ -827,5 +827,12 @@
 "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan.",
 "You'll confirm with your phone's password first.": "Je bevestigt eerst met het wachtwoord van je telefoon.",
 "Confirm with your phone's password": "Bevestig met het wachtwoord van je telefoon",
-"Couldn't confirm it's you. Nothing was deleted.": "Kon niet bevestigen dat jij het bent. Er is niets verwijderd."
+"Couldn't confirm it's you. Nothing was deleted.": "Kon niet bevestigen dat jij het bent. Er is niets verwijderd.",
+"New password": "Nieuw wachtwoord",
+"Empty: the saved password stays.": "Leeg: het bewaarde wachtwoord blijft.",
+"Your name": "Je naam",
+"People you write to see it.": "Wie je schrijft, ziet hem.",
+"Subject, person or text": "Onderwerp, persoon of tekst",
+"ntfy server": "ntfy-server",
+"Its whole address, like https://ntfy.sh": "Het hele adres, zoals https://ntfy.sh"
 }

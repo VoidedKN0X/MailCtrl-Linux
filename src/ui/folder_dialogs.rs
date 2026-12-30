@@ -20,6 +20,7 @@ fn ask_name(win: &Window, title: &str, ok: &str, note: Option<&str>, initial: &s
     let b = vbox(8);
     let g = adw::PreferencesGroup::new();
     let name = adw::EntryRow::builder().title(t("Name")).text(initial).activates_default(true).build();
+    crate::ui::hint::fits(&name);
     g.add(&name);
     b.append(&g);
     let said = label("", &["error", "caption"]);

@@ -71,6 +71,7 @@ impl Page {
         }
         let g = group(None, Some(t("Filters need a mail server with ManageSieve. Your provider can tell whether it has that, and on which port.")));
         let port = adw::EntryRow::builder().title(t("Port for filters")).text(a.sieve_port.to_string()).input_purpose(gtk::InputPurpose::Digits).build();
+        crate::ui::hint::fits(&port);
         g.add(&port);
         self.col.append(&g);
         let me = self.clone();
@@ -238,6 +239,7 @@ impl Page {
         let r = rule.clone();
         g.add(&switch_row(t("Flag"), None, Some("mailctrl-flag-symbolic"), rule.borrow().flagged, move |v| r.borrow_mut().flagged = v));
         let forward = adw::EntryRow::builder().title(t("Forward to (optional)")).text(&rule.borrow().forward).input_purpose(gtk::InputPurpose::Email).build();
+        crate::ui::hint::fits(&forward);
         g.add(&forward);
         let r = rule.clone();
         g.add(&switch_row(t("Then stop"), Some(t("The rules below this one don't look at the message any more")), None, rule.borrow().stop, move |v| r.borrow_mut().stop = v));
@@ -315,6 +317,7 @@ impl Page {
         let g = group(None, Some(t("The server sends this to people who write to you, at most once a week to each. Mailing lists don't get it.")));
         let on = switch_row(t("Answer while away"), None, None, away.on, |_| {});
         let subject = adw::EntryRow::builder().title(t("Subject (optional)")).text(&away.subject).build();
+        crate::ui::hint::fits(&subject);
         g.add(&on);
         g.add(&subject);
         col.append(&g);
@@ -451,6 +454,7 @@ fn show_conditions(b: &gtk::Box, rule: &Rc<RefCell<Rule>>) {
         let r = rule.clone();
         g.add(&choice_row(t("The text"), [Op::Contains, Op::Is, Op::Not].map(|x| (x, op(x).to_string())).to_vec(), Some(w.op), None, move |v| r.borrow_mut().when[i].op = v));
         let e = adw::EntryRow::builder().title(t("Text to look for")).text(&w.text).build();
+        crate::ui::hint::fits(&e);
         let r = rule.clone();
         e.connect_changed(move |e| r.borrow_mut().when[i].text = e.text().to_string());
         if count > 1 {

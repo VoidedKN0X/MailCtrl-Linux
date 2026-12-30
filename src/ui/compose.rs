@@ -556,6 +556,7 @@ fn form(win: &Window, start: Start) -> adw::NavigationPage {
         });
     }
     let subject = gtk::Entry::builder().placeholder_text(t("Subject")).text(&start.subject).build();
+    crate::ui::hint::fits(&subject);
     subject.update_property(&[gtk::accessible::Property::Label(t("Subject"))]);
     col.append(&subject);
     let crypto_box = vbox(4);

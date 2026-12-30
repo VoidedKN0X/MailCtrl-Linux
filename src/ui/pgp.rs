@@ -103,6 +103,7 @@ fn import_file(win: &Window) {
 
 fn ask_lookup(win: &Window) {
     let entry = adw::EntryRow::builder().title(t("Email address")).input_purpose(gtk::InputPurpose::Email).build();
+    crate::ui::hint::fits(&entry);
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     list.append(&entry);
     let d = adw::AlertDialog::new(Some(t("Look up a key by address")), None);
@@ -231,8 +232,11 @@ pub fn generate_page(win: &Window, account: Option<String>) -> adw::NavigationPa
     g.add(&choice_row(t("Valid for"), [0u32, 1, 2, 5].iter().map(|n| (*n, if *n == 0 { t("Never").to_string() } else { plural(*n as i64, "{n} year", "{n} years", &[]) })).collect(), Some(0), Some("mailctrl-schedule-symbolic"), move |v| y.set(v)));
     let default_name = chosen.borrow().as_deref().and_then(accounts::get).map(|a| a.sender_name).unwrap_or_default();
     let name = adw::EntryRow::builder().title(t("Your name in the key")).text(&default_name).build();
+    crate::ui::hint::fits(&name);
     let pass = adw::PasswordEntryRow::builder().title(t("Passphrase")).build();
+    crate::ui::hint::fits(&pass);
     let repeat = adw::PasswordEntryRow::builder().title(t("Passphrase again")).build();
+    crate::ui::hint::fits(&repeat);
     g.add(&name);
     g.add(&pass);
     g.add(&repeat);
@@ -306,6 +310,7 @@ pub fn passphrase_dialog(win: &Window, info: &KeyInfo, on_ok: impl Fn(UnlockedKe
     b.append(&label(&short_fingerprint(&info.fingerprint), &["data"]));
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     let pass = adw::PasswordEntryRow::builder().title(t("Passphrase")).build();
+    crate::ui::hint::fits(&pass);
     list.append(&pass);
     b.append(&list);
     let wrong = label("", &["error", "caption"]);

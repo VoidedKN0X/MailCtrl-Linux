@@ -163,6 +163,60 @@ pub fn switch_row(title: &str, subtitle: Option<&str>, icon_name: Option<&str>, 
     r
 }
 
+/// The text of a menu's entry at large text: on two lines rather than wider than the window (such a menu loses its beginning or
+/// doesn't open at all), and a word that is too long alone in smaller letters.
+pub fn menu_text(l: &gtk::Label) {
+    use gtk::prelude::*;
+    let large = gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64 / 98304.0;
+    if large < 1.1 {
+        return;
+    }
+    let room = (28.0 / large) as i32;
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::Word);
+    l.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+    l.set_max_width_chars(room);
+    let longest = l.text().split(|c: char| c.is_whitespace() || c == '\u{ad}').map(|w| w.chars().count() as i32).max().unwrap_or(0);
+    if longest > room {
+        // (An address or a name without spaces still breaks.)
+        l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        let small = gtk::pango::AttrList::new();
+        small.insert(gtk::pango::AttrFloat::new_scale(f64::max(room as f64 / longest as f64, 0.55)));
+        l.set_attributes(Some(&small));
+    }
+}
+
+/// The list of a choice row: long values over more lines instead of cut off.
+pub fn wrap_list(r: &adw::ComboRow) {
+    let text = |item: &gtk::ListItem| item.item().and_downcast::<gtk::StringObject>().map(|s| s.string()).unwrap_or_default();
+    let list = gtk::SignalListItemFactory::new();
+    list.connect_setup(|_, i| {
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        b.append(&gtk::Label::builder().wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).xalign(0.0).hexpand(true).max_width_chars(22).build());
+        b.append(&gtk::Image::from_icon_name("object-select-symbolic"));
+        if let Some(i) = i.downcast_ref::<gtk::ListItem>() {
+            i.set_child(Some(&b));
+            i.connect_selected_notify(|i| {
+                if let Some(c) = i.child().and_then(|b| b.last_child()) {
+                    c.set_opacity(if i.is_selected() { 1.0 } else { 0.0 });
+                }
+            });
+        }
+    });
+    list.connect_bind(move |_, i| {
+        let Some(i) = i.downcast_ref::<gtk::ListItem>() else { return };
+        let Some(b) = i.child() else { return };
+        if let Some(l) = b.first_child().and_downcast::<gtk::Label>() {
+            l.set_label(&text(i));
+            menu_text(&l);
+        }
+        if let Some(c) = b.last_child() {
+            c.set_opacity(if i.is_selected() { 1.0 } else { 0.0 });
+        }
+    });
+    r.set_list_factory(Some(&list));
+}
+
 /// A choice from a list (GroupChoice): shows the current one, picks from a popover list.
 pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, String)>, selected: Option<T>, icon_name: Option<&str>, on: impl Fn(T) + 'static) -> adw::ComboRow {
     let names: Vec<&str> = options.iter().map(|(_, n)| n.as_str()).collect();
@@ -173,6 +227,7 @@ pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, 
         .use_markup(false)
         .model(&model)
         .build();
+    wrap_list(&r);
     r.set_title_lines(0);
     if let Some(n) = icon_name {
         r.add_prefix(&row_tile(n));
@@ -395,6 +450,15 @@ pub fn ask_for_good(win: &crate::ui::window::Window, left: Vec<crate::mail::Mess
     });
 }
 
+/// How wide a sheet asks to be: [most], or the window where that's narrower. (Its height is measured at this width: at 480
+/// on a phone the text took fewer lines than on the page, and the buttons stood on the edge of the screen.)
+pub fn sheet_width(parent: &impl IsA<gtk::Widget>, most: i32) -> i32 {
+    match parent.as_ref().root().map_or(0, |r| r.width()) {
+        w if w > 0 => w.min(most),
+        _ => most,
+    }
+}
+
 /// A bottom sheet on the phone (CtrlSheet): a dialog with a title and scrolling content.
 pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk::Widget>) -> adw::Dialog {
     let tv = adw::ToolbarView::new();
@@ -404,7 +468,7 @@ pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk
     let s = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(content).build();
     tv.set_content(Some(&s));
     let d = adw::Dialog::builder().child(&tv).build();
-    crate::ui::sheet::follow(&d, 480);
+    crate::ui::sheet::follow(&d, sheet_width(parent, 480));
     d.present(Some(parent));
     d
 }
@@ -554,4 +618,15 @@ pub fn tab_fits(bar: &gtk::Box, name: &gtk::Label) {
         word_fits(l, width - 56 - (wide(bar.upcast_ref()) - wide(l.upcast_ref())));
         l.set_ellipsize(gtk::pango::EllipsizeMode::End);
     });
+}
+
+/// The name of a field for a screen reader, where the field shows it as a hint only.
+pub fn said_as(e: &impl IsA<gtk::Editable>, name: &str) {
+    let e: &gtk::Editable = e.as_ref();
+    // (An entry has the focus itself; in an entry row it is the text in it, named by a label that may be empty.)
+    e.update_property(&[gtk::accessible::Property::Label(name)]);
+    if let Some(typed) = e.delegate().and_downcast::<gtk::Text>() {
+        typed.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        typed.update_property(&[gtk::accessible::Property::Label(name)]);
+    }
 }

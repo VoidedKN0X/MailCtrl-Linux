@@ -9,6 +9,7 @@ pub mod fmt;
 pub mod folder_dialogs;
 pub mod folders;
 pub mod fit;
+pub mod hint;
 pub mod home;
 pub mod htmlview;
 pub mod inbox;

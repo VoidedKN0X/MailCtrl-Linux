@@ -126,5 +126,12 @@
  "Confirm with your phone's password": "Confirmez avec le mot de passe de votre téléphone",
  "Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé.",
 "{n} selected": "Sélection : {n}",
-"{n} unread": "Non lus : {n}"
+"{n} unread": "Non lus : {n}",
+"New password": "Nouveau mot de passe",
+"Empty: the saved password stays.": "Vide : le mot de passe enregistré reste.",
+"Your name": "Votre nom",
+"People you write to see it.": "Vos destinataires le voient.",
+"Subject, person or text": "Objet, personne ou texte",
+"ntfy server": "Serveur ntfy",
+"Its whole address, like https://ntfy.sh": "Son adresse complète, comme https://ntfy.sh"
 }

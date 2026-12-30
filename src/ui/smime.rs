@@ -114,6 +114,7 @@ fn import_own(win: &Window) {
         b.append(&label(t("The password the file was saved with. MailCtrl doesn't keep it."), &[]));
         let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
         let pass = adw::PasswordEntryRow::builder().title(t("Password")).build();
+        crate::ui::hint::fits(&pass);
         list.append(&pass);
         b.append(&list);
         let err = label("", &["error", "caption"]);

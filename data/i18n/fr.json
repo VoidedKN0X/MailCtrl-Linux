@@ -827,5 +827,12 @@
 "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte.",
 "You'll confirm with your phone's password first.": "Vous confirmerez d'abord avec le mot de passe de votre téléphone.",
 "Confirm with your phone's password": "Confirmez avec le mot de passe de votre téléphone",
-"Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé."
+"Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé.",
+"New password": "Nouveau mot de passe",
+"Empty: the saved password stays.": "Vide : le mot de passe enregistré reste.",
+"Your name": "Votre nom",
+"People you write to see it.": "Vos destinataires le voient.",
+"Subject, person or text": "Objet, personne ou texte",
+"ntfy server": "Serveur ntfy",
+"Its whole address, like https://ntfy.sh": "Son adresse complète, comme https://ntfy.sh"
 }

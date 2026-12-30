@@ -60,13 +60,6 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="1.0.38" date="2026-12-30">
-      <description>
-        <p>Turning the app lock off could lose a draft that was saved at that very moment. It is now kept.</p>
-        <p>A PIN typed while the phone asks for the keyring's password now says "Waiting for the keyring", and MailCtrl opens by itself after the answer.</p>
-      </description>
-      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.38</url>
-    </release>
     <release version="1.0.37" date="2026-12-30">
       <description>
         <p>A damaged picture in a message could keep the phone busy until MailCtrl was closed, and the pictures in every message opened after it stayed empty. MailCtrl now leaves such a picture out. For the same reason it doesn't show JPEG XL pictures or drawings (SVG) in messages; you can still open them as attachments with another app.</p>

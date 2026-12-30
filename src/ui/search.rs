@@ -28,7 +28,8 @@ enum Scope {
 pub fn tab(win: &Window, h: &crate::ui::home::TabHead) -> gtk::Widget {
     crate::ui::inbox::tab_title(h, t("Search"));
     let col = vbox(8);
-    let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, sender, recipient or text")).margin_start(20).margin_end(20).margin_top(4).build();
+    let entry = gtk::SearchEntry::builder().placeholder_text(t("Subject, person or text")).margin_start(20).margin_end(20).margin_top(4).build();
+    crate::ui::hint::fits(&entry);
     entry.update_property(&[gtk::accessible::Property::Label(t("Subject, sender, recipient or text"))]);
     col.append(&entry);
     // (In the list, so that they scroll with it: on its side in large text they left no room for what was found.)

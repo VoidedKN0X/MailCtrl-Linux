@@ -124,5 +124,12 @@
 "It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Es ist nicht klar, ob die neue PIN gespeichert wurde. Gib sie noch einmal ein. Bis das klappt, kann jede der beiden PINs die App öffnen.",
  "You'll confirm with your phone's password first.": "Du bestätigst zuerst mit dem Passwort deines Smartphones.",
  "Confirm with your phone's password": "Bestätige mit dem Passwort deines Smartphones",
- "Couldn't confirm it's you. Nothing was deleted.": "Konnte nicht bestätigen, dass du es bist. Es wurde nichts gelöscht."
+ "Couldn't confirm it's you. Nothing was deleted.": "Konnte nicht bestätigen, dass du es bist. Es wurde nichts gelöscht.",
+"New password": "Neues Passwort",
+"Empty: the saved password stays.": "Leer: Das gespeicherte Passwort bleibt.",
+"Your name": "Dein Name",
+"People you write to see it.": "Wem du schreibst, der sieht ihn.",
+"Subject, person or text": "Betreff, Person oder Text",
+"ntfy server": "ntfy-Server",
+"Its whole address, like https://ntfy.sh": "Die ganze Adresse, wie https://ntfy.sh"
 }

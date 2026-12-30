@@ -24,18 +24,32 @@ struct Server {
     smtp: bool,
 }
 
+fn password_says(row: &adw::PasswordEntryRow, proton: bool) {
+    said_as(row, if proton { t("Password from hydroxide or Bridge") } else { t("Password or app password") });
+}
+
 const SECURITIES: [Security; 3] = [Security::Ssl, Security::StartTls, Security::None];
 
 impl Server {
     fn new(title: &str, smtp: bool, c: &ServerConfig) -> (adw::PreferencesGroup, Server) {
         let g = group(Some(title), None);
         let host = adw::EntryRow::builder().title(t("Server")).text(&c.host).build();
+        crate::ui::hint::fits(&host);
         host.set_input_purpose(gtk::InputPurpose::Url);
         let port = adw::EntryRow::builder().title(t("Port")).text(if c.port > 0 { c.port.to_string() } else { String::new() }).input_purpose(gtk::InputPurpose::Digits).build();
+        crate::ui::hint::fits(&port);
         let model = gtk::StringList::new(&[t("SSL/TLS"), t("STARTTLS"), t("None")]);
         let security = adw::ComboRow::builder().title(t("Encryption")).model(&model).build();
+        crate::ui::widgets::wrap_list(&security);
+        security.set_title_lines(0);
+        // The choice under the title: beside it there was no room at large text. (It isn't put there by itself.)
+        security.set_use_subtitle(true);
+        let says_choice = |r: &adw::ComboRow| r.set_subtitle(&r.selected_item().and_downcast::<gtk::StringObject>().map(|s| s.string()).unwrap_or_default());
+        says_choice(&security);
+        security.connect_selected_item_notify(says_choice);
         security.set_selected(SECURITIES.iter().position(|s| *s == c.security).unwrap_or(0) as u32);
         let user = adw::EntryRow::builder().title(t("Username")).text(&c.username).build();
+        crate::ui::hint::fits(&user);
         g.add(&host);
         g.add(&port);
         g.add(&security);
@@ -122,12 +136,26 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
     let e = existing.clone().unwrap_or_default();
     let main = group(None, None);
     let email = adw::EntryRow::builder().title(t("Email address")).text(&e.email).input_purpose(gtk::InputPurpose::Email).sensitive(!editing).build();
-    let password = adw::PasswordEntryRow::builder().title(if editing { t("New password (leave empty to keep it)") } else if accounts::is_proton(&e.email) { t("Password from hydroxide or Bridge") } else { t("Password or app password") }).build();
-    let sender_name = adw::EntryRow::builder().title(t("Your name (shown to people you write to)")).text(&e.sender_name).build();
+    crate::ui::hint::fits(&email);
+    let password = adw::PasswordEntryRow::builder().title(if editing { t("New password") } else { t("Password") }).build();
+    // (Short in the field; the lines below it say which password.)
+    if editing {
+        said_as(&password, t("New password (leave empty to keep it)"));
+    } else {
+        password_says(&password, accounts::is_proton(&e.email));
+    }
+    crate::ui::hint::fits(&password);
+    let sender_name = adw::EntryRow::builder().title(t("Your name")).text(&e.sender_name).build();
+    crate::ui::hint::fits(&sender_name);
     main.add(&email);
     main.add(&password);
     main.add(&sender_name);
     col.append(&main);
+    said_as(&sender_name, t("Your name (shown to people you write to)"));
+    col.append(&label(t("People you write to see it."), &["caption", "dim-label"]));
+    if editing {
+        col.append(&label(t("Empty: the saved password stays."), &["caption", "dim-label"]));
+    }
     let note = label(t("Providers with two-step sign-in want an app password here instead of your normal password: make one in your account's security settings. MailCtrl only signs in with a password (IMAP and SMTP); there's no sign-in through a web page."), &["caption", "dim-label"]);
     col.append(&note);
     let app_password_btn = button(t("Make an app password"), Some("mailctrl-key-symbolic"), |_| {});
@@ -153,6 +181,7 @@ pub fn page(win: &Window, account_id: Option<String>, first: bool) -> adw::Navig
     sw.add(&notify);
     col.append(&sw);
     let label_row = adw::EntryRow::builder().title(t("Name in MailCtrl (optional)")).text(&e.label).build();
+    crate::ui::hint::fits(&label_row);
     let signature = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).top_margin(8).bottom_margin(8).left_margin(10).right_margin(10).accepts_tab(false).css_classes(["compose-body"]).build();
     signature.buffer().set_text(&e.signature);
     signature.set_size_request(-1, 80);
@@ -306,7 +335,7 @@ fn refresh(fm: &Rc<Form>) {
     let proton = accounts::is_proton(&email);
     fm.note.set_label(if proton { t("Proton Mail is read through hydroxide or Proton Mail Bridge running on your own server. Enter its address under Servers (over your VPN), and the password it gave you, not your Proton password.") } else { t("Providers with two-step sign-in want an app password here instead of your normal password: make one in your account's security settings. MailCtrl only signs in with a password (IMAP and SMTP); there's no sign-in through a web page.") });
     if fm.existing.is_none() {
-        fm.password.set_title(if proton { t("Password from hydroxide or Bridge") } else { t("Password or app password") });
+        password_says(&fm.password, proton);
     }
     fm.app_password_btn.set_visible(!proton && accounts::app_password_url(&email).is_some());
     fm.servers_box.set_visible(fm.show_servers.get());
@@ -429,8 +458,11 @@ fn identity_dialog(fm: &Rc<Form>, index: Option<usize>, initial: Identity) {
     let b = vbox(8);
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     let address = adw::EntryRow::builder().title(t("Address")).text(&initial.email).input_purpose(gtk::InputPurpose::Email).build();
+    crate::ui::hint::fits(&address);
     let name = adw::EntryRow::builder().title(t("Name (optional)")).text(&initial.name).build();
+    crate::ui::hint::fits(&name);
     let sig = adw::EntryRow::builder().title(t("Signature (optional)")).text(&initial.signature).build();
+    crate::ui::hint::fits(&sig);
     list.append(&address);
     list.append(&name);
     list.append(&sig);
