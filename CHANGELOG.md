@@ -4,6 +4,16 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.37 (2026-12-30)
+
+a damaged picture in a message could keep the phone busy until MailCtrl was closed, and the pictures in every message opened after it stayed empty. MailCtrl now leaves such a picture out. For the same reason it doesn't show JPEG XL pictures or drawings (SVG) in messages; you can still open them as attachments with another app.
+
+**Fixed:** a picture in a message that says only its width or only its height, as in many newsletters, had a large empty space above and below it. It now keeps its shape.
+
+**Fixed:** with the phone on its side, a wrong PIN typed on a keyboard moved the lock page to its end, and "Wrong PIN" was out of sight. It was also out of sight when you had scrolled down to the last digits: the page now goes back to its top after a wrong PIN.
+
+Checked on a PC with the phone's system and a made-up mail server: messages with damaged pictures, with drawings made to keep a phone busy, and with ordinary JPEG, PNG and WebP pictures; a newsletter with pictures of all kinds of sizes at normal and large text; 18 pages in German and French with large text; the lock page on its side; 400 starts one after another, half of them with the app lock on and half on one processor core. On a Fairphone 6: updated over 1.0.36 with an app PIN, and "Forgot PIN?" refused and confirmed with a stand-in for the phone's question. Not tried: a real mail server, damaged pictures on the phone itself, the phone's own password question with a real password, and a real finger on the screen.
+
 ## v1.0.36 (2026-12-30)
 
 a folder with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.

@@ -60,6 +60,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.37" date="2026-12-30">
+      <description>
+        <p>A damaged picture in a message could keep the phone busy until MailCtrl was closed, and the pictures in every message opened after it stayed empty. MailCtrl now leaves such a picture out. For the same reason it doesn't show JPEG XL pictures or drawings (SVG) in messages; you can still open them as attachments with another app.</p>
+        <p>A picture in a message that says only its width or only its height, as in many newsletters, had a large empty space above and below it. It now keeps its shape.</p>
+        <p>With the phone on its side, a wrong PIN typed on a keyboard moved the lock page to its end, and "Wrong PIN" was out of sight. It was also out of sight when you had scrolled down to the last digits: the page now goes back to its top after a wrong PIN.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.37</url>
+    </release>
     <release version="1.0.36" date="2026-12-30">
       <description>
         <p>A folder with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.</p>
