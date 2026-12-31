@@ -54,7 +54,10 @@ pub fn when_sized<W: IsA<gtk::Widget>>(w: &W, f: impl Fn(&W, i32) + 'static) {
 /// `outer`: what stands beside it, margins too.
 #[allow(dead_code)]
 pub fn number(l: &gtk::Label, outer: i32) {
-    fn fit(l: &gtk::Label, room: i32) {
+    fn fit(l: &gtk::Label, width: i32, outer: i32) {
+        // (Sized for the phone upright also while it's on its side: turned back, the window kept the width of the larger number.)
+        let screen = l.root().and_then(|r| r.surface()).and_then(|s| s.display().monitor_at_surface(&s)).map(|m| m.geometry());
+        let room = screen.map_or(width, |g| width.min(g.width()).min(g.height())) - outer;
         l.set_attributes(None);
         let mut scale = 1.0;
         // (More than once: the space between the letters doesn't get smaller with them.)
@@ -69,7 +72,7 @@ pub fn number(l: &gtk::Label, outer: i32) {
             l.set_attributes(Some(&small));
         }
     }
-    when_sized(l, move |l, width| fit(l, width - outer));
+    when_sized(l, move |l, width| fit(l, width, outer));
     // (The digits are all as wide as each other, so only another number of them asks for a new look.)
     let count = std::cell::Cell::new(l.label().chars().count());
     l.connect_label_notify(move |l| {
@@ -77,10 +80,10 @@ pub fn number(l: &gtk::Label, outer: i32) {
         if count.replace(now) != now {
             let width = room_for(l);
             if width > 0 {
-                fit(l, width - outer);
+                fit(l, width, outer);
                 // (Once more at the next frame: a style class that came with the text counts from then on.)
                 l.add_tick_callback(move |l, _| {
-                    fit(l, width - outer);
+                    fit(l, width, outer);
                     glib::ControlFlow::Break
                 });
             }

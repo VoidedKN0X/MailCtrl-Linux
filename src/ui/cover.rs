@@ -116,6 +116,7 @@ pub fn install(win: &adw::ApplicationWindow, content: &impl IsA<gtk::Widget>) {
                 continue;
             }
             before.borrow_mut().push(w.downgrade());
+            keep_file_window(&w);
             if OWN.with(|o| o.get()) {
                 OWN_WINDOWS.with(|o| o.borrow_mut().push(w.downgrade()));
             }
@@ -135,6 +136,42 @@ pub fn install(win: &adw::ApplicationWindow, content: &impl IsA<gtk::Widget>) {
         x.retain(|o| o.win.upgrade().is_some());
         x.push(c);
     });
+}
+
+/// GTK's window to save a file (also the one it keeps hidden while the phone's own is used) frees its main
+/// part before the name field, which then writes into the freed memory: now and then the app ended there
+/// (GTK 4.24). So that part is kept until the field is gone.
+fn keep_file_window(w: &gtk::Window) {
+    if w.type_().name() != "GtkFileChooserDialog" {
+        return;
+    }
+    let w = w.downgrade();
+    // (Its parts are made after the window itself.)
+    glib::idle_add_local_full(glib::Priority::HIGH, move || {
+        let Some(w) = w.upgrade() else { return glib::ControlFlow::Break };
+        let (part, field) = (inside(w.upcast_ref(), "GtkFileChooserWidget"), w.titlebar().and_then(|t| inside(&t, "GtkFileChooserEntry")));
+        if let (Some(part), Some(field)) = (part, field) {
+            field.add_weak_ref_notify_local(move || {
+                glib::idle_add_local_once(move || drop(part));
+            });
+        }
+        glib::ControlFlow::Break
+    });
+}
+
+/// The first widget of that type in `w`.
+fn inside(w: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        if x.type_().name() == name {
+            return Some(x);
+        }
+        if let Some(f) = inside(&x, name) {
+            return Some(f);
+        }
+        c = x.next_sibling();
+    }
+    None
 }
 
 /// Whether the lock covers the window.

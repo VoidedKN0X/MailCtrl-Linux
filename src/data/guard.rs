@@ -274,6 +274,12 @@ pub async fn keyring_erase(app_id: &str, keep: &[&str]) -> Result<(), ()> {
 
 /// The keyring, unlocked; its password prompt comes up when it has to.
 async fn opened() -> Result<oo7::Keyring, ()> {
+    // Unit tests have no keyring: the one on this computer is the user's. Only a test with a bus of its own, named
+    // in CTRL_TEST_BUS, gets there.
+    #[cfg(test)]
+    if std::env::var("CTRL_TEST_BUS").map_or(true, |b| b.is_empty() || std::env::var("DBUS_SESSION_BUS_ADDRESS") != Ok(b)) {
+        return Err(());
+    }
     let open = async {
         let kr = oo7::Keyring::new().await.map_err(|_| ())?;
         let locked = kr.is_locked().await.map_err(|_| ())?;

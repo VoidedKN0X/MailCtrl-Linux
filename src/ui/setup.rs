@@ -65,8 +65,9 @@ impl Server {
     }
     fn set(&self, c: &ServerConfig) {
         self.host.set_text(&c.host);
-        self.port.set_text(&c.port.to_string());
+        // (Before the port: another encryption puts its own usual port there.)
         self.security.set_selected(SECURITIES.iter().position(|s| *s == c.security).unwrap_or(0) as u32);
+        self.port.set_text(&c.port.to_string());
         self.user.set_text(&c.username);
     }
     fn security(&self) -> Security {
