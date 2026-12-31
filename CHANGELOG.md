@@ -4,6 +4,14 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.41 (2026-12-31)
+
+**Fixed:** **An account keeps its own port when you edit it.** For an account with a port of its own (like 2525 or 25), opening its settings put the usual port of its encryption there instead, and saving then stored that one. If sending or receiving stopped after you had saved an account's settings, look at the ports once.
+
+- Closing the window to choose or save a file no longer ends the app now and then (a fault in GTK's file window).
+
+Tested on a PC with the phone's system against a stand-in mail server: an account edited with its port kept, a wrong port refused, an identity added, filters and an away message saved and read again, a key made and shown, a reply sent, drafts kept after ending the app. On a Fairphone 6: the update from 1.0.40 with a PIN, a wrong and the right PIN, and locking again.
+
 ## v1.0.40 (2026-12-30)
 
 **Fixed: "Forgot PIN?" asks the keyring first.** When the phone's keyring stayed shut, what MailCtrl keeps on the phone could already be erased although the app lock stayed on. Now nothing is erased until the keyring is open.

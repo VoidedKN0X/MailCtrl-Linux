@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.41" date="2026-12-31">
+      <description>
+        <p>An account keeps its own port when you edit it. For an account with a port of its own (like 2525 or 25), opening its settings put the usual port of its encryption there instead, and saving then stored that one. If sending or receiving stopped after you had saved an account's settings, look at the ports once.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.41</url>
+    </release>
     <release version="1.0.40" date="2026-12-30">
       <description>
         <p>When the phone's keyring stayed shut, what MailCtrl keeps on the phone could already be erased although the app lock stayed on. Now nothing is erased until the keyring is open.</p>
