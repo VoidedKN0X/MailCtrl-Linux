@@ -19,6 +19,8 @@ pub mod cover;
 pub mod lock;
 pub mod message;
 mod month;
+pub mod number;
+pub mod passing;
 pub mod notifications;
 pub mod pgp;
 pub mod pull;

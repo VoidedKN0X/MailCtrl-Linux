@@ -1,4 +1,5 @@
 {
+ "There is no time {time}.": "De tijd {time} bestaat niet.",
  "Archive folder": "Archief",
  "MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl heeft geen analytics of tracking. Het maakt alleen verbinding met je eigen mailservers, met andere websites wanneer de afbeeldingen van een bericht geladen worden, en met het maildomein van een contact wanneer je diens sleutel opzoekt. Staat push via ntfy aan, dan maakt de app ook verbinding met de ntfy-server die je koos.",
  "Can't sign in to {a0}": "Kan niet inloggen bij {a0}",

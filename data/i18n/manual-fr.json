@@ -1,4 +1,5 @@
 {
+ "There is no time {time}.": "L’heure {time} n’existe pas.",
  "Archive folder": "Archives",
  "MailCtrl has no analytics or tracking. It only connects to your own mail servers, to other websites when a message's pictures are loaded, and to a contact's mail domain when you look up their key. With push through ntfy on, it also connects to the ntfy server you chose.": "MailCtrl n'a ni statistiques ni pistage. Il se connecte uniquement à vos propres serveurs de messagerie, à d'autres sites web quand les images d'un message sont chargées, et au domaine de messagerie d'un contact quand vous cherchez sa clé. Si le push via ntfy est activé, l'app se connecte aussi au serveur ntfy que vous avez choisi.",
  "Can't sign in to {a0}": "Connexion à {a0} impossible",

@@ -3,6 +3,7 @@
 //! it gets the cursor, not when the window gets lower after that: you would type unseen. And a page that takes its other
 //! shape when the phone is turned loses the cursor, or gets it back with the whole text selected: the next letter would
 //! replace it. (In a dialog or question calm.rs does this.)
+//! On a phone on its side a page that grows above the field with your first letter pushes it out of sight too.
 use adw::prelude::*;
 use gtk::{glib, graphene};
 use std::cell::{Cell, RefCell};
@@ -51,6 +52,8 @@ struct State {
     /// the phone was turned has to be looked for again.
     size: (i32, i32),
     left: Vec<(glib::WeakRef<gtk::Widget>, (i32, i32))>,
+    /// Where it is heard that the text in that field changes.
+    text: Option<(glib::WeakRef<glib::Object>, glib::SignalHandlerId)>,
 }
 
 /// Call once for a window, before it is shown.
@@ -80,6 +83,7 @@ pub fn pages(win: &adw::ApplicationWindow) {
         if focus_moved(&mut s.borrow_mut(), gtk::prelude::GtkWindowExt::focus(win).filter(is_text)) {
             back_soon(&w, &s);
         }
+        hear_text(win, &s, &run);
         let again = back_in_another_size(&mut s.borrow_mut());
         if again && !run.replace(true) {
             follow(win, s.clone(), run.clone(), true);
@@ -124,6 +128,45 @@ pub fn pages(win: &adw::ApplicationWindow) {
             }
         });
     });
+}
+
+/// A phone on its side, with the keyboard (about 154 to 200) or without (355).
+const ON_ITS_SIDE: i32 = 400;
+
+/// After each change of the text in the field with the cursor, on a phone on its side: is it still in sight once the page is
+/// still?
+fn hear_text(win: &adw::ApplicationWindow, state: &Rc<RefCell<State>>, running: &Rc<Cell<bool>>) {
+    let (old, now) = {
+        let mut s = state.borrow_mut();
+        (s.text.take(), s.now.upgrade())
+    };
+    if let Some((o, id)) = old {
+        if let Some(o) = o.upgrade() {
+            o.disconnect(id);
+        }
+    }
+    let Some(field) = now else { return };
+    let (w, s, run) = (win.downgrade(), Rc::downgrade(state), running.clone());
+    let changed = move || {
+        let (Some(w), Some(s)) = (w.upgrade(), s.upgrade()) else { return };
+        let low = (1..ON_ITS_SIDE).contains(&s.borrow().size.1);
+        if low && !run.replace(true) {
+            follow(&w, s, run.clone(), true);
+        }
+    };
+    let (on, id): (glib::Object, _) = match field.downcast::<gtk::TextView>() {
+        Ok(t) => {
+            let b = t.buffer();
+            let id = b.connect_changed(move |_| changed());
+            (b.upcast(), id)
+        }
+        Err(f) => {
+            let Ok(t) = f.downcast::<gtk::Text>() else { return };
+            let id = t.connect_changed(move |_| changed());
+            (t.upcast(), id)
+        }
+    };
+    state.borrow_mut().text = Some((on.downgrade(), id));
 }
 
 fn is_letter(k: &gtk::gdk::KeyEvent) -> bool {

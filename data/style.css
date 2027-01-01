@@ -82,6 +82,7 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .mono, .data { font-family: monospace; }
 .data { font-size: 9pt; color: var(--ctrl-muted); }
 .error { color: var(--error-color); }
+spinbutton.wrong { color: var(--error-color); box-shadow: inset 0 0 0 2px var(--error-color); }
 .warn { color: var(--ctrl-warn); }
 .ok { color: var(--ctrl-ok); }
 .inactive { color: var(--ctrl-inactive); }

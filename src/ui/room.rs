@@ -2,14 +2,15 @@
 //! On its side with the keyboard open, a phone's window is only about 200 px high. The floating tab bar would then lie over
 //! the search field you are typing in, and below the header, the field and its chips nothing of the list would be left. So the
 //! bar and the chips step aside while the window is that low. (Not as a step of the window, an AdwBreakpoint: that takes the
-//! cursor out of the field.)
+//! cursor out of the field.) And a list above a field at the bottom gives its room away: it asks for the height of its own
+//! scrollbar, about 54 px, and that pushed the field out of the window.
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// Lower than this only with the keyboard open: a phone on its side has about 355.
-const LOW: i32 = 260;
+pub const LOW: i32 = 260;
 
 /// `w` is only there while the window has room, or while someone types in it.
 #[allow(dead_code)]
@@ -26,14 +27,25 @@ pub fn bar(win: &adw::ApplicationWindow, bar: &impl IsA<gtk::Widget>) {
     watch(win, bar.as_ref(), |b, room| b.set_child_visible(room));
 }
 
+/// A list (or a row of files) that stands in one column with the field you type in: while the window is low it may get smaller
+/// than its scrollbar, which isn't drawn meanwhile. It still scrolls.
+#[allow(dead_code)]
+pub fn gives(win: &adw::ApplicationWindow, list: &gtk::ScrolledWindow) {
+    watch(win, list.upcast_ref(), |w, room| {
+        if let Some(list) = w.downcast_ref::<gtk::ScrolledWindow>() {
+            list.set_vscrollbar_policy(if room { gtk::PolicyType::Automatic } else { gtk::PolicyType::External });
+        }
+    });
+}
+
 fn watch(win: &adw::ApplicationWindow, w: &gtk::Widget, f: fn(&gtk::Widget, bool)) {
     let w = w.downgrade();
     let start = move |win: &adw::ApplicationWindow| {
         let Some(s) = win.surface() else { return };
-        let (w, before, id) = (w.clone(), Cell::new(true), Rc::new(Cell::new(None::<glib::SignalHandlerId>)));
-        let own = id.clone();
+        let (w, before, id) = (w.clone(), Rc::new(Cell::new(true)), Rc::new(Cell::new(None::<glib::SignalHandlerId>)));
+        let (own, before2, w2) = (id.clone(), before.clone(), w.clone());
         let handler = s.connect_layout(move |s, _, height| {
-            if w.upgrade().is_none() {
+            if w2.upgrade().is_none() {
                 // (The page it was on is closed.)
                 if let Some(id) = own.take() {
                     s.disconnect(id);
@@ -41,8 +53,8 @@ fn watch(win: &adw::ApplicationWindow, w: &gtk::Widget, f: fn(&gtk::Widget, bool
                 return;
             }
             let room = height >= LOW;
-            if before.replace(room) != room {
-                let w = w.clone();
+            if before2.replace(room) != room {
+                let w = w2.clone();
                 glib::idle_add_local_once(move || {
                     if let Some(w) = w.upgrade() {
                         f(&w, room);
@@ -51,6 +63,13 @@ fn watch(win: &adw::ApplicationWindow, w: &gtk::Widget, f: fn(&gtk::Widget, bool
             }
         });
         id.set(Some(handler));
+        // (A page that opens while the keyboard is there already.)
+        if (1..LOW).contains(&s.height()) {
+            before.set(false);
+            if let Some(w) = w.upgrade() {
+                f(&w, false);
+            }
+        }
     };
     if win.surface().is_some() {
         start(win);

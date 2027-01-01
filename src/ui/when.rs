@@ -7,7 +7,8 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::data::later::{self, Preset};
-use crate::i18n::t;
+use crate::i18n::{f, t};
+use crate::ui::number;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
@@ -43,22 +44,13 @@ fn custom(win: &Window, on_pick: Rc<dyn Fn(i64)>) {
     b.append(cal.widget());
     let row = hbox(8);
     row.set_halign(gtk::Align::Center);
-    let hour = gtk::SpinButton::with_range(0.0, 23.0, 1.0);
-    hour.set_value(soon.hour() as f64);
-    hour.set_wrap(true);
-    hour.set_orientation(gtk::Orientation::Vertical);
-    let minute = gtk::SpinButton::with_range(0.0, 59.0, 5.0);
-    minute.set_value(0.0);
-    minute.set_wrap(true);
-    minute.set_orientation(gtk::Orientation::Vertical);
-    for (s, max) in [(&hour, 23.0), (&minute, 59.0)] {
-        // A text that is no number of a clock leaves the time as it is (GTK made 0 of it).
-        s.connect_input(move |s| Some(Ok(s.text().trim().parse::<f64>().ok().filter(|v| (0.0..=max).contains(v)).map_or(s.value(), f64::round))));
-        s.connect_output(|s| {
-            s.set_text(&format!("{:02}", s.value() as i32));
-            glib::Propagation::Stop
-        });
-    }
+    let (hour, h) = number::clock(0.0, 23.0, soon.hour() as f64);
+    let (minute, m) = number::clock(0.0, 59.0, 0.0);
+    // ("+" and "-" go by five minutes; any minute can be typed.)
+    minute.set_increments(5.0, 10.0);
+    // (GTK's own field opens no keyboard when it is tapped.)
+    super::passing::by(&hour);
+    super::passing::by(&minute);
     row.append(&hour);
     row.append(&gtk::Label::builder().label(":").css_classes(["title-2"]).build());
     row.append(&minute);
@@ -71,17 +63,27 @@ fn custom(win: &Window, on_pick: Rc<dyn Fn(i64)>) {
     d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
     d.set_close_response("cancel");
     d.set_prefer_wide_layout(false);
-    let d2 = d.clone();
+    for field in [&h, &m] {
+        let (h, m, err, d) = (h.clone(), m.clone(), err.clone(), d.downgrade());
+        field.on_change(move || {
+            let time = number::time(&h, &m);
+            err.set_label(&match &time {
+                Ok(_) => String::new(),
+                Err(typed) => f("There is no time {time}.", &[("time", typed)]),
+            });
+            if let Some(d) = d.upgrade() {
+                d.set_response_enabled("ok", time.is_ok());
+            }
+        });
+    }
     let w = win.clone();
-    d.connect_response(None, move |_, r| {
-        if r != "ok" {
-            return;
-        }
+    d.connect_response(None, move |d, r| {
+        let ("ok", Ok((hour, minute))) = (r, number::time(&h, &m)) else { return };
         let day = cal.date();
-        let at = glib::DateTime::from_local(day.year(), day.month(), day.day_of_month(), hour.value() as i32, minute.value() as i32, 0.0).ok().map(|x| x.to_unix() * 1000).unwrap_or(0);
+        let at = glib::DateTime::from_local(day.year(), day.month(), day.day_of_month(), hour as i32, minute as i32, 0.0).ok().map(|x| x.to_unix() * 1000).unwrap_or(0);
         if at < crate::mail::now_ms() + 60_000 {
             err.set_label(t("Pick a time at least a minute from now."));
-            d2.present(Some(w.widget()));
+            d.present(Some(w.widget()));
             return;
         }
         on_pick(at);
