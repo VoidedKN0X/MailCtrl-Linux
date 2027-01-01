@@ -555,3 +555,28 @@ fn the_file_stays_behind() {
         assert_eq!((r.is_ok(), value.as_str(), start, left.as_str()), (saved, holds, Start::Locked, file), "{file}");
     }
 }
+
+/// Read by one while another saves it for the first time: it isn't there yet or it is good, and it can be written.
+#[test]
+fn read_while_it_comes() {
+    let d = Dir::new();
+    let go = std::sync::Barrier::new(2);
+    let paths: Vec<PathBuf> = (0..3000).map(|i| d.0.join(format!("{i}.json"))).collect();
+    let bad: Vec<_> = std::thread::scope(|s| {
+        s.spawn(|| {
+            for p in &paths {
+                go.wait();
+                std::fs::write(d.0.join("new"), r#"{"pin":"111111","failed":0,"saved_no":1}"#).unwrap();
+                std::fs::rename(d.0.join("new"), p).unwrap();
+            }
+        });
+        let look = |p: &PathBuf| {
+            go.wait();
+            (0..12).map(|_| (load_checked::<Value>(p).1, load_lock::<Pin>(p).state)).find(|(a, b)| [a, b].iter().any(|x| !matches!(x, State::Good | State::Missing)))
+        };
+        paths.iter().filter_map(look).collect()
+    });
+    assert!(bad.is_empty(), "{bad:?}");
+    // (Not all 3000 written: each waits for the disk, and that holds up the other tests.)
+    assert!(!paths.iter().any(|p| kept_off().contains(p)) && write(&paths[0], b"{}").is_ok());
+}

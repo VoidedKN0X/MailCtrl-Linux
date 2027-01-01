@@ -61,8 +61,13 @@ pub fn size(bytes: i64) -> String {
     } else if b < 1024.0 * 1024.0 {
         f("{n} KB", &[("n", &format!("{:.0}", b / 1024.0))])
     } else {
-        f("{n} MB", &[("n", &format!("{:.1}", b / 1024.0 / 1024.0))])
+        f("{n} MB", &[("n", &decimal(&format!("{:.1}", b / 1024.0 / 1024.0)))])
     }
+}
+
+/// A number with the phone's decimal mark ("1,5" in Dutch, French and German).
+pub fn decimal(s: &str) -> String {
+    if crate::i18n::lang() == "en" { s.to_string() } else { s.replace('.', ",") }
 }
 
 /// The encoded size of an attachment as the file's size.

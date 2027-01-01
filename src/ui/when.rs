@@ -51,7 +51,9 @@ fn custom(win: &Window, on_pick: Rc<dyn Fn(i64)>) {
     minute.set_value(0.0);
     minute.set_wrap(true);
     minute.set_orientation(gtk::Orientation::Vertical);
-    for s in [&hour, &minute] {
+    for (s, max) in [(&hour, 23.0), (&minute, 59.0)] {
+        // A text that is no number of a clock leaves the time as it is (GTK made 0 of it).
+        s.connect_input(move |s| Some(Ok(s.text().trim().parse::<f64>().ok().filter(|v| (0.0..=max).contains(v)).map_or(s.value(), f64::round))));
         s.connect_output(|s| {
             s.set_text(&format!("{:02}", s.value() as i32));
             glib::Propagation::Stop

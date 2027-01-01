@@ -103,13 +103,21 @@ pub fn load_or_leave<T: DeserializeOwned + Serialize + Default>(path: &Path) -> 
 
 /// What is in [path] (None: no such file), for files that are decrypted before [parse].
 pub fn bytes(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-    match std::fs::read(path) {
-        Ok(b) => Ok(Some(b)),
-        // (A link that leads nowhere is there, but can't be read.)
-        Err(e) if e.kind() == ErrorKind::NotFound && path.symlink_metadata().is_err() => Ok(None),
-        Err(e) => {
-            keep_off(path);
-            Err(e)
+    read(path).inspect_err(|_| _ = keep_off(path))
+}
+
+fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut looks = 0;
+    loop {
+        looks += 1;
+        match std::fs::read(path) {
+            Ok(b) => return Ok(Some(b)),
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+            Err(_) if path.symlink_metadata().is_err() => return Ok(None),
+            // It came between the two looks, saved for the first time by somebody else: read again. Or it is a link
+            // that leads nowhere: there, but can't be read.
+            Err(e) if looks == 3 => return Err(e),
+            Err(_) => {}
         }
     }
 }
@@ -333,12 +341,12 @@ fn record<T: DeserializeOwned>(json: &[u8]) -> Option<(T, Option<u64>)> {
 
 /// The lock, and the highest number so far. Doesn't change anything and doesn't wait.
 fn look<T: DeserializeOwned + Serialize + Default>(path: &Path) -> (Lock<T>, u64) {
-    let read = |suffix| std::fs::read(sibling(path, suffix)).ok().and_then(|b| record::<T>(&b));
-    let (copy, tries) = (read(COPY), read(TRIES));
+    let other = |suffix| std::fs::read(sibling(path, suffix)).ok().and_then(|b| record::<T>(&b));
+    let (copy, tries) = (other(COPY), other(TRIES));
     let top = [&copy, &tries].into_iter().flatten().filter_map(|(_, n)| *n).max().unwrap_or(0);
-    let (state, json) = match std::fs::read(path) {
-        Ok(b) => (State::Damaged, b),
-        Err(e) if e.kind() == ErrorKind::NotFound && path.symlink_metadata().is_err() => (State::Missing, vec![]),
+    let (state, json) = match read(path) {
+        Ok(Some(b)) => (State::Damaged, b),
+        Ok(None) => (State::Missing, vec![]),
         Err(_) => (State::Damaged, vec![]),
     };
     if let Some((file, n)) = record::<T>(&json) {
