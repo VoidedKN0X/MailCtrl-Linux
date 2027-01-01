@@ -4,6 +4,14 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.43 (2027-01-01)
+
+**Security update: one made-up mail could fill the phone's memory.** The library that reads mails (mail-parser) set no limit for the lines at the top of a mail. A mail of 25 MB with an endless list of recipients took over 1 GB of memory, and for that it only had to be in the folder you open. MailCtrl now uses version 1.0.6, which reads at most 1 MB of such lines for each part of a mail and leaves out the rest. We don't know of anyone this happened to.
+
+**Also repaired:** the library for the phone's keyring (zbus) had flaws with which another program on the phone could cut MailCtrl off from the keyring or fill its memory.
+
+Tested on a PC with the phone's system and a stand-in mail server: made-up mails of 25 and 60 MB, with an endless list of recipients and with millions of empty lines at the top, read by the old and the new version; 368 test mails, with attachments, HTML and many character sets, read exactly alike by both; "Forgot PIN?" with the keyring refused, closed, late and silent; 400 starts, half of them on one processor core and half of them with the app lock on. On a Fairphone 6: the update from 1.0.42 with a PIN, a wrong and the right PIN, and four locked starts. Not tried: a real mail server, and the big mails in the whole app.
+
 ## v1.0.42 (2027-01-01)
 
 **Fixed:** **A time typed wrong is no longer taken as another one.** When you chose when a message is sent or comes back, letters, an emptied field, 24 hours or 60 minutes could become a time you hadn't typed. Now the time from before stays.
