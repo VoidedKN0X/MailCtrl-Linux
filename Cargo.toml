@@ -15,7 +15,7 @@ openssl = "0.10"
 openssl-sys = "0.9"
 tokio-openssl = "0.6"
 imap-proto = "0.17"
-mail-parser = { version = "1", features = ["full_encoding"] }
+mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
