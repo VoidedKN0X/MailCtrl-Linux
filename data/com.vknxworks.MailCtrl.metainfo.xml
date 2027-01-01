@@ -60,6 +60,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.42" date="2027-01-01">
+      <description>
+        <p>A time typed wrong is no longer taken as another one. When you chose when a message is sent or comes back, letters, an emptied field, 24 hours or 60 minutes could become a time you hadn't typed. Now the time from before stays.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.42</url>
+    </release>
     <release version="1.0.41" date="2026-12-31">
       <description>
         <p>An account keeps its own port when you edit it. For an account with a port of its own (like 2525 or 25), opening its settings put the usual port of its encryption there instead, and saving then stored that one. If sending or receiving stopped after you had saved an account's settings, look at the ports once.</p>

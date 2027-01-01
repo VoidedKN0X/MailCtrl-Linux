@@ -4,6 +4,15 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.42 (2027-01-01)
+
+**Fixed:** **A time typed wrong is no longer taken as another one.** When you chose when a message is sent or comes back, letters, an emptied field, 24 hours or 60 minutes could become a time you hadn't typed. Now the time from before stays.
+
+- Sizes have a decimal comma in Dutch, French and German.
+- A file read at the very moment it is saved for the first time no longer counts as damaged.
+
+Tested on a PC with the phone's system against a stand-in mail server: letters, an emptied field, 24, 60 and 7 typed, and a message planned for 07:30 kept with that time; all pages in German with large text; a missing and a damaged lock file. On a Fairphone 6: the update from 1.0.41 with a PIN, a wrong and the right PIN, and locking again. Not tried: a real mail server.
+
 ## v1.0.41 (2026-12-31)
 
 **Fixed:** **An account keeps its own port when you edit it.** For an account with a port of its own (like 2525 or 25), opening its settings put the usual port of its encryption there instead, and saving then stored that one. If sending or receiving stopped after you had saved an account's settings, look at the ports once.
