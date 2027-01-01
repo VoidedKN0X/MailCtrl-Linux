@@ -60,6 +60,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.44" date="2027-01-01">
+      <description>
+        <p>When "Send later" couldn't use a typed time, such as 71 as the hour, it went on with the time from before without a word. Now the field turns red, a line says that there is no such time, and OK waits until it is right.</p>
+        <p>Tapping the hour or the minute opens the on-screen keyboard. Any minute can be typed; "+" and "-" still go by five.</p>
+        <p>With the phone on its side and the keyboard open, a long title takes one line instead of two, and the field you type in stays in sight in a few more cases.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MailCtrl-Linux/releases/tag/v1.0.44</url>
+    </release>
     <release version="1.0.43" date="2027-01-01">
       <description>
         <p>The library that reads mails (mail-parser) set no limit for the lines at the top of a mail. A mail of 25 MB with an endless list of recipients took over 1 GB of memory, and for that it only had to be in the folder you open. MailCtrl now uses version 1.0.6, which reads at most 1 MB of such lines for each part of a mail and leaves out the rest. We don't know of anyone this happened to.</p>

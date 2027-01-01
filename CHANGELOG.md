@@ -4,6 +4,16 @@ What changed in each release of MailCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MailCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.44 (2027-01-02)
+
+**Fixed:** when "Send later" couldn't use a typed time, such as 71 as the hour, it went on with the time from before without a word. Now the field turns red, a line says that there is no such time, and OK waits until it is right.
+
+**Fixed:** tapping the hour or the minute opens the on-screen keyboard. Any minute can be typed; "+" and "-" still go by five.
+
+**Improved:** With the phone on its side and the keyboard open, a long title takes one line instead of two, and the field you type in stays in sight in a few more cases.
+
+**Under the hood:** the libraries for the connection to the keyring are up to date.
+
 ## v1.0.43 (2027-01-01)
 
 **Security update: one made-up mail could fill the phone's memory.** The library that reads mails (mail-parser) set no limit for the lines at the top of a mail. A mail of 25 MB with an endless list of recipients took over 1 GB of memory, and for that it only had to be in the folder you open. MailCtrl now uses version 1.0.6, which reads at most 1 MB of such lines for each part of a mail and leaves out the rest. We don't know of anyone this happened to.
